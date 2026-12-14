@@ -23,6 +23,10 @@ import type {
 } from '@/modules/content/generation/adapter'
 import { ProviderGenerationError } from '@/modules/content/generation/adapter'
 import {
+  codexCliTransportEnabled,
+  runCodexExec,
+} from '@/modules/content/generation/codex-cli-transport'
+import {
   generatedContentOutputSchema,
   questionContextLengthRules,
 } from '@/modules/content/generation/contracts'
@@ -508,6 +512,37 @@ async function invokeStructuredContent(
   }
 }
 
+async function invokeCodexCliContent(
+  invocation: StructuredContentInvocation,
+): Promise<StructuredContentCompletion> {
+  const result = await runCodexExec({
+    baseUrl: invocation.baseUrl,
+    apiKey: invocation.apiKey,
+    model: invocation.model,
+    system: invocation.system,
+    prompt: invocation.prompt,
+    timeoutMs: invocation.timeoutMs,
+    ...(invocation.signal ? { signal: invocation.signal } : {}),
+  })
+  invocation.onResponseHeaders?.()
+  const candidate = parseStructuredContentCandidate(result.text)
+  return {
+    ...candidate,
+    responseText: result.text,
+    schemaValidated: generatedContentOutputSchema.safeParse(candidate.value).success,
+    supplierRequestId: null,
+    finishReason: null,
+    usage: {
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      cacheReadTokens: result.usage.cacheReadTokens,
+      cacheWriteTokens: null,
+      cacheTokens: result.usage.cacheReadTokens,
+    },
+    responseModel: invocation.model,
+  }
+}
+
 export type ContentGenerationProviderDependencies = {
   loadFrozenProvider?: (request: ProviderGenerationRequest) => Promise<FrozenContentProvider>
   decryptApiKey?: (envelope: string) => string
@@ -537,7 +572,9 @@ export class GovernedContentGenerationProvider implements ContentGenerationAdapt
     this.mock = dependencies.mock ?? new MockAgentContentGenerationProvider()
     this.loadProvider = dependencies.loadFrozenProvider ?? loadFrozenProvider
     this.decryptApiKey = dependencies.decryptApiKey ?? decryptProviderApiKey
-    this.invokeContent = dependencies.invokeStructuredContent ?? invokeStructuredContent
+    this.invokeContent =
+      dependencies.invokeStructuredContent ??
+      (codexCliTransportEnabled() ? invokeCodexCliContent : invokeStructuredContent)
     this.bridgeFetch = dependencies.bridgeFetch ?? fetch
     this.now = dependencies.now ?? (() => new Date())
   }

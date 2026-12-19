@@ -128,6 +128,7 @@ export async function applySchemeProposalAction(input: {
     purposeCode: string
     createPurpose: boolean
     existingWordbookId?: string
+    declineExistingWordbook?: true
     name: string
     titleEn: string
     selection:

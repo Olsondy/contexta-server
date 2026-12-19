@@ -34,6 +34,8 @@ export const generationSchemeApprovalInputSchema = z.strictObject({
           createPurpose: z.boolean(),
           /** Join this wordbook of the same purpose; `name` and `titleEn` then name nothing. */
           existingWordbookId: z.uuid().optional(),
+          /** Explicitly creates a new wordbook instead of joining the one the proposal suggests. */
+          declineExistingWordbook: z.literal(true).optional(),
           name: z.string().trim().min(1).max(120),
           titleEn: z.string().trim().min(1).max(120),
           description: wordbookDescriptionSchema.optional(),
@@ -55,6 +57,13 @@ export const generationSchemeApprovalInputSchema = z.strictObject({
         })
         // A new wordbook prints its titles on the cover, so they meet the cover limits (ADR 0101 §5).
         .superRefine((purpose, context) => {
+          if (purpose.existingWordbookId && purpose.declineExistingWordbook) {
+            context.addIssue({
+              code: 'custom',
+              path: ['declineExistingWordbook'],
+              message: '加入已有词本与新建词本只能选择一种',
+            })
+          }
           if (purpose.existingWordbookId) return
           for (const [field, schema] of [
             ['name', coverWordbookNameSchema],

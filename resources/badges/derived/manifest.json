@@ -1,0 +1,233 @@
+{
+  "generator": "Pillow/12.1.1; edge-white-220-30; contain-480; LANCZOS; imagequant/1.1.6-palette-budget95000-no-dither; Rec.601-uniform-step2to16-budget55000-exact-alpha; PNG-optimize-9",
+  "assets": [
+    {
+      "badgeId": "accountWelcome",
+      "material": "silver",
+      "source": "silver/accountWelcome.jpeg",
+      "sourceSha256": "92742ea3a2cb8a3cad86e25973620d368d97b2e151e2faff37b62def9edf94c0",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "c9919b11a2c3b9f847ff5b843aea9ebae658ecad6108f23e6380475786b21d6d",
+          "bytes": 80480
+        },
+        "grayscale.png": {
+          "sha256": "42c46b75eceb6bc65221a11f3ecd9b6ad7bf5760e46fc2b07df5a936bb13c281",
+          "bytes": 40209
+        }
+      }
+    },
+    {
+      "badgeId": "firstWordCompletion",
+      "material": "silver",
+      "source": "silver/firstWordCompletion.jpeg",
+      "sourceSha256": "a307bd199f3d218ddf47afc2fe0b0a37ee6b933c0ab46ce07515a0c5111bb73b",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "87840a81165faed97f37ad28c3b01d7e0becd21da5211b8d1055d8890eddf511",
+          "bytes": 81344
+        },
+        "grayscale.png": {
+          "sha256": "7551a145d15eea96e73238298cf061cc9fbf89598cfabe328c89fc4558610623",
+          "bytes": 54182
+        }
+      }
+    },
+    {
+      "badgeId": "firstReviewSession",
+      "material": "silver",
+      "source": "silver/firstReviewSession.jpeg",
+      "sourceSha256": "cc7cb3fa97bfe1d55602b8b3b9c1a123b83effe58ccf5f4b2f0742cdbef6b790",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "9eaca98a44573398acc231f408412a465846840b5bb7a9d8f540b415766b1aee",
+          "bytes": 90542
+        },
+        "grayscale.png": {
+          "sha256": "c8a9b05074f8d52134510df96cd4393e893d70e77e7eddbc24be99cfd06fb9d2",
+          "bytes": 50525
+        }
+      }
+    },
+    {
+      "badgeId": "firstDailyGoal",
+      "material": "silver",
+      "source": "silver/firstDailyGoal.jpeg",
+      "sourceSha256": "0ccbc02b5afa6fe44446cb5bc02f64afbd9053c82f954cc7273a69112c248bdd",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "ecb7002e542848bbf8739034b5d62a3a4b9f1cdd1790e8146887740c6b8902c4",
+          "bytes": 90707
+        },
+        "grayscale.png": {
+          "sha256": "4d7cc889a22b0f66e1b322d5f0fa297b9ef95a202ade76fd281be7d69a4a0841",
+          "bytes": 49130
+        }
+      }
+    },
+    {
+      "badgeId": "firstCorrectedMistake",
+      "material": "silver",
+      "source": "silver/firstCorrectedMistake.jpeg",
+      "sourceSha256": "8319d7f03c8ed6f94eb1ff3e556bc882f8fcc45664a65669672ae956793aa4e1",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "da08d880352d5517474b4cf6ccd553d0ca3057d056635860fc17362e0f2e3756",
+          "bytes": 85963
+        },
+        "grayscale.png": {
+          "sha256": "f7024bc37304f14e290fce019e16f35fce4238ea42890f5d3593f06233623d97",
+          "bytes": 49330
+        }
+      }
+    },
+    {
+      "badgeId": "thirtyWordsCompletion",
+      "material": "silver",
+      "source": "silver/thirtyWordsCompletion.jpeg",
+      "sourceSha256": "8968dffb9aaba0454f3b7904fe38e2aeb40d94c95311f4db201840d2e53b7506",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "9cd4078c7d8b00b0318059382e224e30aab8e31d99b4cf11ca47805274614334",
+          "bytes": 92511
+        },
+        "grayscale.png": {
+          "sha256": "9bbf00254ce74fa8de534a911074565aee5ccad3a8effd53e8c76ad99990029c",
+          "bytes": 51377
+        }
+      }
+    },
+    {
+      "badgeId": "perfectWordGroup",
+      "material": "silver",
+      "source": "silver/perfectWordGroup.jpeg",
+      "sourceSha256": "4f8528776b45aff34d735debba4d267cb634c853a33b690c5cdbb203b1a27d63",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "b12d07306b84337ba55d7ceca517b340afd7c1f6b1e8ba2ea6cfdd1fcb147402",
+          "bytes": 94222
+        },
+        "grayscale.png": {
+          "sha256": "4e0006aee4a2caf0645e8d28511c4fad4b7a28f2a24da21825a3ae1337698b6f",
+          "bytes": 49678
+        }
+      }
+    },
+    {
+      "badgeId": "firstBuddyRedemption",
+      "material": "silver",
+      "source": "silver/firstBuddyRedemption.jpeg",
+      "sourceSha256": "d15d014a5ec2657ca400d9b2de90caa559473bd0a9b1e1caf8637fff81bc3725",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "b9d754b13f49fa6a6a01409911e1d31db3284af7d05ff9c6bb1329009a334e07",
+          "bytes": 94547
+        },
+        "grayscale.png": {
+          "sha256": "ead4598f6e05d5a639bff8bc85b6b6561b99ae4f614a0177fff6ffd4f629d28c",
+          "bytes": 53105
+        }
+      }
+    },
+    {
+      "badgeId": "firstWordbookCompletion",
+      "material": "gold",
+      "source": "gold/firstWordbookCompletion.jpeg",
+      "sourceSha256": "a69b5ea0211ff1dfe1c9070930d56cfa1bbf3035914dbc5341bbebe19c697508",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "ea772cddcc0666b4d07747db0c0058b2504ab9eee594a8d225c8805421234dab",
+          "bytes": 82423
+        },
+        "grayscale.png": {
+          "sha256": "b37ea9f0d418997483cd4a68a337706ad312ccfafe11370f861aeee6dfeed15f",
+          "bytes": 53665
+        }
+      }
+    },
+    {
+      "badgeId": "sevenPracticeDays",
+      "material": "gold",
+      "source": "gold/sevenPracticeDays.jpeg",
+      "sourceSha256": "4cb6cd9cf567d4ed4a58ae9bfba53aa26681260a3449d721cfd52cadd93516ce",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "4d5bc32aa00f43fd038bf948a85755c2e01bf06eeb0234a172f7528ff8c2fed6",
+          "bytes": 86596
+        },
+        "grayscale.png": {
+          "sha256": "d03537e08a86cf5ac64f9f7a36d09b7832a47cc56316ac89c4004fcd71741445",
+          "bytes": 53552
+        }
+      }
+    },
+    {
+      "badgeId": "maxAccountLevel",
+      "material": "gold",
+      "source": "gold/maxAccountLevel.jpeg",
+      "sourceSha256": "c38cb3165f5cf62a9361b3d51c62be25ee0b84bcef51022f984edbc8b6543159",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "cb701a907ce9401d3091d06315b334bdd5d69c828b433f6a9838968bdb02e9e0",
+          "bytes": 83288
+        },
+        "grayscale.png": {
+          "sha256": "4bfa87f2ce9bb387af972a96bc4302878e34d1f6f62f22be7dfb913ff516a1d9",
+          "bytes": 54453
+        }
+      }
+    },
+    {
+      "badgeId": "yearlyMembershipActivated",
+      "material": "gold",
+      "source": "gold/yearlyMembershipActivated.jpeg",
+      "sourceSha256": "01c001d8e83e831f21ccd671fe72ce0bc983da4756afb7d1d34c2c08cb73434d",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "files": {
+        "color.png": {
+          "sha256": "f2d27715b36f10e7e9867f491df56c4ce7f86ea709d213a89035b1d118025fdc",
+          "bytes": 92554
+        },
+        "grayscale.png": {
+          "sha256": "f830fb68dfc1aa169c7390d65b25cb5ce06badfb8ef0a7d3e454930c603f68d4",
+          "bytes": 54204
+        }
+      }
+    }
+  ]
+}

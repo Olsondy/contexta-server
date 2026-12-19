@@ -1,0 +1,12 @@
+[Unit]
+Description=Check Contexta object-storage capacity every five minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=true
+Unit=contexta-storage-capacity.service
+
+[Install]
+WantedBy=timers.target

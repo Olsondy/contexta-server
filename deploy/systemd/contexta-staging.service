@@ -1,0 +1,18 @@
+[Unit]
+Description=Contexta staging Web (Worker remains manual)
+Wants=network-online.target
+After=network-online.target contexta-infra.service
+Requires=contexta-infra.service
+ConditionPathExists=/etc/contexta/staging/release.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=PODMAN_SYSTEMD_UNIT=%n
+ExecStart=/usr/bin/podman compose --env-file /etc/contexta/staging/release.env -f /opt/contexta/deploy/compose/staging.yml up -d web
+ExecStop=/usr/bin/podman compose --env-file /etc/contexta/staging/release.env -f /opt/contexta/deploy/compose/staging.yml --profile manual-worker stop web worker
+TimeoutStartSec=180
+TimeoutStopSec=240
+
+[Install]
+WantedBy=default.target

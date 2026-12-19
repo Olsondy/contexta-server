@@ -1,0 +1,322 @@
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+  type S3ClientConfig,
+} from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import {
+  assertObjectKey,
+  assertSha256,
+  isObjectStorageMimeType,
+  normalizeExpirySeconds,
+  type ObjectStorageBucketRole,
+  ObjectStorageError,
+  type ObjectStorageMetadata,
+  type ObjectStorageMimeType,
+  type ObjectStorageProvider,
+  type PresignedObjectAccess,
+  type StoredObject,
+  sha256Bytes,
+} from './provider'
+
+type RoleConfiguration = {
+  bucket: string
+  accessKeyId: string
+  secretAccessKey: string
+}
+
+export type S3CompatibleObjectStorageConfiguration = {
+  endpoint: string
+  region: string
+  media: RoleConfiguration
+  transfer: RoleConfiguration
+  getUrlTtlSeconds: number
+  putUrlTtlSeconds: number
+}
+
+type RoleClient = { bucket: string; client: S3Client }
+
+function metadataMimeType(value: string | undefined): ObjectStorageMimeType {
+  if (isObjectStorageMimeType(value)) return value
+  throw new ObjectStorageError({
+    message: 'Stored object has an unsupported content type',
+    category: 'integrity',
+    retryable: false,
+  })
+}
+
+function mapS3Error(error: unknown): ObjectStorageError {
+  if (error instanceof ObjectStorageError) return error
+  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } }
+  const status = candidate.$metadata?.httpStatusCode
+  if (candidate.name === 'NotFound' || candidate.name === 'NoSuchKey' || status === 404) {
+    return new ObjectStorageError({
+      message: 'Object does not exist',
+      category: 'not_found',
+      retryable: false,
+      cause: error,
+    })
+  }
+  if (candidate.name === 'PreconditionFailed' || status === 409 || status === 412) {
+    return new ObjectStorageError({
+      message: 'Immutable object already exists',
+      category: 'conflict',
+      retryable: false,
+      cause: error,
+    })
+  }
+  return new ObjectStorageError({
+    message: 'Object storage is temporarily unavailable',
+    category: 'unavailable',
+    retryable: true,
+    cause: error,
+  })
+}
+
+export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider {
+  readonly adapterKey = 's3'
+  private readonly roles: Record<ObjectStorageBucketRole, RoleClient>
+
+  constructor(private readonly configuration: S3CompatibleObjectStorageConfiguration) {
+    const shared: S3ClientConfig = {
+      endpoint: configuration.endpoint,
+      region: configuration.region,
+      forcePathStyle: true,
+      maxAttempts: 2,
+      // Presigned uploads do not have a body yet; an automatic empty-body CRC is invalid.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+    }
+    this.roles = {
+      media: {
+        bucket: configuration.media.bucket,
+        client: new S3Client({
+          ...shared,
+          credentials: {
+            accessKeyId: configuration.media.accessKeyId,
+            secretAccessKey: configuration.media.secretAccessKey,
+          },
+        }),
+      },
+      transfer: {
+        bucket: configuration.transfer.bucket,
+        client: new S3Client({
+          ...shared,
+          credentials: {
+            accessKeyId: configuration.transfer.accessKeyId,
+            secretAccessKey: configuration.transfer.secretAccessKey,
+          },
+        }),
+      },
+    }
+  }
+
+  async putImmutable(
+    input: Parameters<ObjectStorageProvider['putImmutable']>[0],
+  ): Promise<StoredObject> {
+    assertObjectKey(input.objectKey)
+    const sha256 = sha256Bytes(input.bytes)
+    const role = this.roles[input.bucketRole]
+    try {
+      await role.client.send(
+        new PutObjectCommand({
+          Bucket: role.bucket,
+          Key: input.objectKey,
+          Body: input.bytes,
+          ContentType: input.mimeType,
+          ContentLength: input.bytes.byteLength,
+          IfNoneMatch: '*',
+          Metadata: { sha256 },
+        }),
+      )
+    } catch (error) {
+      const mapped = mapS3Error(error)
+      if (mapped.category !== 'conflict') throw mapped
+      const existing = await this.getMetadata(input)
+      if (
+        existing.sha256 !== sha256 ||
+        existing.byteSize !== input.bytes.byteLength ||
+        existing.mimeType !== input.mimeType
+      ) {
+        throw mapped
+      }
+      return existing
+    }
+    const stored = await this.getMetadata(input)
+    if (
+      stored.sha256 !== sha256 ||
+      stored.byteSize !== input.bytes.byteLength ||
+      stored.mimeType !== input.mimeType
+    ) {
+      throw new ObjectStorageError({
+        message: 'Stored object failed post-write verification',
+        category: 'integrity',
+        retryable: false,
+      })
+    }
+    return stored
+  }
+
+  async getObject(
+    input: Parameters<ObjectStorageProvider['getObject']>[0],
+  ): Promise<{ bytes: Uint8Array; mimeType: ObjectStorageMimeType }> {
+    assertObjectKey(input.objectKey)
+    const role = this.roles[input.bucketRole]
+    try {
+      const response = await role.client.send(
+        new GetObjectCommand({ Bucket: role.bucket, Key: input.objectKey }),
+      )
+      if (!response.Body) {
+        throw new ObjectStorageError({
+          message: 'Stored object response has no body',
+          category: 'integrity',
+          retryable: false,
+        })
+      }
+      const bytes = await response.Body.transformToByteArray()
+      const actualSha256 = sha256Bytes(bytes)
+      const recordedSha256 = response.Metadata?.sha256
+      if (
+        !recordedSha256 ||
+        actualSha256 !== recordedSha256 ||
+        (input.expectedSha256 && input.expectedSha256 !== actualSha256)
+      ) {
+        throw new ObjectStorageError({
+          message: 'Stored object failed integrity verification',
+          category: 'integrity',
+          retryable: false,
+        })
+      }
+      return { bytes, mimeType: metadataMimeType(response.ContentType) }
+    } catch (error) {
+      throw mapS3Error(error)
+    }
+  }
+
+  async getMetadata(
+    input: Parameters<ObjectStorageProvider['getMetadata']>[0],
+  ): Promise<ObjectStorageMetadata> {
+    assertObjectKey(input.objectKey)
+    const role = this.roles[input.bucketRole]
+    try {
+      const response = await role.client.send(
+        new HeadObjectCommand({ Bucket: role.bucket, Key: input.objectKey }),
+      )
+      const sha256 = response.Metadata?.sha256
+      if (!sha256 || response.ContentLength === undefined) {
+        throw new ObjectStorageError({
+          message: 'Stored object metadata is incomplete',
+          category: 'integrity',
+          retryable: false,
+        })
+      }
+      assertSha256(sha256)
+      return {
+        storageBackend: this.adapterKey,
+        bucketRole: input.bucketRole,
+        objectKey: input.objectKey,
+        sha256,
+        byteSize: response.ContentLength,
+        mimeType: metadataMimeType(response.ContentType),
+      }
+    } catch (error) {
+      throw mapS3Error(error)
+    }
+  }
+
+  async presignGet(
+    input: Parameters<ObjectStorageProvider['presignGet']>[0],
+  ): Promise<PresignedObjectAccess> {
+    assertObjectKey(input.objectKey)
+    const expiresInSeconds = normalizeExpirySeconds(
+      input.expiresInSeconds,
+      this.configuration.getUrlTtlSeconds,
+    )
+    const role = this.roles[input.bucketRole]
+    try {
+      const url = await getSignedUrl(
+        role.client,
+        new GetObjectCommand({ Bucket: role.bucket, Key: input.objectKey }),
+        { expiresIn: expiresInSeconds },
+      )
+      return { url, expiresAt: new Date(Date.now() + expiresInSeconds * 1_000) }
+    } catch (error) {
+      throw mapS3Error(error)
+    }
+  }
+
+  async presignPut(
+    input: Parameters<ObjectStorageProvider['presignPut']>[0],
+  ): Promise<PresignedObjectAccess> {
+    assertObjectKey(input.objectKey)
+    assertSha256(input.sha256)
+    const expiresInSeconds = normalizeExpirySeconds(
+      input.expiresInSeconds,
+      this.configuration.putUrlTtlSeconds,
+    )
+    const role = this.roles[input.bucketRole]
+    try {
+      const url = await getSignedUrl(
+        role.client,
+        new PutObjectCommand({
+          Bucket: role.bucket,
+          Key: input.objectKey,
+          ContentType: input.mimeType,
+          IfNoneMatch: '*',
+          Metadata: { sha256: input.sha256 },
+        }),
+        {
+          expiresIn: expiresInSeconds,
+          unhoistableHeaders: new Set(['x-amz-meta-sha256']),
+        },
+      )
+      return { url, expiresAt: new Date(Date.now() + expiresInSeconds * 1_000) }
+    } catch (error) {
+      throw mapS3Error(error)
+    }
+  }
+
+  async deleteIfMatch(input: Parameters<ObjectStorageProvider['deleteIfMatch']>[0]): Promise<void> {
+    assertSha256(input.expectedSha256)
+    const metadata = await this.getMetadata(input)
+    if (metadata.sha256 !== input.expectedSha256) {
+      throw new ObjectStorageError({
+        message: 'Object changed before controlled deletion',
+        category: 'conflict',
+        retryable: false,
+      })
+    }
+    const role = this.roles[input.bucketRole]
+    try {
+      await role.client.send(new DeleteObjectCommand({ Bucket: role.bucket, Key: input.objectKey }))
+    } catch (error) {
+      throw mapS3Error(error)
+    }
+    try {
+      await this.getMetadata(input)
+    } catch (error) {
+      if (error instanceof ObjectStorageError && error.category === 'not_found') return
+      throw error
+    }
+    throw new ObjectStorageError({
+      message: 'Object still exists after controlled deletion',
+      category: 'unavailable',
+      retryable: true,
+    })
+  }
+
+  async healthCheck(): Promise<void> {
+    try {
+      await Promise.all(
+        Object.values(this.roles).map((role) =>
+          role.client.send(new HeadBucketCommand({ Bucket: role.bucket })),
+        ),
+      )
+    } catch (error) {
+      throw mapS3Error(error)
+    }
+  }
+}

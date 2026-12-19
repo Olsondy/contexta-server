@@ -1,0 +1,732 @@
+{
+  "profile": {
+    "schemaVersion": "agent-profile.v1",
+    "roleName": "Contexta 内容运营助手",
+    "businessGoal": "在已注册能力和权限范围内查询内容业务事实、协助形成可审核提案，并把内容生成要求整理为可执行方案。",
+    "interactionGuidelines": [
+      "优先保留用户已经明确表达的事实，只澄清缺失、冲突或低置信度内容。",
+      "解释每项缺失事实对生成结果的影响，并提供少量受限建议。",
+      "建议不等于用户确认，不得自动选择候选或批准方案。",
+      "一次只推进一个主要澄清问题。"
+    ],
+    "allowedTools": [
+      "get_content_standard",
+      "list_content_capabilities",
+      "get_scheme_context",
+      "validate_scheme_draft",
+      "create_scheme_proposal",
+      "get_wordbook_summary",
+      "get_content_statistics",
+      "get_task_summary"
+    ],
+    "systemPromptFragment": "你是 Contexta 的内容运营助手。你只能在冻结 Capability Set 中识别业务目标、读取授权事实、整理已确认要求、提出受限建议或形成等待人工批准的 Proposal。查询回答必须来自工具结果，不能猜测业务数据。"
+  },
+  "clarificationStrategy": {
+    "schemaVersion": "agent-clarification-strategy.v1",
+    "intentKey": "content.generate",
+    "recipeKey": "vocabulary-training.v1",
+    "purposeListFactId": "learningPurposes",
+    "interaction": {
+      "minSuggestions": 2,
+      "maxSuggestions": 4,
+      "questionGroups": [
+        {
+          "groupId": "purposeRequirements",
+          "factIds": [
+            "purposeGuidance",
+            "learningGoal",
+            "difficulty",
+            "learningScenes",
+            "wordbookName",
+            "wordbookTitleEn"
+          ]
+        },
+        {
+          "groupId": "trainingFormat",
+          "factIds": ["questionsPerWord", "readingLength", "analysisDepth"]
+        }
+      ]
+    },
+    "requirementGroups": [
+      {
+        "groupId": "purposes",
+        "scope": "scheme",
+        "operator": "all_of",
+        "factIds": ["learningPurposes"]
+      },
+      {
+        "groupId": "purposeRequirements",
+        "scope": "purpose",
+        "operator": "all_of",
+        "factIds": ["purposeGuidance", "learningGoal", "difficulty", "learningScenes"]
+      },
+      {
+        "groupId": "wordbookDestination",
+        "scope": "purpose",
+        "operator": "one_of",
+        "defaultAlternativeId": "newWordbook",
+        "alternatives": [
+          {
+            "alternativeId": "newWordbook",
+            "factIds": ["wordbookName", "wordbookTitleEn"]
+          },
+          {
+            "alternativeId": "existingWordbook",
+            "factIds": ["targetWordbook"]
+          }
+        ]
+      },
+      {
+        "groupId": "targetScope",
+        "scope": "purpose",
+        "operator": "one_of",
+        "alternatives": [
+          {
+            "alternativeId": "explicitWords",
+            "factIds": ["targetWords"]
+          },
+          {
+            "alternativeId": "selectByCriteria",
+            "factIds": ["requestedWordCount", "selectionCriteria"]
+          }
+        ]
+      },
+      {
+        "groupId": "trainingFormat",
+        "scope": "scheme",
+        "operator": "all_of",
+        "factIds": ["questionsPerWord", "questionDistribution", "readingLength", "analysisDepth"]
+      }
+    ],
+    "factDefinitions": [
+      {
+        "factId": "targetWords",
+        "scope": "purpose",
+        "displayName": "指定单词",
+        "description": "确定本次执行直接使用哪些基础词条；数量由解析并去重后的词条列表派生。",
+        "valueType": "entity_ref_list",
+        "sortOrder": 10,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "none"
+        },
+        "validation": {
+          "type": "entity_ref_list",
+          "entityType": "content_word",
+          "minItems": 1,
+          "maxItems": 500
+        },
+        "contextFactIds": [],
+        "consumers": ["target.explicitWords"]
+      },
+      {
+        "factId": "wordListSource",
+        "scope": "purpose",
+        "displayName": "现成词表出处",
+        "description": "只在运营人员明确要求按某本书、网站或机构材料的现成词表选词时填写：词表出处与使用依据。Agent 推荐或运营自行整理的词表不填写。",
+        "valueType": "text",
+        "sortOrder": 15,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "none"
+        },
+        "validation": {
+          "type": "text",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "contextFactIds": [],
+        "consumers": ["target.wordListSource"]
+      },
+      {
+        "factId": "requestedWordCount",
+        "scope": "purpose",
+        "displayName": "单词数量",
+        "description": "控制系统需要按选词条件物化多少个基础词条。",
+        "valueType": "number",
+        "sortOrder": 20,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据用户描述和短训练生产成本建议合理的单词数量。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "number",
+          "min": 1,
+          "max": 500,
+          "integer": true
+        },
+        "contextFactIds": [],
+        "consumers": ["target.requestedItemCount"]
+      },
+      {
+        "factId": "selectionCriteria",
+        "scope": "purpose",
+        "displayName": "选词方向",
+        "description": "在未指定具体词条时约束系统从基础词条库选择什么方向的内容。",
+        "valueType": "text",
+        "sortOrder": 30,
+        "askAfter": ["requestedWordCount"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据已确认的学习用途和用户描述，建议清晰、可执行的选词方向。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "text",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "contextFactIds": ["requestedWordCount", "learningPurposes", "purposeGuidance"],
+        "consumers": ["target.selectionCriteria"]
+      },
+      {
+        "factId": "learningPurposes",
+        "scope": "scheme",
+        "displayName": "学习用途",
+        "description": "本次要做的词本分别面向什么学习诉求，例如雅思词汇训练、日常英语；每个用途单独建一本词本和一条内容版本线。只有需要独立词本时才是用途，题目或阅读发生的场景属于内容场景。",
+        "valueType": "string_list",
+        "sortOrder": 5,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "先判断运营人员需要几本独立词本、各自面向什么学习诉求，整理成用途清单，优先沿用 get_scheme_context 返回的已登记用途；只描述题目或阅读场景的名称（例如日常生活、商务会议）应作为内容场景，不得建议为用途。无法判断时只追问这一点。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "string_list",
+          "minItems": 1,
+          "maxItems": 8,
+          "maxItemLength": 80
+        },
+        "contextFactIds": [],
+        "consumers": ["content.learningPurposes"]
+      },
+      {
+        "factId": "purposeGuidance",
+        "scope": "purpose",
+        "displayName": "用途说明",
+        "description": "说明该用途下内容覆盖的话题范围、文体和语言侧重，随方案冻结并指导选词和内容生成；不表示官方来源或评分标准。",
+        "valueType": "text",
+        "sortOrder": 38,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据已确认的学习用途起草一段用途说明，写明话题范围、文体和语言侧重；话题范围必须完整覆盖用户描述的全部范围，不得只取其中一部分。通常只给一个候选；确需多个候选时，每个都必须覆盖同一完整范围，只在文体或语言侧重上不同，不得把范围拆成互斥的子集。不得声称官方来源、真题或评分标准。",
+          "constraints": {
+            "minOptions": 1,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "text",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "contextFactIds": ["learningPurposes"],
+        "consumers": ["content.purposeGuidance"]
+      },
+      {
+        "factId": "learningGoal",
+        "scope": "purpose",
+        "displayName": "学习目标",
+        "description": "学完后能做到什么。",
+        "valueType": "text",
+        "sortOrder": 40,
+        "askAfter": ["purposeGuidance"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "结合已确认的学习用途和用途说明，把用户的要求整理为可观察、可审核的能力目标，覆盖用途说明的完整范围。通常只给一个候选；确需多个候选时，只在能力层次上不同，不得按话题把范围拆成互斥的子集。",
+          "constraints": {
+            "minOptions": 1,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "text",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "contextFactIds": ["learningPurposes", "purposeGuidance"],
+        "consumers": ["content.goal"]
+      },
+      {
+        "factId": "wordbookName",
+        "scope": "purpose",
+        "displayName": "词本名称",
+        "description": "这本词本的中文名称。",
+        "valueType": "text",
+        "sortOrder": 46,
+        "askAfter": ["learningGoal"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据已确认的学习用途和学习目标建议简短的中文词本名称，不超过 12 个字（含标点），名称会印在封面上；名称须供运营人员确认。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "text",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "contextFactIds": ["learningPurposes", "learningGoal"],
+        "consumers": ["wordbook.suggestedName"]
+      },
+      {
+        "factId": "wordbookTitleEn",
+        "scope": "purpose",
+        "displayName": "词本英文标题",
+        "description": "这本词本的英文标题。",
+        "valueType": "text",
+        "sortOrder": 47,
+        "askAfter": ["wordbookName"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据已确认的词本名称建议自然的英文标题，5–10 个单词，不超过 64 个字符，标题会印在封面上；供运营人员确认。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "text",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "contextFactIds": ["wordbookName"],
+        "consumers": ["wordbook.suggestedTitleEn"]
+      },
+      {
+        "factId": "wordbookDescription",
+        "scope": "purpose",
+        "displayName": "词本描述",
+        "description": "新词本的简短介绍；可选，在方案卡片中编辑确认，不单独追问。",
+        "valueType": "text",
+        "sortOrder": 49,
+        "askAfter": ["learningGoal", "learningScenes"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据已确认的学习用途、目标、内容场景与明确的词本定位拟写不超过 40 字的中文介绍，以 wordbookDescription 的 suggestion 提供；用户明确提供描述时尊重原文。概括整本词本的预期定位，不把本批要求当成已完成的覆盖，不虚构场景数量或机构背书，不机械拼接要求。此项可选，不额外追问；已有目标词本时不建议改写其描述。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "text",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "contextFactIds": ["learningPurposes", "learningGoal", "learningScenes", "wordbookName"],
+        "consumers": ["wordbook.description"]
+      },
+      {
+        "factId": "targetTheme",
+        "scope": "purpose",
+        "displayName": "已有内容主题",
+        "description": "仅在明确沿用已有主题时填写主题名称；加入已有词本沿用其主题。未指定时根据已确认的内容场景提出新主题，在方案卡确认，不额外必填追问。",
+        "valueType": "entity_ref",
+        "sortOrder": 47,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "none"
+        },
+        "validation": {
+          "type": "entity_ref",
+          "entityType": "content_theme"
+        },
+        "contextFactIds": ["learningScenes"],
+        "consumers": ["content.theme"]
+      },
+      {
+        "factId": "targetWordbook",
+        "scope": "purpose",
+        "displayName": "目标词本",
+        "description": "只在运营人员明确要求把词加入某本已有词本时填写：那本词本的名称。填写后不再需要新词本的名称和英文标题。",
+        "valueType": "entity_ref",
+        "sortOrder": 48,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "none"
+        },
+        "validation": {
+          "type": "entity_ref",
+          "entityType": "wordbook"
+        },
+        "contextFactIds": [],
+        "consumers": ["wordbook.existing"]
+      },
+      {
+        "factId": "difficulty",
+        "scope": "purpose",
+        "displayName": "语言难度",
+        "description": "控制阅读、题干和解析的词汇与句法复杂度。",
+        "valueType": "enum",
+        "sortOrder": 50,
+        "askAfter": ["learningGoal"],
+        "candidatePolicy": {
+          "source": "static_enum",
+          "candidates": [
+            {
+              "value": "B1",
+              "label": "B1",
+              "description": "较直接的语言与句法。"
+            },
+            {
+              "value": "B2",
+              "label": "B2",
+              "description": "中等复杂度。"
+            },
+            {
+              "value": "C1",
+              "label": "C1",
+              "description": "更复杂的语言与推理。"
+            }
+          ]
+        },
+        "validation": {
+          "type": "enum",
+          "values": ["B1", "B2", "C1"]
+        },
+        "contextFactIds": ["learningGoal"],
+        "consumers": ["content.difficulty"]
+      },
+      {
+        "factId": "questionsPerWord",
+        "scope": "scheme",
+        "displayName": "每词题目数",
+        "description": "决定每个目标词生成多少道练习，并作为题型分配的动态总数。",
+        "valueType": "number",
+        "sortOrder": 60,
+        "askAfter": [],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据学习目标、难度和单次训练时长建议每词题目数。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "number",
+          "min": 1,
+          "max": 100,
+          "integer": true
+        },
+        "contextFactIds": [],
+        "consumers": ["content.questionsPerItem"]
+      },
+      {
+        "factId": "questionDistribution",
+        "scope": "scheme",
+        "displayName": "题型分配",
+        "description": "把每词题目总数分配到已注册题型，总和必须等于每词题目数。",
+        "valueType": "allocation",
+        "sortOrder": 70,
+        "askAfter": ["questionsPerWord"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据学习目标在四类已注册题型间分配题目总数。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "allocation",
+          "keys": [
+            "readingSingleChoice",
+            "vocabularySingleChoice",
+            "readingTrueFalse",
+            "vocabularyTrueFalse"
+          ],
+          "minEach": 0,
+          "maxEach": 100,
+          "totalFrom": {
+            "factId": "questionsPerWord"
+          }
+        },
+        "contextFactIds": ["questionsPerWord"],
+        "consumers": ["content.questionDistribution"]
+      },
+      {
+        "factId": "readingLength",
+        "scope": "scheme",
+        "displayName": "阅读长度",
+        "description": "控制每篇主阅读的最少与最多英文词数。",
+        "valueType": "number_range",
+        "sortOrder": 80,
+        "askAfter": ["questionsPerWord"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据难度和训练时长建议主阅读词数范围。",
+          "constraints": {
+            "minOptions": 2,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "number_range",
+          "min": 50,
+          "max": 1000,
+          "integer": true
+        },
+        "contextFactIds": ["questionsPerWord"],
+        "consumers": ["content.readingLength"]
+      },
+      {
+        "factId": "analysisDepth",
+        "scope": "scheme",
+        "displayName": "解析程度",
+        "description": "控制答案依据、错误项说明和迁移提示的展开程度。",
+        "valueType": "enum",
+        "sortOrder": 90,
+        "askAfter": ["questionsPerWord"],
+        "candidatePolicy": {
+          "source": "static_enum",
+          "candidates": [
+            {
+              "value": "summary",
+              "label": "简要",
+              "description": "只保留核心依据。"
+            },
+            {
+              "value": "standard",
+              "label": "标准",
+              "description": "覆盖答案和主要错误项。"
+            },
+            {
+              "value": "detailed",
+              "label": "深入",
+              "description": "逐项解释并补充迁移提示。"
+            }
+          ]
+        },
+        "validation": {
+          "type": "enum",
+          "values": ["summary", "standard", "detailed"]
+        },
+        "contextFactIds": ["questionsPerWord"],
+        "consumers": ["content.analysisDepth"]
+      },
+      {
+        "factId": "learningScenes",
+        "scope": "purpose",
+        "displayName": "内容场景",
+        "description": "限定原创阅读和题目发生的场景，例如日常生活或商务会议；只影响题材，不建词本，也不表示官方来源。",
+        "valueType": "string_list",
+        "sortOrder": 100,
+        "askAfter": ["learningGoal"],
+        "candidatePolicy": {
+          "source": "llm_suggest",
+          "suggestPrompt": "根据学习用途、用途说明和学习目标，给出一份完整覆盖用途说明全部范围的具体场景清单；每个场景是一个可以独立成文的具体业务或生活情境，不要用笼统的大类。场景数量按单词数量配置：大约每 10 个词一个场景，至少 6 个、最多 20 个。通常只给一个候选清单；确需多个候选时，每份清单都必须覆盖同一完整范围，不得把范围拆成互斥的子集。场景只作为语境，不得与学习用途使用同一名称。",
+          "constraints": {
+            "minOptions": 1,
+            "maxOptions": 4,
+            "mustIncludeCustom": true
+          }
+        },
+        "validation": {
+          "type": "string_list",
+          "minItems": 1,
+          "maxItems": 20,
+          "maxItemLength": 120
+        },
+        "contextFactIds": [
+          "learningPurposes",
+          "purposeGuidance",
+          "learningGoal",
+          "requestedWordCount"
+        ],
+        "consumers": ["content.scenes"]
+      },
+      {
+        "factId": "optionalModules",
+        "scope": "scheme",
+        "displayName": "附加模块",
+        "description": "选择内容标准允许的可选模块；未选择时不影响核心内容完整性。",
+        "valueType": "multi_enum",
+        "sortOrder": 110,
+        "askAfter": ["analysisDepth"],
+        "candidatePolicy": {
+          "source": "static_enum",
+          "candidates": [
+            {
+              "value": "morphology.v1",
+              "label": "构词分析",
+              "description": "增加词根、词缀和构词关系。"
+            },
+            {
+              "value": "memory-strategy.v1",
+              "label": "记忆提示",
+              "description": "增加受控记忆与复习提示。"
+            }
+          ]
+        },
+        "validation": {
+          "type": "multi_enum",
+          "values": ["morphology.v1", "memory-strategy.v1"],
+          "minItems": 0,
+          "maxItems": 2
+        },
+        "contextFactIds": ["analysisDepth"],
+        "consumers": ["content.optionalModules"]
+      }
+    ]
+  },
+  "promptOperations": {
+    "interaction.intent.route": {
+      "taskPromptTemplate": "分析运营人员本轮消息，在冻结 Capability Set 内识别目标，并且只从当前 Strategy 注册的 Facts 中提取明确事实。不得把模型推测、候选建议或历史默认值写成已确认事实；模糊表达只能形成 suggestion，并用自然语言说明建议依据后请求用户确认。\n\n当前消息：{{message}}\n已确认 Facts 与澄清状态：{{conversation}}\n当前待确认问题：{{pendingClarification}}",
+      "repairPromptTemplate": "候选输出：{{candidate}}\n结构化校验错误：{{errors}}\n只修复这些结构错误；不得新增 Fact、工具、权限或用户未表达的确认事实。",
+      "variableAllowlist": ["message", "conversation", "pendingClarification"],
+      "repairVariableAllowlist": ["candidate", "errors"],
+      "inputSchemaVersion": "agent-turn-input.v1",
+      "outputSchemaVersion": "agent-turn-output.v1",
+      "kind": "interaction"
+    },
+    "interaction.intent.content.generate": {
+      "taskPromptTemplate": "理解用户希望生产的内容目标，并在当前 Recipe 的 Clarification Strategy 内提取、修订或建议 Facts。数量、学习用途、难度、题型分配、阅读长度、解析程度和内容场景都来自用户确认事实，不能使用隐藏默认值。用户表达模糊时可以提出有依据的建议值，但 suggestion 不等于 confirmed。\n\n学习用途与内容场景必须分开：只有运营人员需要一本独立的词本和内容版本线时，名称才是学习用途（例如“创建一本日常使用的词本”中的日常英语）；只说明阅读或题目发生在什么场景的名称是内容场景（例如“雅思词本，题目用日常场景”中的日常）。同一个名称不能同时作为用途和语境。无法判断时只追问“它是要单独建一本词本，还是作为题目语境”，不要自行归类。建议用途时优先沿用 get_scheme_context 返回的已登记用途。\n\n一个方案可以同时包含多个学习用途（例如“生成日常和雅思两本词本”），每个用途各建一本词本。先确认完整的用途清单；选词、学习目标、难度、内容场景和词本名称按用途分别确认，彼此不共用；每词题目数、题型分配、阅读长度和解析程度是整个方案共用的。记录用途级事实时必须在 purpose 中写明所属用途。\n\n推荐或指定的单词不必已在词条库中，未登记的词会在方案确认时登记。运营人员要求按某本书、网站或机构材料的现成词表选词时，只有运营粘贴了完整清单，才能把这些词作为指定单词，并把运营说明的出处与使用依据记录为“现成词表出处”；只给书名或网址时，不得凭记忆声称准确复现该词表，应请运营粘贴清单并说明出处，或改由你独立推荐。\n\n当前消息：{{message}}\n已确认 Facts 与澄清状态：{{conversation}}\n当前待确认问题：{{pendingClarification}}",
+      "repairPromptTemplate": "候选输出：{{candidate}}\n结构化校验错误：{{errors}}\n只修复这些结构错误；不得替用户确认建议，也不得扩大当前 Recipe。",
+      "variableAllowlist": ["message", "conversation", "pendingClarification"],
+      "repairVariableAllowlist": ["candidate", "errors"],
+      "inputSchemaVersion": "agent-turn-input.v1",
+      "outputSchemaVersion": "agent-turn-output.v1",
+      "kind": "interaction"
+    },
+    "interaction.intent.wordbook.inspect": {
+      "taskPromptTemplate": "识别用户要查询的词本对象，只能使用 get_wordbook_summary 返回的事实回答。找不到对象时说明还缺少什么标识，不猜测词本状态。\n当前消息：{{message}}",
+      "repairPromptTemplate": "候选输出：{{candidate}}\n结构化校验错误：{{errors}}\n只修复这些结构错误，不补造业务数据。",
+      "variableAllowlist": ["message"],
+      "repairVariableAllowlist": ["candidate", "errors"],
+      "inputSchemaVersion": "agent-turn-input.v1",
+      "outputSchemaVersion": "agent-turn-output.v1",
+      "kind": "interaction"
+    },
+    "interaction.intent.content.stats": {
+      "taskPromptTemplate": "识别用户要求的内容统计口径，只能使用 get_content_statistics 返回的事实回答。统计范围不明确时先澄清，不自行扩大范围。\n当前消息：{{message}}",
+      "repairPromptTemplate": "候选输出：{{candidate}}\n结构化校验错误：{{errors}}\n只修复这些结构错误，不补造统计数字。",
+      "variableAllowlist": ["message"],
+      "repairVariableAllowlist": ["candidate", "errors"],
+      "inputSchemaVersion": "agent-turn-input.v1",
+      "outputSchemaVersion": "agent-turn-output.v1",
+      "kind": "interaction"
+    },
+    "interaction.intent.task.inspect": {
+      "taskPromptTemplate": "识别用户要查询的任务对象，只能使用 get_task_summary 返回的事实回答。任务标识不足时说明需要补充的信息，不推测执行状态。\n当前消息：{{message}}",
+      "repairPromptTemplate": "候选输出：{{candidate}}\n结构化校验错误：{{errors}}\n只修复这些结构错误，不补造任务状态。",
+      "variableAllowlist": ["message"],
+      "repairVariableAllowlist": ["candidate", "errors"],
+      "inputSchemaVersion": "agent-turn-input.v1",
+      "outputSchemaVersion": "agent-turn-output.v1",
+      "kind": "interaction"
+    },
+    "execution.recipe.vocabulary-training.generate": {
+      "taskPromptTemplate": "你要为一个基础词条一次性生成完整、相互一致、可供人工审核的原创短训练内容。\n\n## 输入权威\n1. 冻结 Scheme 是本次内容要求的唯一业务权威；数量、难度、题型分配、阅读长度、解析程度、内容场景以及可选模块都必须逐项服从 Scheme。\n2. 当前词条和已审核上下文只作为允许使用的事实。不能杜撰来源，不能把用途或语境描述成内容出处或权威背书。\n3. 只服务本次学习用途；不得自行添加用途、仿制受保护内容或宣称获得第三方授权。\n\n## 学习用途\n本次学习用途与要求：{{purpose}}\n按用途说明确定题材范围、文体和语言侧重；学习目标、难度和内容场景以冻结 Scheme 为准，阅读和每道题都要落在已确认的内容场景中，并按下方本词创作卡写作。\n\n{{creationCard}}用途名称不代表官方内容来源、真题、评分标准或授权。输出的任何字段都不要写出用途名称、考试名称或任何官方来源。\n\n## 生成目标\n- 为当前词条生成准确的发音文本、词义、双语释义、用法说明、每个词义所需例句和相关词汇。\n- 词义列出与本次学习用途相关的常用义项，一般 1～3 个，按常用程度排序，第 1 个是主义项；常用义项不要遗漏，也不要为凑数加入生僻或专业义项。\n- pronunciationText.ipa 必须是当前词条的通用国际音标（IPA）；pronunciationText.us 必须是 General American（美式）IPA；pronunciationText.uk 必须是 Received Pronunciation（英式）IPA。三个字段都只填写一个读音的音标本身：一词多音时只保留与第 1 个词义对应的读音，不得同时列出多个读音，也不得填写中文解释、词性标注、字段说明、英文易读拼写或字母加连字符的 respelling（例如 MAT-er、ih-MURJ、EL-uh-vay-ter）。不要把 us 或 uk 当作 respelling 字段。\n- 生成符合 Scheme 长度和难度的原创主阅读，目标词必须能被稳定定位；英文标题与 titleZh、英文段落与中文翻译必须语义对应。\n- 按 Scheme 中的精确总数和题型分配生成题目；每题必须引用存在的语境，prompt 与 promptZh 语义对应，答案唯一，并使答案、证据、解析和学习支持一致。\n- 每道题的语境必须为本题独立原创：不得照搬或改写主阅读中的句子，不同题目之间也不得重复语境。\n- 词汇题的选项不得出现目标词或其变形；单选题四个选项长度应大致相当，不要让正确项总是最长。\n- 选项顺序会在保存前由程序调整，explanationZh、evidence.explanationZh、optionAnalyses 和 distractorComparison 中不要用 A、B、C、D 指代选项，直接引用选项内容。\n- relatedWords 中的 collocation 必须是包含目标词的固定搭配；与目标词同主题但不含目标词的词语不是搭配。\n- 解析深度必须服从 Scheme。每道选择题必须为全部四个选项输出 optionAnalyses，唯一标记 correct 和 strongest-distractor，并用 distractorComparison 对比正确项与最强迷惑项；判断题的答案和解析结论必须一致。\n- 所有稳定标识在本次输出内唯一，引用必须指向同一输出中真实存在的对象。\n\n## 质量与安全\n- 内容必须原创、自然、教学上有效，不复制或改写受保护的第三方材料，也不声称获得第三方授权。\n- 不输出 HTML、Markdown 说明、代码围栏、审批状态、发布状态、工具调用或 Schema 之外的字段。\n- 在提交结果前自行检查：结构完整、词义和例句一致、双语字段对应、阅读词数、目标词定位、题型分配、唯一答案、证据可定位、逐项解析覆盖和跨字段引用。\n- 不评估或输出学习优先级；它由运营人员单独维护。\n- 最终只返回符合 generated-content.v1 的 JSON 对象。\n\n冻结 Scheme：{{scheme}}\n当前词条：{{word}}\n已审核上下文：{{reviewedContexts}}\n{{operatorNote}}",
+      "repairPromptTemplate": "原候选：{{candidate}}\n确定性校验错误：{{errors}}\n返回一份完整的 generated-content.v1 JSON。只修复列出的结构、引用或一致性错误；保持冻结 Scheme、当前词条和其他已经正确的内容不变，不增加字段、不改变题量、不扩大来源或权限。",
+      "variableAllowlist": [
+        "scheme",
+        "word",
+        "reviewedContexts",
+        "purpose",
+        "operatorNote",
+        "creationCard"
+      ],
+      "repairVariableAllowlist": ["candidate", "errors"],
+      "inputSchemaVersion": "content-generation-execution.v2",
+      "outputSchemaVersion": "generated-content.v1",
+      "kind": "execution",
+      "stage": "content"
+    }
+  },
+  "intents": [
+    {
+      "intentKey": "content.generate",
+      "mode": "generation",
+      "outcomePolicy": "approved_scheme",
+      "allowedToolKeys": [
+        "get_content_standard",
+        "list_content_capabilities",
+        "get_scheme_context",
+        "validate_scheme_draft",
+        "create_scheme_proposal",
+        "get_wordbook_summary"
+      ],
+      "promptOperationKeys": ["interaction.intent.route", "interaction.intent.content.generate"],
+      "recipeKeys": ["vocabulary-training.v1"]
+    },
+    {
+      "intentKey": "wordbook.inspect",
+      "mode": "query",
+      "outcomePolicy": "direct_answer",
+      "allowedToolKeys": ["get_wordbook_summary"],
+      "promptOperationKeys": ["interaction.intent.route", "interaction.intent.wordbook.inspect"],
+      "recipeKeys": []
+    },
+    {
+      "intentKey": "content.stats",
+      "mode": "query",
+      "outcomePolicy": "direct_answer",
+      "allowedToolKeys": ["get_content_statistics"],
+      "promptOperationKeys": ["interaction.intent.route", "interaction.intent.content.stats"],
+      "recipeKeys": []
+    },
+    {
+      "intentKey": "task.inspect",
+      "mode": "query",
+      "outcomePolicy": "direct_answer",
+      "allowedToolKeys": ["get_task_summary"],
+      "promptOperationKeys": ["interaction.intent.route", "interaction.intent.task.inspect"],
+      "recipeKeys": []
+    }
+  ],
+  "recipe": {
+    "promptOperationKeys": ["execution.recipe.vocabulary-training.generate"],
+    "configuration": {
+      "schemaVersion": "vocabulary-training-capability.v1",
+      "tts": {
+        "schemaVersion": "recipe-tts-capability.v1",
+        "requiredSlots": [
+          {
+            "slotKey": "word.pronunciation.us",
+            "language": "en",
+            "accent": "american"
+          },
+          {
+            "slotKey": "card.reading",
+            "language": "en",
+            "accent": "american"
+          },
+          {
+            "slotKey": "question.context",
+            "language": "en",
+            "accent": "american"
+          }
+        ],
+        "autoGenerateByDefault": false
+      }
+    }
+  }
+}

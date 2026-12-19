@@ -1,0 +1,147 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { open, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { assertObjectKey, sha256Bytes } from '@/modules/object-storage/provider'
+import { ContentMigrationError } from './failure'
+import {
+  contentMigrationManifestSchema,
+  type LoadedContentMigrationPackage,
+  loadContentMigrationPackage,
+  migrationAudioEntries,
+} from './package'
+
+// Audio is already compressed. A small JSON index followed by raw objects permits bounded-memory
+// streaming and random access without extraction, external tar, or another archive dependency.
+const MAGIC = Buffer.from('contexta-content-archive.v1\n')
+const MAX_INDEX_BYTES = 128 * 1024 * 1024
+const indexSchema = z.object({
+  manifest: contentMigrationManifestSchema,
+  objects: z.array(
+    z.object({
+      key: z.string(),
+      size: z.number().int().positive(),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    }),
+  ),
+})
+
+async function readExactly(
+  file: Awaited<ReturnType<typeof open>>,
+  bytes: Buffer,
+  position: number,
+) {
+  let offset = 0
+  while (offset < bytes.length) {
+    const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, position + offset)
+    if (bytesRead === 0) throw new ContentMigrationError('Truncated archive index')
+    offset += bytesRead
+  }
+}
+
+export async function archiveSha256(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  return hash.digest('hex')
+}
+
+export async function writeContentMigrationArchive(directory: string, destination: string) {
+  const pkg = await loadContentMigrationPackage(directory)
+  const objects = new Map<string, { key: string; size: number; sha256: string }>()
+  for (const { asset } of migrationAudioEntries(pkg.manifest)) {
+    assertObjectKey(asset.objectKey)
+    const object = { key: asset.objectKey, size: asset.byteSize, sha256: asset.sha256 }
+    const previous = objects.get(object.key)
+    if (previous && JSON.stringify(previous) !== JSON.stringify(object))
+      throw new ContentMigrationError('Conflicting archive object metadata')
+    objects.set(object.key, object)
+  }
+  const index = Buffer.from(
+    JSON.stringify({ manifest: pkg.manifest, objects: [...objects.values()] }),
+  )
+  if (index.length > MAX_INDEX_BYTES) throw new ContentMigrationError('Archive index is too large')
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(index.length)
+  const temporary = `${destination}.partial`
+  const output = await open(temporary, 'w', 0o600)
+  try {
+    await output.writeFile(Buffer.concat([MAGIC, length, index]))
+    for (const object of objects.values()) {
+      const hash = createHash('sha256')
+      let size = 0
+      for await (const chunk of createReadStream(join(directory, 'objects', object.key))) {
+        hash.update(chunk)
+        size += chunk.length
+        await output.writeFile(chunk)
+      }
+      if (size !== object.size || hash.digest('hex') !== object.sha256)
+        throw new ContentMigrationError(`Archive object integrity failed: ${object.key}`)
+    }
+  } finally {
+    await output.close()
+  }
+  await rename(temporary, destination)
+  const sha256 = await archiveSha256(destination)
+  await writeFile(`${destination}.sha256`, `${sha256}\n`, { mode: 0o600 })
+  return { archive: destination, sha256 }
+}
+
+export async function loadContentMigrationArchive(
+  path: string,
+  expectedSha256?: string,
+): Promise<LoadedContentMigrationPackage> {
+  const expected = expectedSha256 ?? (await readFile(`${path}.sha256`, 'utf8')).trim()
+  if (!/^[a-f0-9]{64}$/u.test(expected) || (await archiveSha256(path)) !== expected)
+    throw new ContentMigrationError('Archive SHA-256 mismatch')
+  const file = await open(path, 'r')
+  try {
+    const header = Buffer.alloc(MAGIC.length + 4)
+    await readExactly(file, header, 0)
+    if (!header.subarray(0, MAGIC.length).equals(MAGIC))
+      throw new ContentMigrationError('Unsupported content archive')
+    const length = header.readUInt32BE(MAGIC.length)
+    if (length > MAX_INDEX_BYTES) throw new ContentMigrationError('Archive index is too large')
+    const bytes = Buffer.alloc(length)
+    await readExactly(file, bytes, header.length)
+    const index = indexSchema.parse(JSON.parse(bytes.toString('utf8')))
+    let offset = header.length + length
+    const objects = new Map<string, { offset: number; size: number; sha256: string }>()
+    for (const object of index.objects) {
+      assertObjectKey(object.key)
+      if (objects.has(object.key)) throw new ContentMigrationError('Duplicate archive object')
+      objects.set(object.key, { offset, size: object.size, sha256: object.sha256 })
+      offset += object.size
+      if (!Number.isSafeInteger(offset)) throw new ContentMigrationError('Archive is too large')
+    }
+    if ((await stat(path)).size !== offset)
+      throw new ContentMigrationError('Archive length mismatch')
+    for (const { asset } of migrationAudioEntries(index.manifest)) {
+      const object = objects.get(asset.objectKey)
+      if (!object || object.sha256 !== asset.sha256 || object.size !== asset.byteSize)
+        throw new ContentMigrationError('Archive object metadata mismatch')
+    }
+    const manifestBytes = Buffer.from(JSON.stringify(index.manifest))
+    return {
+      manifest: index.manifest,
+      manifestBytes,
+      manifestSha256: sha256Bytes(manifestBytes),
+      async readObject(key) {
+        const object = objects.get(key)
+        if (!object) throw new ContentMigrationError('Object is not in archive')
+        const chunks: Buffer[] = []
+        for await (const chunk of createReadStream(path, {
+          start: object.offset,
+          end: object.offset + object.size - 1,
+        }))
+          chunks.push(chunk)
+        const bytes = Buffer.concat(chunks)
+        if (bytes.length !== object.size || sha256Bytes(bytes) !== object.sha256)
+          throw new ContentMigrationError('Archive object SHA-256 mismatch')
+        return bytes
+      },
+    }
+  } finally {
+    await file.close()
+  }
+}

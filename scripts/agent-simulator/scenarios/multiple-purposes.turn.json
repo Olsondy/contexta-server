@@ -1,0 +1,6 @@
+{
+  "conversationId": "REPLACE_WITH_CONVERSATION_ID",
+  "messageId": "REPLACE_WITH_NEW_UUID",
+  "modelVersionId": "REPLACE_WITH_MODEL_VERSION_ID",
+  "text": "请设计一份包含两个独立学习用途的词汇训练方案，各建一本词本。用途一为学术阅读词汇训练，面向 B2 学习者，目标是在学术阅读中理解论证，选词 analyze、evidence，内容语境为校园研究项目，用途说明侧重学术书面语和论证表达，词本名称为学术阅读词汇，英文标题为 Academic Reading Vocabulary。用途二为日常沟通词汇训练，面向 B1 学习者，目标是在生活交流中准确表达，选词 analyze、plan，内容语境为周末出行安排，用途说明侧重口语和实用表达，词本名称为日常沟通词汇，英文标题为 Everyday Communication Vocabulary。analyze 在两个用途下各有独立内容版本。两个用途都采用原创内容，每词 10 题：阅读单选 3、词义单选 3、阅读判断 2、词义判断 2；词卡阅读 100–180 个英文词，每题有独立语境，标准解析，不启用附加模块。请先展示两套要求供我确认，再形成方案；已有同用途 Approved 内容默认复用。"
+}

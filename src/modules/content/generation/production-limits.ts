@@ -1,0 +1,1 @@
+export const MAX_PRODUCTION_BATCH_WORDS = 500

@@ -1,0 +1,18 @@
+[Unit]
+Description=Contexta production Web and Worker
+Wants=network-online.target
+After=network-online.target contexta-infra.service
+Requires=contexta-infra.service
+ConditionPathExists=/etc/contexta/production/release.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=PODMAN_SYSTEMD_UNIT=%n
+ExecStart=/usr/bin/podman compose --env-file /etc/contexta/production/release.env -f /opt/contexta/deploy/compose/production.yml up -d web worker
+ExecStop=/usr/bin/podman compose --env-file /etc/contexta/production/release.env -f /opt/contexta/deploy/compose/production.yml stop web worker
+TimeoutStartSec=180
+TimeoutStopSec=240
+
+[Install]
+WantedBy=default.target

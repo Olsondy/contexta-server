@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import {
+  FakeObjectStorageProvider,
+  ObjectStorageError,
+  resetFakeObjectStorage,
+  S3CompatibleObjectStorageProvider,
+  sha256Bytes,
+} from '@/modules/object-storage'
+
+describe('Object Storage Provider contract', () => {
+  it('shares immutable metadata, integrity, signing, expiry, and controlled-delete behavior', async () => {
+    resetFakeObjectStorage()
+    const storage = new FakeObjectStorageProvider()
+    const bytes = new TextEncoder().encode('fixed transfer package')
+    const stored = await storage.putImmutable({
+      bucketRole: 'transfer',
+      objectKey: 'tts/exports/11111111-1111-4111-8111-111111111111.zip',
+      bytes,
+      mimeType: 'application/zip',
+    })
+
+    expect(await storage.getMetadata(stored)).toEqual(stored)
+    await expect(
+      storage.getObject({ ...stored, expectedSha256: 'f'.repeat(64) }),
+    ).rejects.toMatchObject({
+      category: 'integrity',
+      retryable: false,
+    })
+    const getAccess = await storage.presignGet({ ...stored, expiresInSeconds: 30 })
+    const putAccess = await storage.presignPut({ ...stored, expiresInSeconds: 45 })
+    expect(getAccess.expiresAt.getTime()).toBeGreaterThan(Date.now() + 29_000)
+    expect(putAccess.expiresAt.getTime()).toBeGreaterThan(Date.now() + 44_000)
+
+    await expect(
+      storage.deleteIfMatch({ ...stored, expectedSha256: 'f'.repeat(64) }),
+    ).rejects.toMatchObject({ category: 'conflict' })
+    await storage.deleteIfMatch({ ...stored, expectedSha256: stored.sha256 })
+    await expect(storage.getMetadata(stored)).rejects.toMatchObject({ category: 'not_found' })
+  })
+
+  it('rejects unsafe object keys and invalid signing expiry with stable errors', async () => {
+    const storage = new FakeObjectStorageProvider()
+    await expect(
+      storage.putImmutable({
+        bucketRole: 'media',
+        objectKey: '../escape.mp3',
+        bytes: new Uint8Array([1]),
+        mimeType: 'audio/mpeg',
+      }),
+    ).rejects.toBeInstanceOf(ObjectStorageError)
+    await expect(
+      storage.presignPut({
+        bucketRole: 'media',
+        objectKey: 'tts/import/item.mp3',
+        mimeType: 'audio/mpeg',
+        sha256: sha256Bytes(new Uint8Array([1])),
+        expiresInSeconds: 3_601,
+      }),
+    ).rejects.toMatchObject({ category: 'invalid_request', retryable: false })
+  })
+
+  it('signs path-style S3 URLs against the configured endpoint without bucket subdomains', async () => {
+    const storage = new S3CompatibleObjectStorageProvider({
+      endpoint: 'https://objects.example.test',
+      region: 'garage',
+      media: { bucket: 'staging-media', accessKeyId: 'media-key', secretAccessKey: 'media-secret' },
+      transfer: {
+        bucket: 'staging-transfer',
+        accessKeyId: 'transfer-key',
+        secretAccessKey: 'transfer-secret',
+      },
+      getUrlTtlSeconds: 120,
+      putUrlTtlSeconds: 90,
+    })
+    const objectKey = 'tts/exports/22222222-2222-4222-8222-222222222222.zip'
+    const access = await storage.presignGet({ bucketRole: 'transfer', objectKey })
+    const url = new URL(access.url)
+
+    expect(url.hostname).toBe('objects.example.test')
+    expect(url.pathname).toBe(`/staging-transfer/${objectKey}`)
+    expect(url.searchParams.get('X-Amz-Algorithm')).toBe('AWS4-HMAC-SHA256')
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('120')
+
+    const upload = new URL(
+      (
+        await storage.presignPut({
+          bucketRole: 'transfer',
+          objectKey,
+          mimeType: 'application/zip',
+          sha256: 'a'.repeat(64),
+        })
+      ).url,
+    )
+    expect(upload.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toContain(
+      'x-amz-meta-sha256',
+    )
+    expect(upload.searchParams.has('x-amz-meta-sha256')).toBe(false)
+    expect(upload.searchParams.has('x-amz-checksum-crc32')).toBe(false)
+  })
+})

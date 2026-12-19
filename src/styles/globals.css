@@ -1,0 +1,833 @@
+@import "tailwindcss";
+
+@import "tw-animate-css";
+
+@source "../../node_modules/streamdown/dist/*.js";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Base UI 用 data-orientation 表达方向，base-nova 组件通过这两个简写变体写样式（模板 globals.css 同款，缺失会导致 separator 等组件尺寸为 0） */
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
+
+@font-face {
+  font-family: "Satoshi";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300;
+  src:
+    url("/fonts/satoshi/satoshi-latin-300-normal.woff2") format("woff2"),
+    url("/fonts/satoshi/satoshi-latin-300-normal.woff") format("woff");
+}
+
+@font-face {
+  font-family: "Satoshi";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src:
+    url("/fonts/satoshi/satoshi-latin-400-normal.woff2") format("woff2"),
+    url("/fonts/satoshi/satoshi-latin-400-normal.woff") format("woff");
+}
+
+@font-face {
+  font-family: "Satoshi";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src:
+    url("/fonts/satoshi/satoshi-latin-500-normal.woff2") format("woff2"),
+    url("/fonts/satoshi/satoshi-latin-500-normal.woff") format("woff");
+}
+
+@font-face {
+  font-family: "Satoshi";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src:
+    url("/fonts/satoshi/satoshi-latin-700-normal.woff2") format("woff2"),
+    url("/fonts/satoshi/satoshi-latin-700-normal.woff") format("woff");
+}
+
+@font-face {
+  font-family: "Satoshi";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 900;
+  src:
+    url("/fonts/satoshi/satoshi-latin-900-normal.woff2") format("woff2"),
+    url("/fonts/satoshi/satoshi-latin-900-normal.woff") format("woff");
+}
+
+/* ============================================================
+   Edition Loom Admin 语义令牌 —— 管理端唯一颜色与字体事实源
+   采用现代 Zinc / Vercel 纯净冷灰黑白基线，Satoshi 负责
+   拉丁 UI 与英文内容，中文回退现代系统字体栈。
+   ============================================================ */
+
+/* 可替换色板：换色只编辑下面的 Light / Dark 两个块；配对前景一起替换。 */
+:root {
+  color-scheme: light;
+
+  --ctxa-canvas: #fcfcfc;
+  --ctxa-canvas-outside: #f4f4f5;
+  --ctxa-surface: #ffffff;
+  --sidebar: var(--ctxa-canvas);
+  --ctxa-surface-muted: #f4f4f5;
+  --ctxa-surface-strong: #e4e4e7;
+  --ctxa-ink: #09090b;
+  --ctxa-ink-muted: #6b6b73;
+  --ctxa-line: #e4e4e7;
+  --ctxa-line-strong: #d4d4d8;
+  --ctxa-danger: #be123c;
+  --ctxa-success: #047857;
+  --ctxa-warning: #b45309;
+  --ctxa-login-dot-color: color-mix(in oklab, var(--ctxa-ink) 9%, transparent);
+  --ctxa-login-workflow-line: color-mix(in oklab, var(--ctxa-ink) 12%, transparent);
+  --ctxa-login-node-background: var(--ctxa-surface);
+  --ctxa-login-glow-color: color-mix(in oklab, var(--accent) 9%, transparent);
+
+  /* 主操作、焦点与实色前景也是色板角色，可独立替换或引用同组颜色。 */
+  --ctxa-primary: var(--accent);
+  --ctxa-on-primary: var(--accent-foreground);
+  --ctxa-focus: var(--accent);
+  --ctxa-on-danger: #ffffff;
+  --ctxa-on-success: #ffffff;
+  --ctxa-on-warning: #ffffff;
+  --ctxa-control-thumb: #ffffff;
+
+  /* 统一强调色：菜单高亮、选中控件、进度、链接与强调浅底共用此组。 */
+  --accent: #584e78;
+  --accent-foreground: #ffffff;
+  --accent-strong: #403859;
+  --accent-muted: #eeebf4;
+  --accent-muted-foreground: var(--accent-strong);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --ctxa-canvas: #09090b;
+  --ctxa-canvas-outside: #040405;
+  --ctxa-surface: #18181b;
+  --sidebar: #121212;
+  --ctxa-surface-muted: #27272a;
+  --ctxa-surface-strong: #3f3f46;
+  --ctxa-ink: #f4f4f5;
+  --ctxa-ink-muted: #a1a1aa;
+  --ctxa-line: #27272a;
+  --ctxa-line-strong: #3f3f46;
+  --ctxa-danger: #fb7185;
+  --ctxa-success: #34d399;
+  --ctxa-warning: #f59e0b;
+  --ctxa-login-dot-color: color-mix(in oklab, var(--ctxa-ink) 8%, transparent);
+  --ctxa-login-workflow-line: color-mix(in oklab, var(--ctxa-ink) 14%, transparent);
+  --ctxa-login-node-background: var(--ctxa-surface);
+  --ctxa-login-glow-color: color-mix(in oklab, var(--accent) 13%, transparent);
+
+  --ctxa-primary: var(--accent);
+  --ctxa-on-primary: var(--accent-foreground);
+  --ctxa-focus: var(--accent);
+  --ctxa-on-danger: #ffffff;
+  --ctxa-on-success: #ffffff;
+  --ctxa-on-warning: #ffffff;
+  --ctxa-control-thumb: #ffffff;
+
+  /* 统一强调色：菜单高亮、选中控件、进度、链接与强调浅底共用此组。 */
+  --accent: #9a90ba;
+  --accent-foreground: var(--ctxa-canvas);
+  --accent-strong: #b8b0d4;
+  --accent-muted: #3a3450;
+  --accent-muted-foreground: var(--ctxa-ink);
+}
+
+/* 结构尺度与角色映射：与具体色板分离，组件只消费这里的语义角色。 */
+:root {
+  --font-brand:
+    "Satoshi", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-display: "Satoshi", "Trebuchet MS", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ui:
+    "Satoshi", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-sans: var(--font-ui);
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+
+  --radius: 0.5rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Vercel preset 的非品牌结构尺度：只供浮层与瞬态控件指示面使用 */
+  --ctxa-shadow-2xs: 0 1px 2px 0 hsl(0 0% 0% / 0.05);
+  --ctxa-shadow-xs: 0 1px 2px 0 hsl(0 0% 0% / 0.05);
+  --ctxa-shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.06), 0 1px 2px -1px hsl(0 0% 0% / 0.06);
+  --ctxa-shadow: 0 1px 2px 0 hsl(0 0% 0% / 0.06), 0 1px 2px -1px hsl(0 0% 0% / 0.06);
+  --ctxa-shadow-md: 0 1px 2px 0 hsl(0 0% 0% / 0.06), 0 2px 4px -1px hsl(0 0% 0% / 0.06);
+  --ctxa-shadow-lg: 0 1px 2px 0 hsl(0 0% 0% / 0.06), 0 4px 6px -1px hsl(0 0% 0% / 0.06);
+  --ctxa-shadow-xl: 0 1px 2px 0 hsl(0 0% 0% / 0.06), 0 8px 10px -1px hsl(0 0% 0% / 0.06);
+  --ctxa-shadow-2xl: 0 1px 2px 0 hsl(0 0% 0% / 0.25);
+  --ctxa-shadow-admin-content:
+    0px 5px 15px 0px color-mix(in srgb, transparent, #000000 8%),
+    0px 15px 35px -5px color-mix(in srgb, transparent, #000000 20%),
+    0px 0px 0px 1px color-mix(in srgb, transparent, var(--border) 7%);
+
+  /* 动效令牌 —— 专为管理端高频交互调校的缓动曲线与时序标尺 */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-content: 260ms;
+  --duration-drawer: 240ms;
+  --duration-exit: 140ms;
+
+  /* shadcn 别名（消费方） */
+  --background: var(--ctxa-canvas);
+  --foreground: var(--ctxa-ink);
+  --card: var(--ctxa-surface);
+  --card-foreground: var(--ctxa-ink);
+  --popover: var(--ctxa-surface);
+  --popover-foreground: var(--ctxa-ink);
+  --primary: var(--ctxa-primary);
+  --primary-foreground: var(--ctxa-on-primary);
+  --secondary: var(--ctxa-surface-muted);
+  --secondary-foreground: var(--ctxa-ink);
+  --muted: var(--ctxa-surface-muted);
+  --muted-foreground: var(--ctxa-ink-muted);
+  /* accent 整组在上方 Light / Dark 色板中直接定义。 */
+  --destructive: var(--ctxa-danger);
+  --destructive-foreground: var(--ctxa-on-danger);
+  --success: var(--ctxa-success);
+  --success-foreground: var(--ctxa-on-success);
+  --warning: var(--ctxa-warning);
+  --warning-foreground: var(--ctxa-on-warning);
+  --control-thumb: var(--ctxa-control-thumb);
+  --border: var(--ctxa-line);
+  --input: var(--ctxa-line-strong);
+  /* 卡片与浮层外框：跟随文字色的半透明描边，低像素密度屏下单独加深。 */
+  --surface-edge: color-mix(in oklab, var(--ctxa-ink) 10%, transparent);
+  --ring: var(--ctxa-focus);
+  --sidebar-foreground: var(--ctxa-ink);
+  --sidebar-primary: var(--ctxa-primary);
+  --sidebar-primary-foreground: var(--ctxa-on-primary);
+  --sidebar-accent: var(--accent-muted);
+  --sidebar-accent-foreground: var(--accent-muted-foreground);
+  --sidebar-border: var(--ctxa-line);
+  --sidebar-ring: var(--ctxa-focus);
+}
+
+/* 低像素密度屏（Windows 100%–150% 缩放等）：1px 线条只占 1 个物理像素且无 Retina 加粗，
+   同值在高分屏上恰好、在这里会发虚，因此仅在 < 2dppx 时加深线条、次要文字与阴影。 */
+@media (max-resolution: 1.99dppx) {
+  :root:not(.dark) {
+    --ctxa-ink-muted: #5f5f67;
+    --ctxa-line: #dadade;
+    --ctxa-line-strong: #c6c6cc;
+  }
+
+  :root.dark {
+    --ctxa-ink-muted: #b0b0b8;
+    --ctxa-line: #303035;
+    --ctxa-line-strong: #4a4a52;
+  }
+
+  :root {
+    --surface-edge: color-mix(in oklab, var(--ctxa-ink) 15%, transparent);
+    --ctxa-shadow-2xs: 0 1px 2px 0 hsl(0 0% 0% / 0.08);
+    --ctxa-shadow-xs: 0 1px 2px 0 hsl(0 0% 0% / 0.08);
+    --ctxa-shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
+    --ctxa-shadow: 0 1px 2px 0 hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
+    --ctxa-shadow-md: 0 1px 2px 0 hsl(0 0% 0% / 0.1), 0 2px 4px -1px hsl(0 0% 0% / 0.1);
+    --ctxa-shadow-lg: 0 1px 2px 0 hsl(0 0% 0% / 0.1), 0 4px 6px -1px hsl(0 0% 0% / 0.1);
+    --ctxa-shadow-xl: 0 1px 2px 0 hsl(0 0% 0% / 0.1), 0 8px 10px -1px hsl(0 0% 0% / 0.1);
+    /* 原阴影全部向下偏移，顶边只剩近乎透明的描边；这里补一圈可见描边和贴边阴影。 */
+    --ctxa-shadow-admin-content:
+      0 0 0 1px hsl(0 0% 0% / 0.07), 0 1px 3px 0 hsl(0 0% 0% / 0.06),
+      0 5px 15px 0 hsl(0 0% 0% / 0.08), 0 15px 35px -5px hsl(0 0% 0% / 0.2);
+  }
+}
+
+/* Tailwind 色板工具类映射（@theme inline 使工具类在 .dark 下自动跟随别名） */
+@theme inline {
+  /* 输入框外框统一圆角；需要独立调整时仅修改此映射。 */
+  --radius-input: var(--radius);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-muted: var(--accent-muted);
+  --color-accent-muted-foreground: var(--accent-muted-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-control-thumb: var(--control-thumb);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-surface-edge: var(--surface-edge);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-display: var(--font-display);
+  --font-brand: var(--font-brand);
+  --shadow-2xs: var(--ctxa-shadow-2xs);
+  --shadow-xs: var(--ctxa-shadow-xs);
+  --shadow-sm: var(--ctxa-shadow-sm);
+  --shadow: var(--ctxa-shadow);
+  --shadow-md: var(--ctxa-shadow-md);
+  --shadow-lg: var(--ctxa-shadow-lg);
+  --shadow-xl: var(--ctxa-shadow-xl);
+  --shadow-2xl: var(--ctxa-shadow-2xl);
+  --shadow-admin-content: var(--ctxa-shadow-admin-content);
+  --ease-out: var(--ease-out);
+  --ease-in-out: var(--ease-in-out);
+  --duration-instant: var(--duration-instant);
+  --duration-fast: var(--duration-fast);
+  --duration-normal: var(--duration-normal);
+  --duration-content: var(--duration-content);
+  --duration-drawer: var(--duration-drawer);
+  --duration-exit: var(--duration-exit);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  /* 全局滚动条样式（模板同款，与 ScrollArea 一致，避免表格/弹层出现浏览器默认粗滚动条） */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--border);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted-foreground);
+  }
+
+  html {
+    font-size: 14px;
+    background: var(--ctxa-canvas-outside);
+    font-synthesis: none;
+  }
+
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  :focus-visible {
+    outline-color: var(--ring);
+  }
+
+  a:focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 3px;
+  }
+}
+
+/* 英文学习对象语义角色；字体与拉丁 UI 统一为 Satoshi。 */
+.ctxa-type-word {
+  font-family: var(--font-display);
+}
+
+/* 阅读中的目标词：与小程序同款的荧光笔下沿标记。 */
+.ctxa-text-highlight {
+  color: var(--accent-strong);
+  font-weight: 900;
+  background-color: transparent;
+  background-image: linear-gradient(
+    180deg,
+    transparent 60%,
+    color-mix(in oklab, var(--accent) 45%, transparent) 60%
+  );
+  padding: 0 2px 1px;
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Animate each loaded page once at its root; loading placeholders only shimmer. */
+[data-slot="admin-page"] {
+  animation: ctxa-admin-content-enter var(--duration-content) var(--ease-out) backwards;
+}
+
+.ctxa-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--muted);
+}
+
+.ctxa-skeleton::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, var(--foreground) 9%, transparent) 50%,
+    transparent 100%
+  );
+  content: "";
+  transform: translate3d(-100%, 0, 0);
+  animation: ctxa-skeleton-shimmer 1.35s ease-in-out infinite;
+}
+
+[data-slot="loom-ambient-glow"] {
+  position: absolute;
+  top: 40%;
+  left: 32%;
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle, var(--ctxa-login-glow-color) 0%, transparent 68%);
+  filter: blur(54px);
+  transform: translate(-50%, -50%);
+  animation: ctxa-loom-ambient-breathe 8s ease-in-out infinite alternate;
+}
+
+[data-slot="loom-dot-matrix"] {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--ctxa-login-dot-color) 1.25px, transparent 1.25px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 50%, #000 45%, transparent 100%);
+}
+
+[data-slot="loom-workflow-canvas"] {
+  transform: translateY(-80px);
+}
+
+[data-slot="loom-workflow-route"] {
+  fill: none;
+  stroke: var(--ctxa-login-workflow-line);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+}
+
+[data-slot="loom-workflow-pulse"] {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 60 1540;
+  stroke-dashoffset: 1600;
+  filter: drop-shadow(0 0 2px color-mix(in oklab, var(--accent) 70%, transparent));
+  animation: ctxa-loom-workflow-flow 12s linear infinite;
+}
+
+[data-slot="loom-workflow-node"] {
+  fill: var(--ctxa-login-node-background);
+  stroke: var(--ctxa-login-workflow-line);
+  stroke-width: 1.5;
+}
+
+[data-slot="loom-workflow-label"] {
+  fill: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+/* 词本书本卡片（UI-011）：静止无投影，立体感来自书脊折痕、书页厚度与硬壳书板；悬停或聚焦时封面绕书脊打开。 */
+[data-slot="wordbook-book"] {
+  aspect-ratio: 7 / 10;
+  perspective: 900px;
+}
+
+[data-slot="wordbook-book-board"] {
+  position: absolute;
+  inset: -1px calc(-1px - var(--wordbook-book-thickness)) -2px -1px;
+  border-radius: 2px 6px 4px 2px;
+  background: var(--input);
+}
+
+[data-slot="wordbook-book-pages"] {
+  position: absolute;
+  inset: 3px calc(-1 * var(--wordbook-book-thickness)) 1px 6px;
+  border-radius: 0 4px 3px 0;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--card) 0 1px,
+    color-mix(in oklab, var(--border) 70%, var(--card)) 1px 2px
+  );
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+[data-slot="wordbook-book-leaf"] {
+  position: absolute;
+  inset: 2px 1px 1px 4px;
+  border-radius: 0 4px 3px 0;
+  background-color: var(--card);
+  background-image: repeating-linear-gradient(transparent 0 13px, var(--border) 13px 14px);
+  background-position: 16px 22px;
+  background-size: calc(100% - 32px) calc(100% - 44px);
+  background-repeat: no-repeat;
+}
+
+[data-slot="wordbook-book-cover"] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 2px 5px 5px 2px;
+  background: var(--muted);
+  transform-origin: left center;
+  transition:
+    transform 360ms var(--ease-out),
+    box-shadow 360ms var(--ease-out);
+}
+
+/* Hinge crease along the spine. */
+[data-slot="wordbook-book-cover"]::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 0;
+  width: 14px;
+  background: linear-gradient(
+    90deg,
+    hsl(0 0% 0% / 0.24),
+    hsl(0 0% 100% / 0.3) 2.5px,
+    hsl(0 0% 0% / 0.14) 5px,
+    hsl(0 0% 100% / 0.1) 8px,
+    transparent 14px
+  );
+  content: "";
+  pointer-events: none;
+}
+
+[data-slot="wordbook-book-cover"]::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(100deg, hsl(0 0% 100% / 0.16), transparent 38%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 8%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+/* Paid wordbooks (ADR 0104): a corner chip on the cover, as in the Client catalog; the printed title takes the top left. */
+[data-slot="wordbook-book-paid"] {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: hsl(0 0% 0% / 0.62);
+  color: hsl(0 0% 100%);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  backdrop-filter: blur(6px);
+}
+
+[data-slot="wordbook-book-paid"] svg {
+  width: 11px;
+  height: 11px;
+}
+
+[data-slot="wordbook-card"][data-archived] [data-slot="wordbook-book-cover"] img {
+  filter: grayscale(0.8);
+  opacity: 0.7;
+}
+
+[data-slot="wordbook-card"] > a:hover [data-slot="wordbook-book-cover"],
+[data-slot="wordbook-card"] > a:focus-visible [data-slot="wordbook-book-cover"] {
+  box-shadow: 8px 6px 16px -8px hsl(0 0% 0% / 0.3);
+  transform: rotateY(-24deg);
+}
+
+/* A Batch that rose for new activity keeps the interactive tint briefly, then settles. */
+.ctxa-batch-row[data-arrived] {
+  position: relative;
+  z-index: 1;
+}
+
+.ctxa-batch-row[data-arrived] > td {
+  animation: ctxa-batch-arrive 2.4s var(--ease-out) both;
+}
+
+@keyframes ctxa-batch-arrive {
+  from {
+    background-color: var(--accent-muted);
+  }
+
+  to {
+    background-color: transparent;
+  }
+}
+
+/* Ink settles within each new grapheme; existing text never blurs as a block. */
+[data-slot="agent-ink"] {
+  animation-name: ctxa-agent-ink-settle;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: backwards;
+}
+
+@keyframes ctxa-agent-ink-settle {
+  from {
+    opacity: 0.32;
+    filter: blur(0.085em);
+    text-shadow: 0.025em 0.035em 0.09em currentColor;
+  }
+
+  45% {
+    opacity: 0.8;
+    filter: blur(0.025em);
+    text-shadow: 0.01em 0.015em 0.035em currentColor;
+  }
+
+  to {
+    opacity: 1;
+    filter: none;
+    text-shadow: none;
+  }
+}
+
+@keyframes ctxa-admin-content-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ctxa-skeleton-shimmer {
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes ctxa-loom-workflow-flow {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ctxa-loom-ambient-breathe {
+  from {
+    opacity: 0.7;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+}
+
+/* Bars of the playing-audio icon rise and fall in turn, like a level meter. */
+@keyframes ctxa-audio-wave {
+  from {
+    transform: scaleY(0.35);
+  }
+
+  to {
+    transform: scaleY(1);
+  }
+}
+
+[data-slot="audio-wave"] path {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ctxa-audio-wave 520ms ease-in-out infinite alternate;
+}
+
+[data-slot="audio-wave"] path:nth-child(2) {
+  animation-delay: -390ms;
+}
+
+[data-slot="audio-wave"] path:nth-child(3) {
+  animation-delay: -130ms;
+}
+
+[data-slot="audio-wave"] path:nth-child(4) {
+  animation-delay: -260ms;
+}
+
+[data-slot="audio-wave"] path:nth-child(5) {
+  animation-delay: -455ms;
+}
+
+[data-slot="audio-wave"] path:nth-child(6) {
+  animation-delay: -65ms;
+}
+
+/* 根路径落地页：首屏依次升起；下方区块在支持滚动驱动动画的浏览器里随进入视口展开，其余浏览器直接显示。 */
+html:has([data-slot="landing-page"]) {
+  scroll-behavior: smooth;
+}
+
+@keyframes ctxa-landing-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 首屏标题是最大内容元素，只做位移，不从透明开始。 */
+@keyframes ctxa-landing-settle {
+  from {
+    transform: translate3d(0, 18px, 0);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+@keyframes ctxa-landing-island {
+  from {
+    transform: translate3d(0, var(--landing-island-offset, 50px), 0) scale(0.85);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+[data-slot="landing-rise-title"] {
+  animation: ctxa-landing-settle 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+[data-slot="landing-rise"] {
+  animation: ctxa-landing-rise 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--landing-rise-index, 0) * 90ms);
+}
+
+@supports (animation-timeline: view()) {
+  [data-slot="landing-reveal"] {
+    animation: ctxa-landing-settle linear both;
+    animation-timeline: view();
+    animation-range: entry calc(var(--landing-reveal-index, 0) * 6%) entry
+      calc(45% + var(--landing-reveal-index, 0) * 6%);
+  }
+
+  [data-slot="landing-island"] {
+    animation: ctxa-landing-island linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 35%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has([data-slot="landing-page"]) {
+    scroll-behavior: auto;
+  }
+
+  :root {
+    --duration-instant: 0.01ms;
+    --duration-fast: 0.01ms;
+    --duration-normal: 0.01ms;
+    --duration-content: 0.01ms;
+    --duration-drawer: 0.01ms;
+    --duration-exit: 0.01ms;
+  }
+
+  [data-slot="admin-page"],
+  [data-slot="agent-ink"],
+  [data-slot="landing-rise"],
+  [data-slot="landing-rise-title"],
+  [data-slot="landing-reveal"],
+  [data-slot="landing-island"],
+  .ctxa-skeleton::after,
+  [data-slot="loom-ambient-glow"],
+  [data-slot="loom-workflow-pulse"],
+  [data-slot="audio-wave"] path {
+    animation: none;
+  }
+
+  [data-slot="loom-workflow-pulse"] {
+    display: none;
+  }
+
+  [data-slot="wordbook-card"] > a:hover [data-slot="wordbook-book-cover"],
+  [data-slot="wordbook-card"] > a:focus-visible [data-slot="wordbook-book-cover"] {
+    transform: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto;
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+}

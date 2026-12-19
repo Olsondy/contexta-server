@@ -1,0 +1,10 @@
+[Unit]
+Description=Prune Contexta learner identity records hourly (%i)
+
+[Timer]
+OnCalendar=*-*-* *:17:00 UTC
+Persistent=true
+Unit=contexta-learner-retention@%i.service
+
+[Install]
+WantedBy=timers.target

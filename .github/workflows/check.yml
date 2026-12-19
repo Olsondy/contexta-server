@@ -1,0 +1,109 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+# The checks run as parallel jobs, so a run takes as long as its slowest job instead of
+# the sum of every step.
+jobs:
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Static, unit and build checks never reach a database; placeholders only satisfy env parsing.
+      DATABASE_URL: postgres://ci@127.0.0.1:1/ci_has_no_database
+      MIGRATION_DATABASE_URL: postgres://ci@127.0.0.1:1/ci_has_no_database
+      BETTER_AUTH_SECRET: ci-placeholder-secret-at-least-32-characters-long
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Only the pull request commit-message check reads history.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      - uses: ./.github/actions/setup-node-pnpm
+      - if: github.event_name == 'pull_request'
+        run: node scripts/git/check-commit-message.mjs --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+      - run: pnpm check
+      # Route types (.next/types) let tsc check page props and links the same way the type
+      # check inside `next build` does; the build job skips that duplicate check.
+      - run: pnpm exec next typegen --webpack
+      - run: pnpm type-check
+      - run: pnpm api:check
+      - run: pnpm db:check
+      - run: pnpm buddy-assets:check
+      - run: pnpm badge-assets:check
+
+  unit:
+    name: unit (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgres://ci@127.0.0.1:1/ci_has_no_database
+      MIGRATION_DATABASE_URL: postgres://ci@127.0.0.1:1/ci_has_no_database
+      BETTER_AUTH_SECRET: ci-placeholder-secret-at-least-32-characters-long
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-pnpm
+      - run: pnpm test --shard=${{ matrix.shard }}/2
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgres://ci@127.0.0.1:1/ci_has_no_database
+      MIGRATION_DATABASE_URL: postgres://ci@127.0.0.1:1/ci_has_no_database
+      BETTER_AUTH_SECRET: ci-placeholder-secret-at-least-32-characters-long
+      # The static job type-checks with the same route types (see next.config.ts).
+      CONTEXTA_BUILD_SKIP_TYPECHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-pnpm
+      # Next.js reuses compiled modules from this cache; a miss only costs a full compile.
+      - uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json', 'postcss.config.mjs', 'public/**') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm build
+
+  integration:
+    name: integration (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      # db:bootstrap:test writes this into .env.test.local; there is no developer .env in CI.
+      BETTER_AUTH_SECRET: ci-placeholder-secret-at-least-32-characters-long
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-pnpm
+      # A runner-owned cluster mirrors the local Homebrew setup that `db:bootstrap:test` expects:
+      # socket access as superuser, TCP that the script hardens to scram-sha-256. Each shard has
+      # its own cluster and still runs its files one at a time. The cluster is thrown away
+      # after the job, so it skips crash-safety disk flushes.
+      - name: Start PostgreSQL
+        run: |
+          PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)"
+          echo "POSTGRES_BIN=$PG_BIN" >> "$GITHUB_ENV"
+          echo "PGHOST=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          "$PG_BIN/initdb" -D "$RUNNER_TEMP/pgdata" --auth-local=trust --auth-host=trust -U "$USER" >/dev/null
+          "$PG_BIN/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgres.log" \
+            -o "-k $RUNNER_TEMP -c listen_addresses=127.0.0.1 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" -w start
+          "$PG_BIN/createdb" -h "$RUNNER_TEMP" "$USER"
+      - run: pnpm db:bootstrap:test
+      - run: pnpm test:integration --shard=${{ matrix.shard }}/2

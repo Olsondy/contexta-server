@@ -1,0 +1,10 @@
+[Unit]
+Description=Check due Contexta learner closures every five minutes (%i)
+
+[Timer]
+OnCalendar=*-*-* *:0/5:00 UTC
+Persistent=true
+Unit=contexta-learner-closures@%i.service
+
+[Install]
+WantedBy=timers.target

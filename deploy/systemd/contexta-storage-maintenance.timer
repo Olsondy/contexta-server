@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Contexta TTS object retention daily
+
+[Timer]
+OnCalendar=*-*-* 03:20:00
+RandomizedDelaySec=20min
+Persistent=true
+Unit=contexta-storage-maintenance.service
+
+[Install]
+WantedBy=timers.target

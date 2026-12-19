@@ -1,0 +1,124 @@
+{
+  "assets": [
+    {
+      "badgeId": "accountWelcome",
+      "material": "silver",
+      "version": "fc98237748ab0cc1",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "firstWordCompletion",
+      "material": "silver",
+      "version": "fae401eda22fb1eb",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "firstReviewSession",
+      "material": "silver",
+      "version": "ef2122ce4fcd2d47",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "firstDailyGoal",
+      "material": "silver",
+      "version": "57a859a63b983930",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "firstCorrectedMistake",
+      "material": "silver",
+      "version": "afd0db274bb3a41f",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "thirtyWordsCompletion",
+      "material": "silver",
+      "version": "9e732f4bcc4b9d5f",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "perfectWordGroup",
+      "material": "silver",
+      "version": "546feb795c33ad36",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "firstBuddyRedemption",
+      "material": "silver",
+      "version": "29b40192838e1fd8",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "firstWordbookCompletion",
+      "material": "gold",
+      "version": "d63fb4eae4b68e99",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "sevenPracticeDays",
+      "material": "gold",
+      "version": "100184ba28881ae9",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "maxAccountLevel",
+      "material": "gold",
+      "version": "6302609b330832a9",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    },
+    {
+      "badgeId": "yearlyMembershipActivated",
+      "material": "gold",
+      "version": "53f96e044c2636d6",
+      "width": 512,
+      "height": 512,
+      "format": "image/png",
+      "color": "color.png",
+      "grayscale": "grayscale.png"
+    }
+  ]
+}

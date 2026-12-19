@@ -1,0 +1,25 @@
+models/
+.cache/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+build/
+dist/
+logs/
+*.wav
+*.mp3
+# Exchange packages carry business text and generated audio.
+*.zip
+/voices/*/candidates/
+/voices/*/previews/
+# Selected Qwen reference audio checked into Git; other generated audio stays ignored.
+!/voices/qwen3/qwen-en-us-magnetic-v1.wav
+!/voices/qwen3/qwen-en-us-magnetic-v1-short-seed5.wav
+!/voices/qwen3/qwen-zh-cn-narrator-v1.wav
+verification.local.json

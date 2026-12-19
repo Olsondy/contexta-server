@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Next.js and build outputs
+.next/
+out/
+dist/
+coverage/
+
+# Local environment and database credentials
+.env*
+!.env.example
+
+# Logs and local infrastructure override files
+logs/
+*.log
+pnpm-debug.log*
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.sw?
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts.bak
+
+# Local tooling
+.agents/
+.claude/
+.impeccable/
+/.local/
+/resources/buddies/tools/__pycache__/
+/.worktree/
+.worktrees/
+.pi/

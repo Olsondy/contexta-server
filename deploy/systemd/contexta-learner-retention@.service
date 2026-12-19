@@ -1,0 +1,11 @@
+[Unit]
+Description=Prune expired Contexta learner identity records (%i)
+After=contexta-infra.service
+Requires=contexta-infra.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/contexta/deploy/scripts/deploy/run-learner-identity-maintenance.sh %i prune-records
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle

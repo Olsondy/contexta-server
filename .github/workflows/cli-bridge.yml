@@ -1,0 +1,45 @@
+name: CLI Bridge
+
+on:
+  # Pull requests get the pull_request run; pushing to a pull request branch must not run it twice.
+  push:
+    branches: [main]
+    paths:
+      - 'services/cli-bridge/**'
+      - '.github/workflows/cli-bridge.yml'
+  pull_request:
+    paths:
+      - 'services/cli-bridge/**'
+      - '.github/workflows/cli-bridge.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-bridge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go checks and release builds
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/cli-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: services/cli-bridge/go.mod
+          cache-dependency-path: services/cli-bridge/go.sum
+      - name: Check gofmt
+        run: |
+          unformatted=$(git ls-files -z -- '*.go' | xargs -0 gofmt -l)
+          if [[ -n "$unformatted" ]]; then
+            printf 'Run gofmt on:\n%s\n' "$unformatted"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test ./...
+      - run: ./build.sh

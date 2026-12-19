@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.contexta.cli-bridge.codex</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/libexec/contexta-cli-bridge</string>
+    <string>-env-file</string>
+    <string>/var/db/contexta-cli-bridge/codex/bridge.conf</string>
+  </array>
+  <key>UserName</key>
+  <string>ctxbridge-codex</string>
+  <key>WorkingDirectory</key>
+  <string>/var/db/contexta-cli-bridge/codex</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/var/db/contexta-cli-bridge/codex</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/var/db/contexta-cli-bridge/codex/log/stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>/var/db/contexta-cli-bridge/codex/log/stderr.log</string>
+</dict>
+</plist>

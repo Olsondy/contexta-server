@@ -1,0 +1,2 @@
+Pillow==12.1.1
+imagequant==1.1.6

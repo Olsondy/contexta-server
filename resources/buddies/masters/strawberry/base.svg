@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254"
+     data-style="editorial-paper-1" data-buddy="strawberry" data-form="base" data-crop-side="none" data-corner="bottom-left">
+  <title>strawberry · base</title>
+  <g data-role="body" data-pivot="627 1254">
+    <path d="M 232.9 716.6 C 215 412 376.2 304.5 627 304.5 C 877.8 304.5 1039 412 1021.1 716.6 L 967.4 1312.2 L 286.6 1312.2 Z" fill="#c9766b" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 627 304.5 C 573.3 179.1 680.7 161.2 644.9 304.5 Z" fill="#6f8f89" stroke="#24292e" stroke-width="17" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 322.5 358.3 Q 465.8 215 627 340.4 Q 788.2 215 931.5 358.3 Q 788.2 429.9 627 376.2 Q 465.8 429.9 322.5 358.3 Z" fill="#6f8f89" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+    <ellipse cx="394.1" cy="465.8" rx="19.7" ry="30.5" fill="#fffdf9" />
+    <ellipse cx="859.9" cy="465.8" rx="19.7" ry="30.5" fill="#fffdf9" />
+    <ellipse cx="358.3" cy="770.3" rx="19.7" ry="30.5" fill="#fffdf9" />
+    <ellipse cx="895.7" cy="770.3" rx="19.7" ry="30.5" fill="#fffdf9" />
+    <ellipse cx="483.7" cy="931.5" rx="19.7" ry="30.5" fill="#fffdf9" />
+    <ellipse cx="770.3" cy="931.5" rx="19.7" ry="30.5" fill="#fffdf9" />
+    <path d="M 564.3 671.8 Q 627 725.5 689.7 671.8" fill="none" stroke="#24292e" stroke-width="17" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g data-role="eye" data-side="left" data-pivot="474.7 591.2" data-look="14 10">
+    <circle cx="474.7" cy="591.2" r="36.7" fill="#24292e" />
+  </g>
+  <g data-role="eye" data-side="right" data-pivot="779.3 591.2" data-look="14 10">
+    <circle cx="779.3" cy="591.2" r="36.7" fill="#24292e" />
+  </g>
+  <g data-role="hand" data-side="left" data-pivot="268.7 967.4" data-range="16">
+    <ellipse cx="268.7" cy="967.4" rx="85.1" ry="64.5" fill="#fffdf9" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g data-role="hand" data-side="right" data-pivot="985.3 967.4" data-range="16">
+    <ellipse cx="985.3" cy="967.4" rx="85.1" ry="64.5" fill="#fffdf9" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

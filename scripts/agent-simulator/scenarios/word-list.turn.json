@@ -1,0 +1,7 @@
+{
+  "conversationId": "REPLACE_WITH_CONVERSATION_ID",
+  "messageId": "REPLACE_WITH_NEW_UUID",
+  "modelVersionId": "REPLACE_WITH_MODEL_VERSION_ID",
+  "wordsFile": "scripts/agent-simulator/local/words.txt",
+  "text": "请帮我设计一套雅思词汇训练方案，建一本词本，学习用途为雅思词汇训练。单词由我提供，见消息末尾的指定单词，全部使用，不要推荐其他词。面向 B2–C1 学习者，学习目标是在原创学术语境中理解目标词并依据上下文判断词义，内容语境为学术讲座和校园生活，用途说明侧重学术书面语。每词 10 题：阅读单选 3、词义单选 3、阅读判断 2、词义判断 2；词卡阅读 100–180 个英文词，每道题使用各自独立的题目语境，标准解析，不启用附加模块。词本名称为雅思核心词汇，英文标题为 IELTS Core Vocabulary，待我确认。"
+}

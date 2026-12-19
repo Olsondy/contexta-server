@@ -1,0 +1,25 @@
+# Secrets and local configuration must never enter the image build context.
+.env
+.env.*
+!.env.example
+.local
+
+# Build only from source and the lockfile.
+.git
+.github
+.next
+dist
+node_modules
+coverage
+out
+logs
+*.log
+*.tsbuildinfo
+.DS_Store
+.idea
+.vscode
+.worktree
+.worktrees
+
+# Optional GPU provider is deployed independently from the Node application.
+services/tts-provider

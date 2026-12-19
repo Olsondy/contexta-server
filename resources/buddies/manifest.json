@@ -1,0 +1,141 @@
+{
+  "style": "editorial-paper-1",
+  "source": "User-approved layered SVG masters from .local/buddy-previews/editorial-paper-1/; copied byte-for-byte on 2026-11-24",
+  "masters": [
+    {
+      "buddyId": "american-shorthair-cat",
+      "formId": "base",
+      "master": "masters/american-shorthair-cat/base.svg",
+      "sha256": "60fce856b3ae80d014972e3bac3be5455275b0f33dbceb4f53fc25c9ebd4b107",
+      "bytes": 3399,
+      "size": [1254, 1254],
+      "metadata": "masters/american-shorthair-cat/base.meta.json"
+    },
+    {
+      "buddyId": "calf",
+      "formId": "base",
+      "master": "masters/calf/base.svg",
+      "sha256": "043f250cd7a7c507f39b8b5a80e61ab056907da2054dd14622750537f9025ca1",
+      "bytes": 2828,
+      "size": [1254, 1254],
+      "metadata": "masters/calf/base.meta.json"
+    },
+    {
+      "buddyId": "calf",
+      "formId": "explorer",
+      "master": "masters/calf/explorer.svg",
+      "sha256": "1308c4514b29bc63c7b863344221968859c0c3810d7c79fea9ef0bcb036a2f0b",
+      "bytes": 3512,
+      "size": [1254, 1254],
+      "metadata": "masters/calf/explorer.meta.json"
+    },
+    {
+      "buddyId": "calf",
+      "formId": "gardener",
+      "master": "masters/calf/gardener.svg",
+      "sha256": "328c8cb061ea4881c04043216b94b6ca62d03d8fb9b5f64a7a163030ea6043c7",
+      "bytes": 3998,
+      "size": [1254, 1254],
+      "metadata": "masters/calf/gardener.meta.json"
+    },
+    {
+      "buddyId": "calf",
+      "formId": "scholar",
+      "master": "masters/calf/scholar.svg",
+      "sha256": "1602a64de33c6d517831abd7b2509a38f82d6089fa61d215fb4baa05927a22a9",
+      "bytes": 3899,
+      "size": [1254, 1254],
+      "metadata": "masters/calf/scholar.meta.json"
+    },
+    {
+      "buddyId": "dalmatian",
+      "formId": "base",
+      "master": "masters/dalmatian/base.svg",
+      "sha256": "ff1540ad05add845a4acc5cbf70b12cd4066a8bb4153b128c3301298e6758119",
+      "bytes": 2330,
+      "size": [1254, 1254],
+      "metadata": "masters/dalmatian/base.meta.json"
+    },
+    {
+      "buddyId": "dalmatian",
+      "formId": "detective",
+      "master": "masters/dalmatian/detective.svg",
+      "sha256": "b222bc75e9604009e9e7af5174e08b3c7906c3ce10f452791515e6feb64ff044",
+      "bytes": 2934,
+      "size": [1254, 1254],
+      "metadata": "masters/dalmatian/detective.meta.json"
+    },
+    {
+      "buddyId": "dalmatian",
+      "formId": "gentleman",
+      "master": "masters/dalmatian/gentleman.svg",
+      "sha256": "e49acb639fc745d3c1046913b2830379ec4782a6e3502319f12e566902db4ac1",
+      "bytes": 3046,
+      "size": [1254, 1254],
+      "metadata": "masters/dalmatian/gentleman.meta.json"
+    },
+    {
+      "buddyId": "dalmatian",
+      "formId": "street-cool",
+      "master": "masters/dalmatian/street-cool.svg",
+      "sha256": "9132210dc610cdbdb123fde9581d4073e6e74935a155b170d9e53ab1474f5e67",
+      "bytes": 3054,
+      "size": [1254, 1254],
+      "metadata": "masters/dalmatian/street-cool.meta.json"
+    },
+    {
+      "buddyId": "happy-fox",
+      "formId": "base",
+      "master": "masters/happy-fox/base.svg",
+      "sha256": "e2a2a5ca59a99d97d90ee9a8221a721a2aef3aba97d9cc1dadec1313f4a1e841",
+      "bytes": 2484,
+      "size": [1254, 1254],
+      "metadata": "masters/happy-fox/base.meta.json"
+    },
+    {
+      "buddyId": "panda",
+      "formId": "base",
+      "master": "masters/panda/base.svg",
+      "sha256": "3eeeef1878f08939d9a6d95963a26cf8507f2b98ad1a4dbd3bc411307ceefa79",
+      "bytes": 2818,
+      "size": [1254, 1254],
+      "metadata": "masters/panda/base.meta.json"
+    },
+    {
+      "buddyId": "ragdoll-cat",
+      "formId": "base",
+      "master": "masters/ragdoll-cat/base.svg",
+      "sha256": "0c2c738da90bd7d48e4cd0e061df7ccf5260da2f6df8d658e063b60584ea3168",
+      "bytes": 3072,
+      "size": [1254, 1254],
+      "metadata": "masters/ragdoll-cat/base.meta.json"
+    },
+    {
+      "buddyId": "robot",
+      "formId": "base",
+      "master": "masters/robot/base.svg",
+      "sha256": "73a01e8e75ce057b78dc075722b3b0456bf85fa116a423f0d90345f086d3fce3",
+      "bytes": 2340,
+      "size": [1254, 1254],
+      "metadata": "masters/robot/base.meta.json"
+    },
+    {
+      "buddyId": "strawberry",
+      "formId": "base",
+      "master": "masters/strawberry/base.svg",
+      "sha256": "92dc80288837864495d3307bbc4c50679e42e127f408d5e1ce1ea79d87f57c8f",
+      "bytes": 2307,
+      "size": [1254, 1254],
+      "metadata": "masters/strawberry/base.meta.json"
+    },
+    {
+      "buddyId": "timi",
+      "formId": "base",
+      "master": "masters/timi/base.svg",
+      "sha256": "f9160292c418d570a365f92b2139cc71ec9749d6dc901bacf2bc5884135a766a",
+      "bytes": 2798,
+      "size": [1254, 1254],
+      "metadata": "masters/timi/base.meta.json"
+    }
+  ]
+}

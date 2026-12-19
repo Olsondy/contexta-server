@@ -1,0 +1,4 @@
+# Offline rig generation only. Web/Worker and publish/check do not use Python packages.
+numpy==1.26.4
+pillow==11.3.0
+resvg-py==0.1.6

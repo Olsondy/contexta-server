@@ -1,0 +1,11 @@
+[Unit]
+Description=Create encrypted Contexta database, media, and recovery configuration backup
+After=contexta-infra.service network-online.target
+Requires=contexta-infra.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/contexta/deploy/scripts/deploy/backup-offsite.sh
+Nice=15
+IOSchedulingClass=idle
+PrivateTmp=true

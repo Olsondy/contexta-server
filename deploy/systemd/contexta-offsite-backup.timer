@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up Contexta to another physical failure domain daily
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=contexta-offsite-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,210 @@
+{
+  "style": "hand-drawn-tinted-paper",
+  "count": 6,
+  "items": [
+    {
+      "id": "arch-book",
+      "label": "拱窗书页",
+      "titleTone": "dark",
+      "paperColor": "#cbc1af",
+      "master": {
+        "file": "masters/arch-book.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 37998,
+        "sha256": "3ea3cf83206ebfc0de4d31d499c8d6d40f510b7e54e2adf68463b10ea2018ed0"
+      },
+      "display": {
+        "file": "webp/arch-book.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 25016,
+        "sha256": "1ecc5960e5b7a8069bbf8c8805a10429bd13a608d133a5f39a7385547f563f10"
+      },
+      "card": {
+        "file": "webp/arch-book-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 4700,
+        "sha256": "6a9b9897e5c54dbdf0981dc0a462e75fadbf59574ba98b4c082849f401900e1f"
+      },
+      "thumbnail": {
+        "file": "webp/arch-book-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1348,
+        "sha256": "c99b5390332694459d37a48018e56c4b37594a60656631c38ea300e46dba83bb"
+      }
+    },
+    {
+      "id": "armillary-sphere",
+      "label": "黄铜浑天",
+      "titleTone": "dark",
+      "paperColor": "#b7c1c6",
+      "master": {
+        "file": "masters/armillary-sphere.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 43892,
+        "sha256": "512a3fc24f6bbd56ee828529f3055084fd4abea149c1aee90936bfa4d3ea722f"
+      },
+      "display": {
+        "file": "webp/armillary-sphere.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 31642,
+        "sha256": "6d2d6192b1b62c8fd24bb800df26b9a5feeb949b04b8901d53b594efc91a93a8"
+      },
+      "card": {
+        "file": "webp/armillary-sphere-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6716,
+        "sha256": "32e817c1b943eaeab1271236db2726bf83dfb233a0cfb837e961c8b92613d8cd"
+      },
+      "thumbnail": {
+        "file": "webp/armillary-sphere-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1860,
+        "sha256": "d66bf1f515f7f9b633b3ad40ad0a3b9fc9fc5275fe6094c688ae74e88e8f0ba8"
+      }
+    },
+    {
+      "id": "vintage-luggage",
+      "label": "行囊与伞",
+      "titleTone": "dark",
+      "paperColor": "#ccb9ab",
+      "master": {
+        "file": "masters/vintage-luggage.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 47570,
+        "sha256": "7a7c2b1201babdb0409d7ef1219914260e8bb7b0158d56c02ae1c04d750d5e09"
+      },
+      "display": {
+        "file": "webp/vintage-luggage.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 31668,
+        "sha256": "1fbfd95356984866397d4da698b8af826e702a960102b8a034d3f17199fd5e60"
+      },
+      "card": {
+        "file": "webp/vintage-luggage-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6296,
+        "sha256": "d48d03465e34d911cdeed2de0b1e89ea335eedacdb36182992a31b971523ad69"
+      },
+      "thumbnail": {
+        "file": "webp/vintage-luggage-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1770,
+        "sha256": "9a9185fe62023726eb6b181f2189f69cf0034517a0c485d98628007e13fb45fc"
+      }
+    },
+    {
+      "id": "lamp-mug",
+      "label": "夜灯书桌",
+      "titleTone": "dark",
+      "paperColor": "#bbc4b9",
+      "master": {
+        "file": "masters/lamp-mug.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 33664,
+        "sha256": "2406c901429c30e8722507d4ab888ce89625d8c898029a1db0eb3febc7e2b1c8"
+      },
+      "display": {
+        "file": "webp/lamp-mug.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 22038,
+        "sha256": "8435ac3712170676f145d3171ce2d87f792dd465e0a0ac32c9cef787d986f41e"
+      },
+      "card": {
+        "file": "webp/lamp-mug-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 4398,
+        "sha256": "73274139dabbf72feced388ace753a5dc2f5fd267238b40fd4a24bf0a8154ab2"
+      },
+      "thumbnail": {
+        "file": "webp/lamp-mug-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1322,
+        "sha256": "d750db2fa554553e181cfefe67a352af621aa2cea88414807152d6c5a615bf63"
+      }
+    },
+    {
+      "id": "brass-scale",
+      "label": "黄铜天平",
+      "titleTone": "dark",
+      "paperColor": "#c3beb3",
+      "master": {
+        "file": "masters/brass-scale.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 25100,
+        "sha256": "c29eda85cdefab7cd5c0f3f538cbe48d7ee42f55d676db14454d755b18c79c81"
+      },
+      "display": {
+        "file": "webp/brass-scale.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 16982,
+        "sha256": "c48fa1bf88f87b08a5117c5f16a2f853d78d1833dea774adedca67dc70603db5"
+      },
+      "card": {
+        "file": "webp/brass-scale-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 3774,
+        "sha256": "f49c9e2de389d239e80f4cba664772050d6d56a2e2e239d6aec9ed4238f7841a"
+      },
+      "thumbnail": {
+        "file": "webp/brass-scale-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1196,
+        "sha256": "60b1b1f7a701f4b78983e4d23f432a6e56f381e69e3f0684b0c795a0505c5878"
+      }
+    },
+    {
+      "id": "glass-prism",
+      "label": "折光棱镜",
+      "titleTone": "dark",
+      "paperColor": "#b3bec6",
+      "master": {
+        "file": "masters/glass-prism.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 16370,
+        "sha256": "c185d56ff9df372d3d87f7c7d7e8f9510244394ae3358d2585eb6a3a874c2025"
+      },
+      "display": {
+        "file": "webp/glass-prism.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 10692,
+        "sha256": "e2c069fb6d0486779f329fd5c536152f0893f536e0b097fd53847fd20967b999"
+      },
+      "card": {
+        "file": "webp/glass-prism-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 2478,
+        "sha256": "0ea8c386b3c25dee1e7330d50b3a114135905216fa0a5f78c3f9939deb25dee8"
+      },
+      "thumbnail": {
+        "file": "webp/glass-prism-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 788,
+        "sha256": "6783157f2f4604c39f77a64a54d0261a7c7657f377f9489bd3a8d78ddd90caf3"
+      }
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.8/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!.pi",
+      "!.superpowers",
+      "!**/.next",
+      "!**/dist",
+      "!**/node_modules",
+      "!docs/api/openapi.v1.json",
+      "!docs/api/fixtures.v1.json",
+      "!resources/buddies/masters/**/*.meta.json",
+      "!resources/buddies/bundles/**/manifest.json",
+      "!public/buddy-assets/**/manifest.json",
+      "!docs/api/fixtures/buddy-assets/**/manifest.json",
+      "!src/modules/buddy-assets/registry.generated.json",
+      "!drizzle/meta",
+      "!next-env.d.ts"
+    ]
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "noNonNullAssertion": "error",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["../../**"],
+                "message": "Import across layers through the `@/` alias (it points at `src/`) instead of a `../../` relative path."
+              }
+            ]
+          }
+        }
+      },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noTsIgnore": "error"
+      }
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "jsxQuoteStyle": "double",
+      "semicolons": "asNeeded",
+      "trailingCommas": "all"
+    }
+  }
+}

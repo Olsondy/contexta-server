@@ -1,0 +1,115 @@
+name: contexta-infra
+
+services:
+  postgres:
+    image: ${CONTEXTA_POSTGRES_IMAGE:?Set a digest-pinned CONTEXTA_POSTGRES_IMAGE}
+    container_name: contexta-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: contexta_postgres_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-admin-password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256 --data-checksums
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - /srv/contexta/infra/postgres/data:/var/lib/postgresql/data
+      - /etc/contexta/infra/postgres/admin-password:/run/secrets/postgres-admin-password:ro
+    ports:
+      - 127.0.0.1:5432:5432
+    networks:
+      contexta-backend:
+        aliases:
+          - contexta-postgres
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U contexta_postgres_admin -d postgres]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    shm_size: 256mb
+    mem_limit: 640m
+    cpus: 0.75
+    pids_limit: 256
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: journald
+      options:
+        tag: contexta-infra-postgres
+
+  garage:
+    image: ${CONTEXTA_GARAGE_IMAGE:?Set a digest-pinned CONTEXTA_GARAGE_IMAGE}
+    container_name: contexta-garage
+    restart: unless-stopped
+    command: [/garage, server, --single-node]
+    volumes:
+      - /etc/contexta/infra/garage/garage.toml:/etc/garage.toml:ro
+      - /etc/contexta/infra/garage/rpc-secret:/run/secrets/garage-rpc-secret:ro
+      - /etc/contexta/infra/garage/admin-token:/run/secrets/garage-admin-token:ro
+      - /etc/contexta/infra/garage/metrics-token:/run/secrets/garage-metrics-token:ro
+      - /srv/contexta/infra/garage/meta:/var/lib/garage/meta
+      - /srv/contexta/infra/garage/data:/var/lib/garage/data
+    ports:
+      - 127.0.0.1:3900:3900
+      - 127.0.0.1:3902:3902
+      - 127.0.0.1:3903:3903
+    networks:
+      contexta-backend:
+        aliases:
+          - contexta-garage
+    healthcheck:
+      test: [CMD, /garage, status]
+      interval: 15s
+      timeout: 8s
+      retries: 12
+      start_period: 30s
+    mem_limit: 512m
+    cpus: 0.75
+    pids_limit: 256
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: journald
+      options:
+        tag: contexta-infra-garage
+
+  garage-webui:
+    image: ${CONTEXTA_GARAGE_WEBUI_IMAGE:?Set a digest-pinned CONTEXTA_GARAGE_WEBUI_IMAGE}
+    container_name: contexta-garage-webui
+    restart: unless-stopped
+    env_file:
+      - /etc/contexta/infra/garage/webui.env
+    environment:
+      API_BASE_URL: http://contexta-garage:3903
+      S3_ENDPOINT_URL: http://contexta-garage:3900
+      S3_REGION: garage
+    ports:
+      - 127.0.0.1:3909:3909
+    networks:
+      - contexta-backend
+    depends_on:
+      garage:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, /bin/curl, --fail, --silent, 'http://127.0.0.1:3909/']
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: journald
+      options:
+        tag: contexta-infra-garage-webui
+
+networks:
+  contexta-backend:
+    external: true
+    name: contexta-backend

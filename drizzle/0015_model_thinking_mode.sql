@@ -1,0 +1,2 @@
+ALTER TABLE "generation_model_versions" ADD COLUMN "thinking_mode" text DEFAULT 'default' NOT NULL;--> statement-breakpoint
+ALTER TABLE "generation_model_versions" ADD CONSTRAINT "generation_model_versions_thinking_mode" CHECK ("generation_model_versions"."thinking_mode" in ('default', 'disabled'));

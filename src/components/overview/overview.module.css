@@ -1,0 +1,322 @@
+/* Final B prototype composition; colors and control skins remain shared admin tokens. */
+.dashboard {
+  min-width: 0;
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 24px;
+}
+.title {
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.sectionTitle {
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(var(--metric-count), minmax(0, 1fr));
+  padding: 19px 0 21px;
+  margin-bottom: 26px;
+  border-block: 1px solid var(--border);
+}
+.metric {
+  display: block;
+  min-width: 0;
+  padding-inline: 20px;
+  border-left: 1px solid var(--border);
+  text-align: left;
+  color: var(--foreground);
+}
+.metric:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.metric:last-child {
+  padding-right: 0;
+}
+.metricLabel {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.metricLabel svg {
+  width: 12px;
+  height: 12px;
+  margin-left: auto;
+  opacity: 0;
+  transform: translateX(-3px);
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+.metric:hover svg,
+.metric:focus-visible svg {
+  opacity: 1;
+  transform: none;
+}
+.metricValue {
+  display: block;
+  margin: 7px 0 3px;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.metricNote {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.stack {
+  display: grid;
+  gap: 30px;
+}
+.taskSection,
+.detailPair {
+  border-top: 1px solid var(--border);
+  padding-top: 28px;
+}
+.trend {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 17px 18px 13px;
+}
+.trendHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.learningTotals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin: 6px 0 15px;
+}
+.learningValue {
+  display: block;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.taskSummary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 17px;
+}
+.taskCard {
+  display: block;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: left;
+  transition:
+    background 150ms ease,
+    transform 200ms var(--ease-out);
+}
+.needsAttention {
+  border-color: color-mix(in oklab, var(--destructive) 25%, transparent);
+}
+a.taskCard:hover {
+  background: var(--accent-muted);
+  transform: translateY(-2px);
+}
+.taskValue {
+  display: block;
+  margin: 9px 0 2px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.grades {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.gradesLabel {
+  margin-right: 14px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.grade {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-left: 1px solid var(--border);
+  font-size: 14px;
+}
+.gradesLabel + .grade {
+  padding-left: 0;
+  border-left: 0;
+}
+.grade b {
+  font-weight: 600;
+}
+.grade span {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.grade:hover b,
+.grade:hover span,
+.grade:focus-visible b,
+.grade:focus-visible span {
+  color: var(--accent-strong);
+}
+.gradeLow b,
+.gradeLow span {
+  color: var(--destructive);
+  font-weight: 600;
+}
+.gradesTotal {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.detailPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+@media (max-width: 1100px) {
+  .detailPair {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 950px) {
+  .trendHeader {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-width: 800px) {
+  .metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+  .metric:nth-child(4) {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+@media (max-width: 600px) {
+  .gradesTotal {
+    width: 100%;
+    margin-left: 0;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metric {
+    padding-inline: 12px;
+    border-left: 0;
+  }
+  .metric:nth-child(odd) {
+    padding-left: 0;
+  }
+  .metric:nth-child(even) {
+    padding-left: 12px;
+    border-left: 1px solid var(--border);
+  }
+  .metricValue {
+    font-size: 28px;
+  }
+  .metricLabel svg {
+    opacity: 1;
+    transform: none;
+  }
+  .stack {
+    gap: 24px;
+  }
+  .trend {
+    padding: 14px 12px;
+  }
+  .taskSummary {
+    gap: 6px;
+  }
+  .taskCard {
+    padding: 10px;
+  }
+  .taskValue {
+    font-size: 22px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .metricLabel svg,
+  .taskCard {
+    transition: none;
+    transform: none;
+  }
+  a.taskCard:hover {
+    transform: none;
+  }
+}
+
+.metric:hover .metricValue,
+.metric:focus-visible .metricValue {
+  color: var(--accent-strong);
+}
+
+.modelMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--border);
+}
+.modelMetric {
+  min-width: 0;
+  padding: 16px;
+  border-right: 1px solid var(--border);
+}
+.modelMetric:last-child {
+  border-right: 0;
+}
+.modelValue {
+  display: block;
+  margin-block: 4px;
+  font-size: 27px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.modelCharts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 1023px) {
+  .modelMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .modelMetric:nth-child(even) {
+    border-right: 0;
+  }
+  .modelMetric:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--border);
+  }
+}
+@media (max-width: 800px) {
+  .modelCharts {
+    grid-template-columns: 1fr;
+  }
+}

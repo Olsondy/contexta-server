@@ -1,0 +1,16 @@
+[Unit]
+Description=Contexta shared PostgreSQL and Garage infrastructure
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=PODMAN_SYSTEMD_UNIT=%n
+ExecStart=/usr/bin/podman compose --env-file /etc/contexta/infra/images.env -f /opt/contexta/deploy/compose/infra.yml up -d
+ExecStop=/usr/bin/podman compose --env-file /etc/contexta/infra/images.env -f /opt/contexta/deploy/compose/infra.yml stop
+TimeoutStartSec=180
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target

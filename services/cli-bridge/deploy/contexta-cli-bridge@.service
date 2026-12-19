@@ -1,0 +1,27 @@
+[Unit]
+Description=Contexta CLI Bridge (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=contexta-bridge-%i
+Group=contexta-bridge-%i
+StateDirectory=contexta-cli-bridge/%i
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/contexta-cli-bridge/%i
+Environment=HOME=/var/lib/contexta-cli-bridge/%i
+EnvironmentFile=-/etc/contexta-cli-bridge/%i.proxy
+ExecStart=/usr/local/libexec/contexta-cli-bridge -env-file /etc/contexta-cli-bridge/%i.conf
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

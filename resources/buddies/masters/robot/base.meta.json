@@ -1,0 +1,12 @@
+{
+  "buddyId": "robot",
+  "formId": "base",
+  "style": "editorial-paper-1",
+  "reference": null,
+  "palette": {
+    "exclusive": [
+      "#c8ad6c",
+      "#9aa7a3"
+    ]
+  }
+}

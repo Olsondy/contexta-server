@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Contexta CLI Bridge HTTP contract v1",
+  "x-authorization": "Bearer",
+  "x-endpoints": {
+    "health": {
+      "method": "GET",
+      "path": "/health",
+      "responses": {
+        "200": "#/$defs/readyHealth",
+        "503": "#/$defs/unreadyHealth"
+      }
+    },
+    "models": {
+      "method": "GET",
+      "path": "/v1/models",
+      "responses": { "200": "#/$defs/models" }
+    },
+    "generate": {
+      "method": "POST",
+      "path": "/v1/generate",
+      "request": "#/$defs/generateRequest",
+      "responses": {
+        "200": "#/$defs/generateResponse",
+        "403": "#/$defs/error",
+        "429": "#/$defs/error",
+        "502": "#/$defs/error",
+        "503": "#/$defs/error",
+        "504": "#/$defs/error"
+      }
+    }
+  },
+  "x-common-responses": {
+    "400": "#/$defs/error",
+    "401": "#/$defs/error",
+    "404": "#/$defs/error",
+    "405": "#/$defs/error",
+    "413": "#/$defs/error",
+    "500": "#/$defs/error"
+  },
+  "$defs": {
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "engine": { "enum": ["codex", "agy"] },
+        "cliVersion": { "type": ["string", "null"], "minLength": 1 },
+        "authMode": { "enum": ["api-key", "cli-login"] },
+        "upstreamIdentity": { "type": "string", "minLength": 1 }
+      },
+      "required": ["engine", "cliVersion", "authMode", "upstreamIdentity"]
+    },
+    "health": {
+      "$ref": "#/$defs/metadata",
+      "properties": {
+        "mode": { "enum": ["exec", "acp", "print", "app-server"] },
+        "readiness": { "enum": ["ready", "cli_unavailable", "not_logged_in", "upstream_refused"] }
+      },
+      "required": ["readiness"],
+      "unevaluatedProperties": false
+    },
+    "readyHealth": {
+      "$ref": "#/$defs/health",
+      "properties": {
+        "cliVersion": { "type": "string", "minLength": 1 },
+        "readiness": { "const": "ready" }
+      }
+    },
+    "unreadyHealth": {
+      "$ref": "#/$defs/health",
+      "properties": {
+        "readiness": { "enum": ["cli_unavailable", "not_logged_in", "upstream_refused"] }
+      }
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$"
+    },
+    "models": {
+      "type": "object",
+      "properties": {
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/model" }
+        }
+      },
+      "required": ["models"],
+      "additionalProperties": false
+    },
+    "generateRequest": {
+      "type": "object",
+      "properties": {
+        "system": { "type": "string" },
+        "prompt": { "type": "string", "pattern": "\\S" },
+        "model": { "$ref": "#/$defs/model" },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "thinkingMode": { "enum": ["default", "disabled"] },
+        "outputSchema": {
+          "type": "object",
+          "$ref": "https://json-schema.org/draft/2020-12/schema"
+        }
+      },
+      "required": ["system", "prompt", "model", "timeoutMs", "thinkingMode"],
+      "additionalProperties": false
+    },
+    "usage": {
+      "type": "object",
+      "properties": {
+        "inputTokens": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+        "outputTokens": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+        "cacheReadTokens": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["inputTokens", "outputTokens", "cacheReadTokens"],
+      "additionalProperties": false
+    },
+    "trace": {
+      "$ref": "#/$defs/metadata",
+      "properties": {
+        "cliVersion": { "type": "string", "minLength": 1 },
+        "promptWrappingVersion": {
+          "enum": [null, "cli-prompt-wrap.codex.v1", "cli-prompt-wrap.agy.v1"]
+        }
+      },
+      "required": ["promptWrappingVersion"],
+      "unevaluatedProperties": false
+    },
+    "generateResponse": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "pattern": "\\S" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "trace": { "$ref": "#/$defs/trace" }
+      },
+      "required": ["text", "usage", "trace"],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "INVALID_REQUEST",
+            "UNAUTHORIZED",
+            "NOT_FOUND",
+            "METHOD_NOT_ALLOWED",
+            "REQUEST_TOO_LARGE",
+            "UNKNOWN_MODEL",
+            "CLI_UNAVAILABLE",
+            "NOT_LOGGED_IN",
+            "UPSTREAM_AUTH_FAILED",
+            "UPSTREAM_RATE_LIMITED",
+            "UPSTREAM_FAILED",
+            "TIMEOUT",
+            "INTERNAL_ERROR"
+          ]
+        },
+        "message": { "type": "string", "minLength": 1 }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    }
+  }
+}

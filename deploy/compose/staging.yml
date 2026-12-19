@@ -1,0 +1,160 @@
+name: contexta-staging
+
+x-contexta-app: &contexta-app
+  image: ${CONTEXTA_APPLICATION_IMAGE:?Load the staging release.env file}
+  env_file:
+    - /etc/contexta/staging/runtime.env
+  networks:
+    - contexta-backend
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+    - /app/.next/cache:size=128m,mode=0755,U
+  volumes:
+    - /srv/contexta/state/storage:/run/contexta/storage-state:ro
+    - /srv/contexta/staging/object-storage:/var/lib/contexta/object-storage
+    - /srv/contexta/staging/badge-assets:/var/lib/contexta/badge-assets
+    - /srv/contexta/state/ip2region:/var/lib/contexta/ip2region:ro
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: journald
+
+services:
+  web:
+    <<: *contexta-app
+    container_name: contexta-staging-web
+    restart: unless-stopped
+    command: [node, server.js]
+    environment:
+      DATABASE_MAX_CONNECTIONS: 3
+      PORT: 3100
+      HOSTNAME: 0.0.0.0
+    ports:
+      - 127.0.0.1:3200:3100
+    healthcheck:
+      test:
+        [CMD, node, -e, "fetch('http://127.0.0.1:3100/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    mem_limit: 384m
+    cpus: 0.75
+    pids_limit: 256
+    stop_grace_period: 30s
+    logging:
+      driver: journald
+      options:
+        tag: contexta-staging-web
+
+  worker:
+    <<: *contexta-app
+    profiles: [manual-worker]
+    container_name: contexta-staging-worker
+    restart: unless-stopped
+    command: [node, dist/worker/index.js]
+    environment:
+      DATABASE_MAX_CONNECTIONS: 2
+      WORKER_CONCURRENCY: 1
+      WORKER_ID: staging-worker
+      WORKER_SHUTDOWN_GRACE_MS: 180000
+    healthcheck:
+      test:
+        [CMD, node, -e, "const fs=require('node:fs');if(!fs.readFileSync('/proc/1/cmdline','utf8').includes('dist/worker/index.js'))process.exit(1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 320m
+    cpus: 0.5
+    pids_limit: 192
+    stop_grace_period: 200s
+    logging:
+      driver: journald
+      options:
+        tag: contexta-staging-worker
+
+  migrate:
+    <<: *contexta-app
+    profiles: [operations]
+    restart: 'no'
+    command: [node, dist/ops/migrate.js]
+    env_file:
+      - /etc/contexta/staging/runtime.env
+      - /etc/contexta/staging/migration.env
+    environment:
+      DATABASE_MAX_CONNECTIONS: 1
+    healthcheck:
+      disable: true
+    mem_limit: 320m
+    cpus: 0.5
+    pids_limit: 128
+    logging:
+      driver: journald
+      options:
+        tag: contexta-staging-migrate
+
+  storage-ops:
+    <<: *contexta-app
+    profiles: [operations]
+    restart: 'no'
+    command: [node, dist/ops/storage/maintenance.js, cleanup]
+    environment:
+      DATABASE_MAX_CONNECTIONS: 1
+    healthcheck:
+      disable: true
+    mem_limit: 320m
+    cpus: 0.5
+    pids_limit: 128
+    logging:
+      driver: journald
+      options:
+        tag: contexta-staging-storage-ops
+
+  learner-identity-ops:
+    <<: *contexta-app
+    profiles: [operations]
+    restart: 'no'
+    command: [node, dist/ops/learner-identity/maintenance.js, finalize-closures]
+    environment:
+      DATABASE_MAX_CONNECTIONS: 1
+    healthcheck:
+      disable: true
+    mem_limit: 320m
+    cpus: 0.5
+    pids_limit: 128
+    logging:
+      driver: journald
+      options:
+        tag: contexta-staging-learner-identity-ops
+
+  content-migration-ops:
+    <<: *contexta-app
+    profiles: [operations]
+    restart: 'no'
+    command: [node, dist/ops/content-migration/operations.js]
+    environment:
+      DATABASE_MAX_CONNECTIONS: 1
+    volumes:
+      - /srv/contexta/state/storage:/run/contexta/storage-state:ro
+      - /srv/contexta/staging/object-storage:/var/lib/contexta/object-storage
+      - /srv/contexta/staging/badge-assets:/var/lib/contexta/badge-assets
+      - /srv/contexta/state/ip2region:/var/lib/contexta/ip2region:ro
+      - /srv/contexta/incoming/staging:/incoming:ro
+      - /srv/contexta/staging/content-migration:/migration-output
+    healthcheck:
+      disable: true
+    mem_limit: 640m
+    cpus: 0.5
+    pids_limit: 128
+    logging:
+      driver: journald
+      options:
+        tag: contexta-staging-content-migration-ops
+
+networks:
+  contexta-backend:
+    external: true
+    name: contexta-backend

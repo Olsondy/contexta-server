@@ -1,0 +1,16 @@
+[Unit]
+Description=Contexta object-storage capacity and traffic guard
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/contexta/deploy/scripts/deploy/storage-capacity-probe.py
+User=root
+Group=root
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/contexta/state/storage
+ProtectHome=read-only

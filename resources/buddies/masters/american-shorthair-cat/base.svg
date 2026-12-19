@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254"
+     data-style="editorial-paper-1" data-buddy="american-shorthair-cat" data-form="base" data-crop-side="none" data-corner="bottom-left">
+  <title>american-shorthair-cat · base</title>
+  <g data-role="ear" data-side="left" data-pivot="385.2 385.2" data-hinge="322.5 447.9 447.9 322.5" data-range="6">
+    <path d="M 322.5 465.8 L 250.8 197.1 L 519.5 340.4 Z" fill="#aaa59b" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 331.4 412 L 304.5 268.7 L 447.9 349.3 Z" fill="#e3afa4" opacity="0.8" />
+  </g>
+  <g data-role="ear" data-side="right" data-pivot="868.8 385.2" data-hinge="931.5 447.9 806.1 322.5" data-range="6">
+    <path d="M 931.5 465.8 L 1003.2 197.1 L 734.5 340.4 Z" fill="#aaa59b" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 922.6 412 L 949.5 268.7 L 806.1 349.3 Z" fill="#e3afa4" opacity="0.8" />
+  </g>
+  <g data-role="body" data-pivot="627 1254">
+    <path d="M 250.8 752.4 C 250.8 429.9 394.1 304.5 627 304.5 C 859.9 304.5 1003.2 429.9 1003.2 752.4 L 1003.2 1312.2 L 250.8 1312.2 Z" fill="#aaa59b" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 537.4 318 L 546.4 412 L 573.3 412 L 564.3 318 Z" fill="#7d7a74" />
+    <path d="M 613.6 313.5 L 613.6 429.9 L 640.4 429.9 L 640.4 313.5 Z" fill="#7d7a74" />
+    <path d="M 716.6 318 L 707.6 412 L 680.7 412 L 689.7 318 Z" fill="#7d7a74" />
+    <rect x="264.2" y="501.6" width="89.6" height="26.9" rx="13.4" fill="#7d7a74" />
+    <rect x="264.2" y="564.3" width="71.7" height="26.9" rx="13.4" fill="#7d7a74" />
+    <rect x="900.2" y="501.6" width="89.6" height="26.9" rx="13.4" fill="#7d7a74" />
+    <rect x="918.1" y="564.3" width="71.7" height="26.9" rx="13.4" fill="#7d7a74" />
+    <path d="M 600.1 653.9 L 653.9 653.9 L 627 685.2 Z" fill="#d49a74" />
+    <path d="M 564.3 707.6 Q 595.6 734.5 627 703.1 Q 658.4 734.5 689.7 707.6" fill="none" stroke="#24292e" stroke-width="17" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 179.1 618 L 313.5 636 M 188.1 689.7 L 313.5 680.7 M 1074.9 618 L 940.5 636 M 1065.9 689.7 L 940.5 680.7" fill="none" stroke="#24292e" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 385.2 833 Q 627 913.6 868.8 833 C 886.8 827.6 900.2 842 895.7 858.1 C 891.2 870.6 881.4 877.8 868.8 883.2 Q 627 963.8 385.2 883.2 C 372.6 877.8 362.8 870.6 358.3 858.1 C 353.8 842 367.2 827.6 385.2 833 Z" fill="#6f8f89" />
+  </g>
+  <g data-role="eye" data-side="left" data-pivot="474.7 582.2" data-look="14 10">
+    <circle cx="474.7" cy="582.2" r="37.6" fill="#24292e" />
+  </g>
+  <g data-role="eye" data-side="right" data-pivot="779.3 582.2" data-look="14 10">
+    <circle cx="779.3" cy="582.2" r="37.6" fill="#24292e" />
+  </g>
+  <g data-role="hand" data-side="left" data-pivot="286.6 967.4" data-range="16">
+    <ellipse cx="286.6" cy="967.4" rx="89.6" ry="67.2" fill="#fffdf9" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g data-role="hand" data-side="right" data-pivot="967.4 967.4" data-range="16">
+    <ellipse cx="967.4" cy="967.4" rx="89.6" ry="67.2" fill="#fffdf9" stroke="#24292e" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

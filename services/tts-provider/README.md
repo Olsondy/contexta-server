@@ -1,0 +1,461 @@
+# Contexta TTS Provider
+
+可选的独立 Python GPU 服务。符合环境的主机下载 `contexta-server` 后，只按本文件安装和启动即可；无需安装 pnpm、启动 Web/Worker 或连接 PostgreSQL。其他电脑运行业务端时无需安装本目录依赖。
+
+服务接收局域网调用方提交的纯文本与登记音色，返回一段完整的 MP3 或 PCM WAV 字节。GPU 主机不保存词条、业务任务、源文本、生成音频或下载地址；业务电脑负责排队、幂等、重试、保存文件以及 Revision/Release 关联。边界见 [ADR 0059](../../docs/decisions/0059-co-locate-stateless-local-tts-provider.md)，固定参考音色与长文本处理见 [ADR 0060](../../docs/decisions/0060-use-designed-voice-references-and-serve-whole-passages.md)，可切换引擎见 [ADR 0061](../../docs/decisions/0061-select-one-tts-engine-per-provider-process.md)。
+
+## 环境
+
+- Windows x64、NVIDIA CUDA GPU、Conda、Python 3.11。
+- VoxCPM2 官方参考显存约 8GB；建议预留至少 12GB 可用显存和 20GB 磁盘用于安装、下载与缓存。同时运行其他 GPU 应用会影响可用显存与速度。
+- 推理强制 `cuda:0`，不自动退回 CPU。使用单模型子进程、单请求，`optimize=False`，不加载降噪模型。
+- 依赖版本为 PyTorch 2.9.1 CUDA 12.8、Torchaudio 2.9.1、TorchCodec 0.9.0、VoxCPM 2.0.3。完整依赖见 `requirements.lock.txt`；其他平台需另行验证。
+- 音频编码优先使用配置的已有 FFmpeg，未配置时使用 `imageio-ffmpeg` 携带的编码器。参考音频只来自本机的声音设计，由 VoxCPM 通过 librosa 读取，不接受上传。
+
+官方参考：[VoxCPM](https://github.com/OpenBMB/VoxCPM)、[运行问题](https://voxcpm.readthedocs.io/en/latest/faq.html)、[PyTorch](https://pytorch.org/get-started/previous-versions/)、[TorchCodec 兼容表](https://github.com/meta-pytorch/torchcodec#installing-torchcodec)。运行 smoke 不能证明英美口音、发音和音色稳定性正确。
+
+## Windows 安装
+
+在 Conda 可用的 PowerShell 中，从仓库根目录进入本目录：
+
+```powershell
+cd services\tts-provider
+conda create -n contexta-tts python=3.11 -y
+conda activate contexta-tts
+python -m pip install torch==2.9.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -r requirements.lock.txt
+# 安装本服务，并自动注册 contexta-tts 系列命令
+python -m pip install -e . --no-deps
+python -m pip check
+```
+
+已有 `contexta-tts` 环境时跳过创建步骤。先安装 CUDA PyTorch，再安装锁定依赖和本服务。不要修改业务端 pnpm 依赖，也不要复用其他 GPU 应用的 Conda 环境。
+
+`contexta-tts` 系列命令已在本目录 [pyproject.toml](pyproject.toml) 的 `[project.scripts]` 中定义，执行 `python -m pip install -e . --no-deps` 时由 pip 自动注册到当前 Conda 环境，无需手动定义命令或设置别名：
+
+| 命令 | 用途 |
+| --- | --- |
+| `contexta-tts-download` | 从 ModelScope 下载并校验模型 |
+| `contexta-tts-design-voice` | 用声音设计生成候选参考音频，并把选定的一段安装为登记音色 |
+| `contexta-tts-preview` | 在 Qwen 环境中对比预置音色，使用短文本、长文本或自定义文本文件 |
+| `contexta-tts-doctor` | 检查 GPU、模型目录、参考音色和 FFmpeg 配置 |
+| `contexta-tts` | 启动 HTTP 服务 |
+
+使用这些命令前需激活 `contexta-tts` 环境。下载和启动也可使用等价的模块调用方式：
+
+```powershell
+python -m tts_provider.download
+python -m tts_provider.cli
+```
+
+### ModelScope 下载与权重位置
+
+通过 [ModelScope OpenBMB/VoxCPM2](https://modelscope.cn/models/OpenBMB/VoxCPM2) 下载模型：
+
+```powershell
+contexta-tts-download
+```
+
+默认保存到用户目录下的 `.cache/contexta-tts/models/VoxCPM2`，位于仓库外。每个模型使用独立子目录。
+
+自定义目录时，在本服务 `.env` 中设置 `TTS_VOXCPM_MODEL_DIR`（首次创建方式见下节），例如：
+
+```dotenv
+TTS_VOXCPM_MODEL_DIR=D:/Resources/MyWorkspace/ai/models/VoxCPM2
+```
+
+下载命令和服务加载均读取该配置。也可以只指定本次下载位置：
+
+```powershell
+contexta-tts-download --model-dir D:\Resources\MyWorkspace\ai\models\VoxCPM2
+```
+
+目录优先级为：下载命令的 `--model-dir` → 进程环境变量 `TTS_VOXCPM_MODEL_DIR` → 本服务 `.env` 的 `TTS_VOXCPM_MODEL_DIR` → 用户目录下 `.cache/contexta-tts/models/VoxCPM2`。命令参数只改变该次下载位置；使用参数后，启动前也要将 `.env` 的 `TTS_VOXCPM_MODEL_DIR` 设置为同一路径。下载不要求先生成接口密钥；服务启动仍要求有效密钥。
+
+建议使用仓库外的绝对路径。相对路径以本服务目录为基准，和启动终端的当前目录无关。权重、下载暂存与缓存均放在目标目录或其相邻目录。下载中断后，再次执行同一命令续传；已有权重会校验并复用，不覆盖。
+
+清单保存来源、请求 revision、逐文件哈希和内容摘要。默认 `master` 是浮动下载入口，不能当作不可变模型版本；服务以实际文件 SHA-256 标识版本。指定发布 revision 时用 `--revision <revision>`。
+
+### 设计并安装参考音色
+
+每个登记音色都必须有一段固定的参考音频，服务才会启动。参考音频用声音设计在本机合成，不对应任何真人；之后每次合成都引用它，保证同一音色在所有文本上一致。
+
+当前只登记美式英语音色。这些模型即使用声音设计得到英式腔调，单词仍按美式读法发音，不能用于单词英式发音，因此不登记英音音色，见 [ADR 0062](../../docs/decisions/0062-ship-american-english-audio-only-for-mvp.md)。
+
+为音色生成一组候选（默认 5 个随机种子）：
+
+```powershell
+contexta-tts-design-voice generate --voice en-us-neutral-v1
+```
+
+参考音频念的是长文本 [samples/long_en.txt](src/tts_provider/samples/long_en.txt)：较长的参考比单句更能稳住音色和语速，代价是每次合成都要带着它一起计算。每个候选旁边会生成一个同名的 `.txt`，记录它实际念的文字。候选保存在参考音色目录下的 `candidates/`，默认是用户目录下的 `.cache/contexta-tts/voices`，可用 `.env` 的 `TTS_VOICE_DIR` 或 `--output-dir` 调整。逐个试听，重点确认口音正确、没有杂音或吞字、语速平稳、结尾没有拖音。都不满意时用 `--seeds 6 7 8 9 10` 换一批，或用 `--description "..."` 改写声音描述（英文，不要写人名）。
+
+选定后安装：
+
+```powershell
+contexta-tts-design-voice install --voice en-us-neutral-v1 --source <选中的候选.wav>
+```
+
+安装会把音频复制为 `<音色ID>.wav` 并在 `voices.json` 记录文本与 SHA-256。文本取自候选旁边的 `.txt`，所以之后修改样本文件不会让已有候选装错文字；没有这个文件的旧候选需要重新生成，或用 `--transcript-file` 指定一个写有其原文的文件。不要手工替换这些文件；需要更换时重新执行 `install` 并重启服务。更换参考音频等于更换音色：响应里的 `X-Voice-Version` 会改变，已经生成的音频不会改变，同一词本内不应混用两个版本。
+
+### 切换到 Qwen3-TTS 引擎
+
+服务代码只有一套，`.env` 的 `TTS_ENGINE` 决定本次进程加载哪个模型：`voxcpm2`（默认）或 `qwen3`。两个引擎的依赖互相冲突，必须各用一个 Conda 环境，并且同一时间只运行一个。HTTP 协议、长文本处理和参考音色机制完全相同，只有音色 ID 不同。
+
+在 Qwen 的环境里安装本服务（已有该环境时跳过创建）：
+
+```powershell
+conda create -n contexta-tts-qwen python=3.12 -y
+conda activate contexta-tts-qwen
+python -m pip install torch==2.9.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -e ".[qwen]"
+```
+
+Qwen3-TTS 的模型放在同一个根目录下，每个 ModelScope 仓库一个文件夹，默认是用户目录下的 `.cache/contexta-tts/models/Qwen3-TTS`，可用 `TTS_QWEN_MODEL_ROOT_DIR` 指定：
+
+```dotenv
+TTS_QWEN_MODEL_ROOT_DIR=D:/Models/Qwen3-TTS
+```
+
+| 文件夹 | 用途 | 下载名 |
+| --- | --- | --- |
+| `Qwen3-TTS-12Hz-1.7B-CustomVoice` | 预置音色（美音 Aiden），运行时加载 | `qwen3-custom-voice` |
+| `Qwen3-TTS-12Hz-1.7B-Base` | 按参考音频合成设计音色，运行时加载 | `qwen3-base` |
+| `Qwen3-TTS-12Hz-1.7B-VoiceDesign` | 只在设计参考音色时使用，运行时不加载 | `qwen3-voice-design` |
+
+```powershell
+contexta-tts-download --model qwen3-custom-voice
+contexta-tts-download --model qwen3-base
+contexta-tts-download --model qwen3-voice-design
+```
+
+已经用 ModelScope 自行下载过的，把文件夹按上表命名放到根目录下，再加 `--adopt` 登记现有文件，不会重新下载：
+
+```powershell
+contexta-tts-download --model qwen3-custom-voice --adopt
+```
+
+`--adopt` 以当前文件为准生成清单，之后每次启动都按它校验；只对自己确认完整的下载使用。
+
+Qwen3-TTS 登记了两个美音音色：
+
+| 音色 ID | 来源 | 用途 |
+| --- | --- | --- |
+| `qwen-en-us-magnetic-v1` | 自己设计的低沉、带气泡音的男声；VoiceDesign 生成参考音频，Base 按它合成 | MVP 全部音频使用的音色，管理端显示为“美式青年音” |
+| `qwen-en-us-aiden-v1` | CustomVoice 预置音色 Aiden，不需要参考音频 | 备用 |
+
+选定过程、对比结果和已知局限见 [ADR 0068](../../docs/decisions/0068-use-one-designed-local-voice-for-all-mvp-audio.md)。
+
+**当前参考音频。** 由 `voices.py` 中该音色的中文描述、短文本（`--sample short`）和种子 5 生成，版本号 `2c26be494e8453ce`（响应头 `X-Voice-Version` 与 `/health/ready` 返回同一个值）。它就是产品的声音：重新 `generate` 不保证得到同一个声音，所以选定的文件随仓库保存，不要改动或重新生成后覆盖。
+
+#### 复用已选定的参考音色
+
+[voices/qwen3/](voices/qwen3/) 保存已选定的 `qwen-en-us-magnetic-v1`。`voices.json` 记录文本与 SHA-256，`qwen-en-us-magnetic-v1.wav` 是 Base 推理读取的参考音频；另保留选中候选 `qwen-en-us-magnetic-v1-short-seed5.wav` 及其 `.txt`，两个 WAV 内容相同。
+
+在 `.env` 配置即可直接复用，无需重新生成或安装参考音频：
+
+```dotenv
+TTS_ENGINE=qwen3
+TTS_VOICE_DIR=voices/qwen3
+```
+
+相对路径以本服务目录为基准，与启动终端的当前目录无关。模型仍从 `TTS_QWEN_MODEL_ROOT_DIR` 指定的外部目录加载；参考清单及音频摘要继续在启动时校验。此目录是定版资源，重新设计和安装使用外部 `TTS_VOICE_DIR`，选定并核对后再更新仓库。候选与试听批次目录被 Git 忽略，只有明确选定的两个 WAV 放行。分发约定见 [ADR 0060 的后续决策](../../docs/decisions/0060-use-designed-voice-references-and-serve-whole-passages.md#后续决策定版参考音色随仓库分发2026-10-14)。
+
+#### 自行设计并安装参考音色
+
+重新设计或更换参考音频（需要已登记 `qwen3-voice-design` 与 `qwen3-base` 两个模型）：
+
+```powershell
+contexta-tts-design-voice generate --voice qwen-en-us-magnetic-v1 --sample short
+contexta-tts-design-voice install --voice qwen-en-us-magnetic-v1 --source <选中的候选.wav>
+```
+
+候选文件名带有所念的样本（`-long-`、`-short-` 或 `-homograph-`）和种子；用 `--description "..."` 改写描述，用 `--seeds` 换一批，用 `--output-dir` 分开存放以免同名覆盖。种子不是音色的编号：同一描述和种子，换一段文本就是另一个声音，所以挑中的是那个候选文件本身。候选由 VoiceDesign 生成，它读得对不代表安装后 Base 也读得对，读音要在安装并启动服务后用试听脚本确认。
+
+#### 中文旁白音色（宣传用）
+
+`qwen-zh-cn-narrator-v1` 是给官网宣传短片配中文解说用的普通话女声，不用于词条音频，业务端也不登记它，见 [ADR 0073](../../docs/decisions/0073-register-an-opt-in-mandarin-narration-voice-for-promotion.md)。做法和 `qwen-en-us-magnetic-v1` 相同：VoiceDesign 生成参考音频，Base 按参考音频合成。参考音频念中文样本 [samples/short_zh.txt](src/tts_provider/samples/short_zh.txt) 或 [samples/long_zh.txt](src/tts_provider/samples/long_zh.txt)。
+
+它只在 `TTS_VOICES` 显式列出时才提供，`TTS_VOICES` 留空时不会加载它，也不要求它的参考音频，所以更新代码后，现有安装照常启动。安装中文参考音频只会在 `voices.json` 里新增一条，已经安装的音色和它的版本号不变。
+
+```powershell
+conda activate contexta-tts-qwen
+# 1. 生成候选（需要 qwen3-voice-design 模型）；短样本先试，觉得不稳再试 --sample long
+contexta-tts-design-voice generate --voice qwen-zh-cn-narrator-v1 --sample short
+# 2. 试听上一步打印的 Candidate 文件（在 TTS_VOICE_DIR 下的 candidates\），选一个安装
+contexta-tts-design-voice install --voice qwen-zh-cn-narrator-v1 --source <选中的候选.wav>
+```
+
+然后在 `.env` 中同时列出两个音色，并重启服务：
+
+```dotenv
+TTS_VOICES=qwen-en-us-magnetic-v1,qwen-zh-cn-narrator-v1
+```
+
+两个设计音色共用 Base 模型，显存占用不增加。声音不满意时，用 `--description "..."` 改写描述（中文，不要写人名），或用 `--seeds` 换一批。试听脚本 `scripts/audition.py` 的内置样本只有英文，测试中文时用 `--voice qwen-zh-cn-narrator-v1 --text "..."`。
+
+**只启用部分音色。** `.env` 的 `TTS_VOICES` 用逗号列出本次要提供的音色，留空表示全部。Aiden 走 CustomVoice，设计音色走 Base，两个都启用时两个模型常驻，显存约 10GB；只启用一个时只加载对应的模型：
+
+```dotenv
+TTS_VOICES=qwen-en-us-magnetic-v1
+```
+
+未启用的音色不出现在 `GET /v1/voices` 中，请求它返回 422。业务端把两个音色登记为两个语音服务，停用其中一个不影响另一个的连接检查。
+
+把 `.env` 的 `TTS_ENGINE` 改为 `qwen3` 后，在该环境里运行 `contexta-tts-doctor` 和 `contexta-tts`。也可以不改 `.env`，用启动脚本临时指定：
+
+```powershell
+scripts\start.ps1 -Engine qwen3 -EnvironmentName <Qwen 的环境名>
+```
+
+切换引擎就是停掉当前服务，再用另一个环境和引擎启动。业务端把两个引擎登记为两个语音供应商（地址相同、音色 ID 不同），生成音频时选哪个供应商，就必须先启动对应引擎；请求当前引擎没有的音色会返回 422。
+
+### 复用已有 FFmpeg
+
+如需使用已安装的 FFmpeg，在本服务 `.env` 配置**可执行文件完整路径**，例如：
+
+```dotenv
+IMAGEIO_FFMPEG_EXE=D:/Tools/ffmpeg/bin/ffmpeg.exe
+```
+
+将示例替换为实际安装路径，不能只填写安装目录。该配置用于 MP3 编码，`contexta-tts-doctor` 显示实际选择的文件。无需将 FFmpeg 加入系统 PATH；未配置时使用随 Python 依赖安装的编码器。修改后重启服务。
+
+### 凭据与启动
+
+首次安装时创建本地配置及随机服务密钥，不打印密钥；已有 `.env` 时跳过此步骤，直接修改路径配置：
+
+```powershell
+Copy-Item .env.example .env
+python -c "from pathlib import Path; import secrets; p=Path('.env'); p.write_text(p.read_text().replace('replace-with-a-random-key-of-at-least-32-characters', secrets.token_urlsafe(48)))"
+```
+
+按需在 `.env` 设置模型目录与已有 FFmpeg，然后下载模型、安装参考音色（见上节）并启动：
+
+```powershell
+contexta-tts-download
+contexta-tts-design-voice generate --voice en-us-neutral-v1
+contexta-tts-doctor
+contexta-tts
+```
+
+`contexta-tts-doctor` 在模型或任一参考音色未就绪时以非零状态退出。
+
+PowerShell 启动脚本会先打印所选 Conda 环境与引擎，随后实时输出服务日志。加载模型时显示 `loading model`，模型加载与预热完成后显示 `model ready` 和 Uvicorn 监听地址；每次合成结束记录请求编号、字数与耗时。模型库的进度条、HTTP access log、正文和密钥仍不输出。加载期间没有模型进度条属于正常现象；如果连启动提示或 Uvicorn 启动日志都没有，应检查启动命令与 Conda 环境。
+
+`.env` 被 Git 忽略。将其中的密钥通过受控方式配置到业务调用方；不要写进 URL、仓库或普通日志。占位密钥和不足 32 字符的密钥不能启动。
+
+默认只监听 `127.0.0.1:8808`。首次验证完成后再将 `TTS_HOST` 改为 GPU 主机的固定内网 IP（推荐），或 `0.0.0.0`，并在 Windows 防火墙限制来源。不要配置公网端口映射；受信局域网之外必须加 TLS 或 VPN。
+
+管理员 PowerShell 中设置防火墙，替换业务电脑 IP：
+
+```powershell
+New-NetFirewallRule -DisplayName 'Contexta TTS from business computer' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8808 -RemoteAddress '<业务电脑IP>' -Profile Private
+```
+
+检查并移除冲突的宽泛 Python 入站允许规则，否则单条限定来源规则不能保证其他主机被阻止。网络应为 Private，且 IP 地址固定或 DHCP 保留。Windows 任务计划程序可使用 `powershell.exe -NoProfile -WindowStyle Hidden -File "<本目录>\scripts\start.ps1"`，配置失败重启、禁用闲置停止并避免 GPU 主机休眠；任务账户必须能访问其 Conda 环境和 `.env`，后台任务的 PATH 应包含 Conda。
+
+前台服务用 `Ctrl+C` 停止。后台运行时，可用 `Get-NetTCPConnection -LocalPort 8808 -State Listen` 确认 `OwningProcess`，再执行 `taskkill /PID <确认后的服务PID> /T /F` 停止整棵进程树并释放 GPU；该操作会中止当前请求。修改 `.env` 后需要重启服务。
+
+## 内部 HTTP 协议
+
+这些接口是本服务封装的内部 Provider 协议，不属于正式 Client `/api/v1`，不向小程序或 H5 暴露。业务端 Worker 通过 `contexta-tts-provider` Adapter 调用：在管理端“模型服务”接入语音服务时选择“本地 GPU 语音服务”，服务地址填写 `http://<本机内网IP>:8808`，凭证填写 `.env` 的 `TTS_API_KEY`，音色的供应商音色 ID 填写下文的音色 ID，并且只开放给本地环境。
+
+所有接口（含健康检查）使用 `Authorization: Bearer <TTS_API_KEY>`。禁止 query string。可附加 UUID 格式 `X-Request-Id`；不合法或未提供时由服务生成。服务不对相同请求编号做持久化去重，调用方负责幂等。
+
+| 方法与路径 | 返回 |
+| --- | --- |
+| `GET /health/live` | 进程存活 |
+| `GET /health/ready` | 模型预热完成、模型内容摘要、音色版本、采样率和 busy；重载中为 503 |
+| `GET /v1/voices` | 音色 ID、口音目标、版本及 `qualityStatus: unverified` |
+| `POST /v1/audio/speech` | 整段文本对应的一段 MP3 或 PCM 16-bit 单声道 WAV 字节 |
+
+请求示例：
+
+```json
+{
+  "text": "Evidence supports the conclusion.",
+  "voice": "en-us-neutral-v1",
+  "format": "mp3",
+  "take": 0
+}
+```
+
+`voice` 取当前引擎的音色 ID：VoxCPM2 为 `en-us-neutral-v1`，Qwen3-TTS 为 `qwen-en-us-aiden-v1`、`qwen-en-us-magnetic-v1`，以 `GET /v1/voices` 的返回为准。`format` 可选 `mp3`（默认）或 `wav`。`take` 可选，默认 0，表示调用方请求的是这段内容的第几次生成：同一文本、音色和 `take` 始终得到同一条音频，换一个 `take` 得到同一音色下的另一个结果，用于重做读错的音频。本服务以 `TTS_SEED + take` 作为随机种子；`take` 不改变音色、指令或模型。每个音色始终引用本机安装的同一段参考音频，并使用固定 seed，同一文本与音色版本的结果可复现。拒绝多余字段、参考音频、文件路径、业务标识、空文本和控制字符。括号是 VoxCPM2 的声音控制语法：服务把括号内容当作普通旁白朗读，合成前将括号转换为逗号停顿，调用方不能借此改变声音。
+
+成功响应包含 `Content-Type`、`X-Request-Id`、`X-Model-Version`、`X-Voice-Version`（参考音频摘要前 16 位；预置音色为 `preset`，带指令时附加指令摘要）、`X-Audio-Duration-Ms`、`X-Audio-Sample-Rate` 和 `Cache-Control: no-store`。WAV 使用模型采样率，VoxCPM2 为 48kHz，Qwen3-TTS 以响应头为准；MP3 以 128kbps 编码，通过管道转换，不写临时音频。
+
+错误为 `{ code, message, requestId }`，不回显文本、密钥或 Provider 异常正文：
+
+| 状态 | 常见 code | 调用方处理 |
+| --- | --- | --- |
+| 401 | `UNAUTHORIZED` | 修正凭据 |
+| 400 / 413 / 422 | `QUERY_NOT_ALLOWED` / `REQUEST_TOO_LARGE` / `INVALID_REQUEST` / `TEXT_TOO_LONG` | 修正请求，不自动重试 |
+| 429 | `PROVIDER_BUSY` | 按 `Retry-After: 5` 与退避重试 |
+| 503 | `MODEL_NOT_READY` / `MODEL_PROCESS_EXITED` / `VOICE_REFERENCE_MISSING` | 等待 readiness 后重试；参考音色缺失需先安装 |
+| 504 | `INFERENCE_TIMEOUT` | 原推理进程已终止，等待重载；必要时切短文本 |
+| 502 | `SYNTHESIS_FAILED` / `GPU_OUT_OF_MEMORY` / `AUDIO_GENERATION_LIMIT` / `AUDIO_DURATION_INVALID` / `AUDIO_SIZE_INVALID` | 记录业务端失败；检查环境或文本后有限重试 |
+
+默认实际请求体最多 16KiB、正文最多 2,000 字符、输出最多 200 秒和 10MiB。文本中的换行是段落边界：标题和每个段落各自合成，段落之间停顿 0.6 秒，所以没有句末标点的标题不会和正文连读。段落内的长文本按句切分、逐段合成并以 0.25 秒停顿拼接。调用方始终得到一段完整音频；超过上限的文本整体拒绝，不返回截断音频。上限可在 `.env` 调到 6,000 字符与 600 秒，但业务端单次调用期限为 280 秒，调高前先按本机实测合成速度确认能在期限内完成。GPU 服务无持久化队列；并发由调用方统一控制为 1，忙碌或重载时业务端 Adapter 会在调用期限内等待。
+
+### 语速或语气在中途变化
+
+长文本是分段合成再拼接的，每一段独立生成，所以拼接处的语速和语气可能不连贯；模型自身的随机采样也会让同一段里的节奏有起伏。下面的 `.env` 配置可以调整，修改后重启服务：
+
+- `TTS_CHUNK_CHARACTERS`（默认 280，范围 80–900）：每段的最大字符数。调大后一篇阅读被切成更少的段，拼接处更少；过大时单段过长，模型更容易在段内跑偏或触发生成上限。
+- `TTS_QWEN_TEMPERATURE`（默认不设置，沿用模型的 0.9）：Qwen3-TTS 的采样温度。调低（如 0.6–0.7）语速和语调更平稳，但会更平淡。只对 Qwen3-TTS 生效。
+
+- `TTS_SEED`（默认 42）：每段合成前使用的随机种子。相同的文本、音色和种子总是得到相同的音频，所以某一句读得不好时重试不会变好；换一个种子可以判断问题是这一次采样的偶然结果，还是这个音色稳定的倾向。
+
+给预置音色加一条语速指令也有帮助，例如 `Speak at a steady, moderate pace.`。这些调整都会改变输出，批量生成开始后不要再改。
+
+默认推理截止时间 240 秒，模型启动/重载上限 300 秒。模型进程的输出被屏蔽，故障时服务日志只记录错误码与异常类型（`worker error code=... detail=...`）。超时或模型错误会终止并重载子进程，期间 readiness 为 false；重载失败需人工重启。断连不提前释放运行槽位；正常结果被丢弃，重试可能重复计算。进程重启不恢复任何业务任务。
+
+## 已知问题
+
+以下结论来自 2026-10-13 至 10-14 的实机试听，样本为二十多个单词和十余个句子、每项合成一次，并逐项对照词典复核。它们说明了大致水平，不是质量保证。完整的对比见 [ADR 0068](../../docs/decisions/0068-use-one-designed-local-voice-for-all-mvp-audio.md)。
+
+### 上下文越少越容易读错
+
+模型靠上下文决定读法，这是所有测过的来源共有的限制，包括付费的云端音色。
+
+- **孤立的单词。** Aiden 把 `thank` 读成 tank，`think`、`thank.`、`think.` 丢失词尾辅音；写成 `Thank.` 后读对。服务因此把只含一个单词的段落自动写成首字母大写并加句号的一句话。设计音色（Base 带参考音频合成）的 24 个单词全部读对，包括这两个词。
+- **句首且没有前文的短句。** `Wind the clock before the wind picks up.` 单独合成时，所有来源都把句首的动词读错；同一句放在一段话的末尾时，有的来源能读对。
+
+### 同形异音词
+
+`live`、`lead`、`wind`、`tear`、`close`、`record`、`present`、`read` 这类词的读法取决于词义。
+
+- 孤立时只有一种读法，不一定是词条想要的那一个（`polish` 被读成 POH-lish）。
+- 在句子里多数读对。设计音色在测过的句子里把 `live`（现场，/laɪv/）和段落末尾的 `wind`（上发条）读错。
+- 这类误读是稳定的，换 `take` 修不了：`live` 那一句的五个 `take` 全部读错。
+- 没有自动的解决办法。审核时听到读错，只能保留现状、让这一条不带音频发布，或对这一条改选其他音色或语音服务。
+
+### 换一个 `take` 能修什么
+
+`take` 换的是随机结果。偶然的失误有机会修好；由输入形式或模型倾向引起的误读修不好，见上两节。
+
+### 参考音频不影响读音
+
+参考音频念的是哪段文本，不改变合成结果的读音：用短文本和用同形异音词那段生成的两个参考音频，在同一组句子上错的是同一个词。参考音频只决定音色，按听感挑选即可。
+
+### 速度
+
+设计音色的合成耗时约为音频时长的 1.4–1.8 倍：一篇 645 字符的词卡阅读约 40 秒，合成约 55–67 秒。业务端单次调用期限为 280 秒，能容纳念出来约两分半钟的文本。
+
+## 离线音色试听
+
+试听入口为 [preview.py](src/tts_provider/preview.py)，用于人工比较发音、语速、断句和分段衔接。它只支持 Qwen 的预置音色（目前是 Aiden），只加载 CustomVoice，不需要 Base 模型、参考音频、接口密钥或运行 HTTP 服务；设计音色用下文“通过服务试听”的脚本来听。在 `qwen3-tts` 环境中执行；更新仓库后重新安装本服务以注册新命令：
+
+```powershell
+conda activate qwen3-tts
+python -m pip install -e . --no-deps
+# 默认使用长文本
+contexta-tts-preview --sample long
+# 使用 samples/short_en.txt 短文本
+contexta-tts-preview --sample short
+```
+
+短文本维护在 [samples/short_en.txt](src/tts_provider/samples/short_en.txt)，长文本维护在 [samples/long_en.txt](src/tts_provider/samples/long_en.txt)，两个文件都随 Python 包安装。短文本用于快速试听，长文本用于检查段落与语速；两者都可以用于参考音色设计。另有 [samples/homograph_en.txt](src/tts_provider/samples/homograph_en.txt)（`--sample homograph`）：record、present、read、wind 各出现两次且读音不同，用来听一个音色在句子里能否把它们分清，也可以作为中等长度的参考文本。[voices.py](src/tts_provider/voices.py) 只登记音色，不再保存任何文本。带指令的预置音色，其指令直接读取音色定义，不在试听脚本中维护副本。也可使用等价入口 `python -m tts_provider.preview`。
+
+默认复用 `.env` 的 `TTS_QWEN_MODEL_ROOT_DIR`、`TTS_SEED`、`TTS_QWEN_TEMPERATURE`、`TTS_CHUNK_CHARACTERS` 和文本／音频上限。试听与 HTTP 服务调用同一个合成函数（[synthesis.py](src/tts_provider/synthesis.py)），分段、每段重置种子以及段落间 0.6 秒、段内 0.25 秒的停顿不会各自走样；每次执行只改变音色。以下参数可以覆盖单次试听，不修改 `.env`：
+
+```powershell
+# 自定义 UTF-8 文本、音色、种子、温度、分段长度及输出目录
+contexta-tts-preview --text-file D:/Text/research.txt --voices qwen-en-us-aiden-v1 --seed 42 --temperature 0.7 --chunk-characters 280 --output-dir D:/TTS/previews
+# 对比段落内不再按句切分的效果；段落之间仍然分开合成，此模式不同于 HTTP 服务
+contexta-tts-preview --sample long --whole
+```
+
+`--sample` 与 `--text-file` 二选一。默认输出到 `TTS_VOICE_DIR/previews/`；`--output-dir` 指定输出父目录，每批新建一个带时间戳的子目录，不覆盖已有试听。每个音色生成一个 PCM WAV，`results.json` 记录完整文本、分段、音色与模型版本、实际采样参数、模型加载时间、各段及整段音频时长、每份生成耗时。模型加载时间单独记录，不计入每份音频的生成耗时。
+
+这是显式保存文本和音频的本地试听工具，HTTP 服务仍不持久化请求内容。模型权重与试听批次不进入 Git；试听和服务应分开运行，避免同时占用显存。试听结果需人工评估，生成成功不代表语言质量已验收。
+
+## 为导出包生成音频
+
+管理端无法直接访问本服务时（例如 staging、production，或 GPU 主机不在业务电脑的局域网内），在管理端词条列表导出音频包，在 GPU 主机上用本工具生成音频，再把得到的包导入管理端。包的格式见 [ADR 0069](../../docs/decisions/0069-exchange-tts-audio-through-a-json-manifest-and-per-word-folders.md)。
+
+服务需要先启动。密钥从本地 `.env` 加载到当前进程，不放在命令参数中：
+
+```powershell
+python -c "from dotenv import load_dotenv; import runpy, sys; load_dotenv('.env'); sys.argv=['fill', 'contexta-tts-selected-xxxx.zip']; runpy.run_module('tts_provider.package', run_name='__main__')"
+```
+
+- 输出默认写到同目录的 `<包名>-filled.zip`，可用 `--output` 指定；跨机运行时加 `--url http://<主机IP>:8808`。
+- 每个音频位置按清单给出的口音选择音色。服务对该口音只提供一个音色时自动使用，否则用 `--voice-american`、`--voice-british` 指定音色 ID。
+- 音频写入清单为每个位置指定的路径，例如 `audio/plan/v3/pron/us.mp3`。`manifest.json` 与 `manifest.sig` 原样复制，不能修改，否则导入会因签名不符被拒绝。
+- 中断后用相同的命令重新运行，已生成的音频保留，只补剩余的位置。服务拒绝的文本（例如超出 `TTS_MAX_TEXT_CHARACTERS`）会被跳过并在结尾计数，管理端可以导入只含部分音频的包。
+- 控制台只打印音频路径和计数，不打印文本。导出包和生成的包含有业务文本与音频，已被 Git 忽略，用完后自行删除。
+- 管理端单次导入最多 500 个音频、64 MB，更大的批次分多次导出。
+
+本工具只调用正在运行的服务，合成结果与管理端直接生成的一致；它不访问业务数据库。
+
+## 音频抽检
+
+每本词本的音频生成后，用 Whisper 把音频转写回文字，与原文比对，找出多余的尾音、读错的词和多读的段落（[ADR 0111](../../docs/decisions/0111-clone-the-product-voice-through-fish-audio-with-local-qwen-fallback.md)）。抽检默认在 CPU 上运行，有 NVIDIA 显卡时可改用 GPU；使用独立的 Conda 环境，与本服务的 GPU 环境和 Web／Worker 都无关，也不访问业务数据库。
+
+首次准备环境（`small.en` 模型约 460 MB，首次运行时下载）：
+
+```bash
+conda create -n contexta-asr python=3.11 -y
+conda run -n contexta-asr pip install faster-whisper==1.2.1
+```
+
+要用 NVIDIA GPU 时，再装 CUDA 12 的 cuBLAS 与 cuDNN 9 运行库：
+
+```bash
+conda run -n contexta-asr pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+```
+
+Windows 还需让环境激活时把它们的 DLL 目录加入 `PATH`，在 `<环境目录>\etc\conda\activate.d\nvidia-cuda-libs.bat` 写入：
+
+```bat
+@set "PATH=%CONDA_PREFIX%\Lib\site-packages\nvidia\cublas\bin;%CONDA_PREFIX%\Lib\site-packages\nvidia\cudnn\bin;%PATH%"
+```
+
+先在业务仓库导出词本当前音频的清单。脚本只读数据库，从每个音频记录的存储位置复制文件，默认导出美式单词发音和阅读，输出到 `.local/audio-check/<词本 code>/`：
+
+```bash
+pnpm audio-check:export --wordbook <词本 code 或 ID> [--slots word.pronunciation.us,card.reading]
+```
+
+再运行抽检：
+
+```bash
+conda run -n contexta-asr python -I services/tts-provider/scripts/audio_check.py .local/audio-check/<词本 code>/items.jsonl [--device cuda]
+```
+
+- 清单每行是 `{ key, slot, text, file }`，`file` 可以相对清单所在目录。结果逐行写入同目录的 `items.verdicts.jsonl`，控制台只列出被标记的条目和总数。
+- 单词发音：音频里有不止一段语音（`extra_speech`），或转写结果不是这个词（`misheard`）时标记。[`homophones.json`](scripts/homophones.json) 中同组的写法不算读错：同音词（如 role／roll）、拼写变体（adviser／advisor），以及人工复听确认读对、但 Whisper 稳定听成别的说法的词（如 afford 听成 “of Ford”，同组可写多词）。人工确认的新误报补进这个文件。
+- 阅读：转写中连续插入 4 个以上原文没有的词（`inserted_speech`），或最后一个原文词之后还有 2 秒以上语音（`trailing_speech`）时标记；结果同时给出词错率供参考。
+- 标记只是待复听的清单，不会自动重新生成。Whisper 偶有误听（如把 member 听成 remember），以人工试听为准。
+- 每个单词约 1 秒、每篇阅读约 10–20 秒（CPU）；`--device cuda` 的转写约快 9 倍（RTX 4070 Ti SUPER 实测），因计算精度不同，个别转写的措辞可能与 CPU 略有出入。清单和复制出的音频含业务内容，已被 Git 忽略，用完后自行删除。
+
+## 检查与验证
+
+```powershell
+python -m ruff check .
+python -m ruff format --check .
+python -m pytest
+```
+
+这些测试使用隔离的 Stub Worker 验证协议、鉴权、输入不回显、内存编码、并发、断连等待、超时杀进程与重载，并覆盖括号转换、按句切分和参考音色清单校验，不调用真实模型。
+
+真实 smoke 在另一个终端执行，密钥从本地 `.env` 加载到当前 Python 进程，不放在命令参数中；生成音频只保留在内存：
+
+```powershell
+python -c "from dotenv import load_dotenv; import runpy; load_dotenv('.env'); runpy.run_path('scripts/smoke.py', run_name='__main__')"
+```
+
+可追加 `--repeat 3 --report verification.local.json`，报告只保存日期、耗时、字节数、时长和哈希，不含文本与音频。回环 smoke 不等于跨电脑联调；声音试听、英美口音、词条发音、长阅读完整性、连续批量稳定性与其他主机部署仍需单独验收。测试不访问业务数据库，也不修改 Revision 或 Release。
+
+### 通过服务试听
+
+调参数和比较音色用上面的 `contexta-tts-preview`。这个脚本用来确认完整链路：它向正在运行的服务发 HTTP 请求并保存返回的 MP3，覆盖鉴权、接口限制、MP3 编码和跨机访问，也适用于 VoxCPM2 与需要参考音频的音色。
+
+```powershell
+python -c "from dotenv import load_dotenv; import runpy, sys; load_dotenv('.env'); sys.argv=['audition']; runpy.run_path('scripts/audition.py', run_name='__main__')"
+```
+
+不带参数时用 `samples/` 下的全部样本把当前引擎的全部音色各合成一遍，MP3 保存到 `audition/`，并打印每条的时长、语速（词/秒）和合成耗时。正常朗读约为每秒 2.3–3 个英文词。把 `sys.argv` 换成需要的参数即可指定内容，例如 `['audition', '--voice', 'qwen-en-us-aiden-v1', '--sample', 'long', '--repeat', '3']`：`--voice` 可重复，用于对比音色；`--sample` 选择 `short`、`long` 或 `homograph`；`--text-file` 每行一段自定义文本；`--repeat` 把同一段合成多次，用于确认结果是否稳定。跨机试听加 `--url http://<主机IP>:8808`。生成的 MP3 被 Git 忽略。
+
+服务禁用 HTTP access log、输入错误回显和模型库 stdout/stderr，合成摘要只记录请求编号、字数和耗时。应用不主动持久化业务内容；系统分页、崩溃转储与网络设备日志不在该保证内。

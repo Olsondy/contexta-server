@@ -1,0 +1,4357 @@
+{
+  "bundles": [
+    {
+      "rigVersion": 2,
+      "buddyId": "timi",
+      "form": "base",
+      "version": "131f7e7dbfd6",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-right",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": -43.75,
+            "x": 951.5584708745286,
+            "y": 1235.284109711744
+          },
+          "crown": {
+            "x": 831.5584708745286,
+            "y": 675.2841097117438,
+            "r": -43.75
+          },
+          "bob": {
+            "r": -39.375,
+            "x": 817.5584708745286,
+            "y": 651.2841097117438
+          },
+          "split": {
+            "x": 928.2589838486224,
+            "y": 171.79586626238586,
+            "r": -30.0
+          },
+          "overshoot": {
+            "x": 545.3313640862315,
+            "y": 149.4454374198588,
+            "r": -21.25
+          },
+          "settle": {
+            "x": 596.6163131615516,
+            "y": 152.43879842555438,
+            "r": -24.5
+          },
+          "rest": {
+            "x": 586.3593233464876,
+            "y": 151.84012622441526,
+            "r": -23.75
+          },
+          "out": {
+            "r": -43.75,
+            "x": 951.5584708745286,
+            "y": 1235.284109711744
+          }
+        },
+        "grip": {
+          "side": "right",
+          "x": 240.60000000000002,
+          "outX": 540.6,
+          "y2": 256.0,
+          "y3": 86.0,
+          "r": -72
+        },
+        "wave": {
+          "side": "left",
+          "x": -42.0,
+          "y": -291.8744302007205,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 347,
+            "y": 252.20000000000005,
+            "r": 60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 244.60000000000002,
+            "y": 676.1255697992794,
+            "r": 15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2113
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 311
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 312
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2110
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 308
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 309
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 385.0,
+            "y": 385.0
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              322.0,
+              448.0
+            ],
+            "to": [
+              448.0,
+              322.0
+            ],
+            "normal": [
+              -0.7071067811865476,
+              -0.7071067811865476
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 478
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 869.0,
+            "y": 385.0
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              932.0,
+              448.0
+            ],
+            "to": [
+              806.0,
+              322.0
+            ],
+            "normal": [
+              0.7071067811865476,
+              -0.7071067811865476
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 481
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1049
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 474.7,
+            "y": 582.2
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 276
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 779.3,
+            "y": 582.2
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 278
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 968.0
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 366
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 968.0
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 368
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "robot",
+      "form": "base",
+      "version": "0a6df07fedb6",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-right",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": -43.75,
+            "x": 957.7129370709908,
+            "y": 1241.7131489740757
+          },
+          "crown": {
+            "x": 837.7129370709908,
+            "y": 681.7131489740757,
+            "r": -43.75
+          },
+          "bob": {
+            "r": -39.375,
+            "x": 823.7129370709908,
+            "y": 657.7131489740757
+          },
+          "split": {
+            "x": 932.7089838486224,
+            "y": 179.50349235606745,
+            "r": -30.0
+          },
+          "overshoot": {
+            "x": 548.8119430907434,
+            "y": 157.64434711247964,
+            "r": -21.25
+          },
+          "settle": {
+            "x": 600.2267253351023,
+            "y": 160.571911207603,
+            "r": -24.5
+          },
+          "rest": {
+            "x": 589.9437688862305,
+            "y": 159.98639838857832,
+            "r": -23.75
+          },
+          "out": {
+            "r": -43.75,
+            "x": 957.7129370709908,
+            "y": 1241.7131489740757
+          }
+        },
+        "grip": {
+          "side": "right",
+          "x": 204.79999999999995,
+          "outX": 504.79999999999995,
+          "y2": 256.0,
+          "y3": 86.0,
+          "r": -72
+        },
+        "wave": {
+          "side": "left",
+          "x": -10.0,
+          "y": -316.52680720664836,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 347,
+            "y": 243.29999999999995,
+            "r": 60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 240.8,
+            "y": 651.4731927933517,
+            "r": 15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 1808
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 250.8,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 312
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 1003.2,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 314
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 1805
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 250.8,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 309
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 1003.2,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 311
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 6,
+          "bytes": 1395
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 501.6,
+            "y": 573.3
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 7,
+          "bytes": 277
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 752.4,
+            "y": 573.3
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 8,
+          "bytes": 279
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 250.8,
+            "y": 968.0
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 9,
+          "bytes": 367
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 1003.2,
+            "y": 968.0
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 10,
+          "bytes": 371
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "strawberry",
+      "form": "base",
+      "version": "42c06759009c",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -945.3348533724882,
+            "y": 1228.782834053206
+          },
+          "crown": {
+            "x": -825.3348533724882,
+            "y": 668.782834053206,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -811.3348533724882,
+            "y": 644.782834053206
+          },
+          "split": {
+            "x": -923.7589838486224,
+            "y": 164.00163762832597,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -541.8116774524553,
+            "y": 141.15440514642196,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -592.9653345590849,
+            "y": 144.21430235381982,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -582.734603137759,
+            "y": 143.60232291234024,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -945.3348533724882,
+            "y": 1228.782834053206
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -222.7,
+          "outX": -522.7,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 47.5,
+          "y": -290.15061870368464,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 261.20000000000005,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 1032.8,
+            "y": 677.2493812963153,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2108
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 268.7,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 319
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 985.3,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 320
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2105
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 268.7,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 316
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 985.3,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 317
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 6,
+          "bytes": 1342
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 474.7,
+            "y": 591.2
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 7,
+          "bytes": 282
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 779.3,
+            "y": 591.2
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 8,
+          "bytes": 284
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 268.7,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 9,
+          "bytes": 376
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 985.3,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 10,
+          "bytes": 378
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "american-shorthair-cat",
+      "form": "base",
+      "version": "80667d37a477",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -951.5584708745286,
+            "y": 1235.284109711744
+          },
+          "crown": {
+            "x": -831.5584708745286,
+            "y": 675.2841097117438,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -817.5584708745286,
+            "y": 651.2841097117438
+          },
+          "split": {
+            "x": -928.2589838486224,
+            "y": 171.79586626238586,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -545.3313640862315,
+            "y": 149.4454374198588,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -596.6163131615516,
+            "y": 152.43879842555438,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -586.3593233464876,
+            "y": 151.84012622441526,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -951.5584708745286,
+            "y": 1235.284109711744
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -240.60000000000002,
+          "outX": -540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 42.0,
+          "y": -291.2744302007207,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 252.20000000000005,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 1009.4,
+            "y": 676.1255697992792,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 3310
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 331
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 332
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 3307
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 328
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 329
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 385.2,
+            "y": 385.2
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              322.5,
+              447.9
+            ],
+            "to": [
+              447.9,
+              322.5
+            ],
+            "normal": [
+              -0.7071067811865475,
+              -0.7071067811865475
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 508
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 868.8,
+            "y": 385.2
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              931.5,
+              447.9
+            ],
+            "to": [
+              806.1,
+              322.5
+            ],
+            "normal": [
+              0.7071067811865475,
+              -0.7071067811865475
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 511
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1672
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 474.7,
+            "y": 582.2
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 294
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 779.3,
+            "y": 582.2
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 296
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 388
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 390
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "dalmatian",
+      "form": "base",
+      "version": "abf375515b23",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          },
+          "crown": {
+            "x": -862.5382557735743,
+            "y": 707.6460152120209,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -848.5382557735743,
+            "y": 683.6460152120209
+          },
+          "split": {
+            "x": -950.6589838486225,
+            "y": 210.59380435192884,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -562.8515819965836,
+            "y": 190.71635362541107,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -614.790073316053,
+            "y": 193.3785122048554,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -604.4023750521592,
+            "y": 192.84608048896655,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -258.5,
+          "outX": -558.5,
+          "y2": 256.0,
+          "y3": 86.0,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 27.0,
+          "y": -328.7982416977568,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 207.39999999999998,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 976.5,
+            "y": 639.2017583022432,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 1628
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 316
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 317
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 1625
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 313
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 314
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 316.0,
+            "y": 490.0
+          },
+          "side": "left",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              340.0,
+              420.0
+            ],
+            "to": [
+              292.0,
+              560.0
+            ],
+            "normal": [
+              -0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 430
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 938.0,
+            "y": 490.0
+          },
+          "side": "right",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              914.0,
+              420.0
+            ],
+            "to": [
+              962.0,
+              560.0
+            ],
+            "normal": [
+              0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 435
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 729
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 537.4
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 279
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 537.4
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 281
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 371
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 373
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "dalmatian",
+      "form": "detective",
+      "version": "ed6bba08c170",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          },
+          "crown": {
+            "x": -862.5382557735743,
+            "y": 707.6460152120209,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -848.5382557735743,
+            "y": 683.6460152120209
+          },
+          "split": {
+            "x": -950.6589838486225,
+            "y": 210.59380435192884,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -562.8515819965836,
+            "y": 190.71635362541107,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -614.790073316053,
+            "y": 193.3785122048554,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -604.4023750521592,
+            "y": 192.84608048896655,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -258.5,
+          "outX": -558.5,
+          "y2": 256.0,
+          "y3": 86.0,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 27.0,
+          "y": -328.7982416977568,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 207.39999999999998,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 976.5,
+            "y": 639.2017583022432,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2176
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 321
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 322
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2173
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 318
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 319
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 316.0,
+            "y": 490.0
+          },
+          "side": "left",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              340.0,
+              420.0
+            ],
+            "to": [
+              292.0,
+              560.0
+            ],
+            "normal": [
+              -0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 435
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 938.0,
+            "y": 490.0
+          },
+          "side": "right",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              914.0,
+              420.0
+            ],
+            "to": [
+              962.0,
+              560.0
+            ],
+            "normal": [
+              0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 440
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1359
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 537.4
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 284
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 537.4
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 286
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 376
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 378
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "dalmatian",
+      "form": "gentleman",
+      "version": "82ba63fb7778",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          },
+          "crown": {
+            "x": -862.5382557735743,
+            "y": 707.6460152120209,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -848.5382557735743,
+            "y": 683.6460152120209
+          },
+          "split": {
+            "x": -950.6589838486225,
+            "y": 210.59380435192884,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -562.8515819965836,
+            "y": 190.71635362541107,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -614.790073316053,
+            "y": 193.3785122048554,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -604.4023750521592,
+            "y": 192.84608048896655,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -258.5,
+          "outX": -558.5,
+          "y2": 256.0,
+          "y3": 86.0,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 27.0,
+          "y": -328.7982416977568,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 207.39999999999998,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 976.5,
+            "y": 639.2017583022432,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2442
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 321
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 322
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2439
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 318
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 319
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 316.0,
+            "y": 490.0
+          },
+          "side": "left",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              340.0,
+              420.0
+            ],
+            "to": [
+              292.0,
+              560.0
+            ],
+            "normal": [
+              -0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 435
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 938.0,
+            "y": 490.0
+          },
+          "side": "right",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              914.0,
+              420.0
+            ],
+            "to": [
+              962.0,
+              560.0
+            ],
+            "normal": [
+              0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 440
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1461
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 537.4
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 284
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 537.4
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 286
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 376
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 378
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "dalmatian",
+      "form": "street-cool",
+      "version": "b6487b468ee6",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          },
+          "crown": {
+            "x": -862.5382557735743,
+            "y": 707.6460152120209,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -848.5382557735743,
+            "y": 683.6460152120209
+          },
+          "split": {
+            "x": -950.6589838486225,
+            "y": 210.59380435192884,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -562.8515819965836,
+            "y": 190.71635362541107,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -614.790073316053,
+            "y": 193.3785122048554,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -604.4023750521592,
+            "y": 192.84608048896655,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -982.5382557735743,
+            "y": 1267.6460152120208
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -258.5,
+          "outX": -558.5,
+          "y2": 256.0,
+          "y3": 86.0,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 27.0,
+          "y": -328.7982416977568,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 207.39999999999998,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 976.5,
+            "y": 639.2017583022432,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2429
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 323
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 324
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2426
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 320
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 321
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 316.0,
+            "y": 490.0
+          },
+          "side": "left",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              340.0,
+              420.0
+            ],
+            "to": [
+              292.0,
+              560.0
+            ],
+            "normal": [
+              -0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 437
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 938.0,
+            "y": 490.0
+          },
+          "side": "right",
+          "range": [
+            -4.0,
+            4.0
+          ],
+          "hinge": {
+            "from": [
+              914.0,
+              420.0
+            ],
+            "to": [
+              962.0,
+              560.0
+            ],
+            "normal": [
+              0.9459459459459459,
+              -0.32432432432432434
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 442
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 736
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 537.4
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 286
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 537.4
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 288
+        },
+        {
+          "role": "eyewear",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "slide": {
+            "x": 0.0,
+            "y": -140.0
+          },
+          "file": "eyewear.svg",
+          "z": 11,
+          "bytes": 807
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 304.5,
+            "y": 968.0
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 12,
+          "bytes": 378
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 949.5,
+            "y": 968.0
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 13,
+          "bytes": 380
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "calf",
+      "form": "base",
+      "version": "537a0adf527f",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-right",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          },
+          "crown": {
+            "x": 850.1601720750716,
+            "y": 694.7157002911513,
+            "r": -43.75
+          },
+          "bob": {
+            "r": -39.375,
+            "x": 836.1601720750716,
+            "y": 670.7157002911513
+          },
+          "split": {
+            "x": 941.7089838486224,
+            "y": 195.09194962418735,
+            "r": -30.0
+          },
+          "overshoot": {
+            "x": 555.8513163582957,
+            "y": 174.2264116593534,
+            "r": -21.25
+          },
+          "settle": {
+            "x": 607.5286825400359,
+            "y": 177.02090335107223,
+            "r": -24.5
+          },
+          "rest": {
+            "x": 597.1932093036878,
+            "y": 176.46200501272847,
+            "r": -23.75
+          },
+          "out": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          }
+        },
+        "grip": {
+          "side": "right",
+          "x": 240.60000000000002,
+          "outX": 540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": -72
+        },
+        "wave": {
+          "side": "left",
+          "x": -23.5,
+          "y": -318.17443020072096,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 347,
+            "y": 225.29999999999995,
+            "r": 60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 263.1,
+            "y": 649.225569799279,
+            "r": 15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2232
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 313
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 314
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2229
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 310
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 311
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 359.5,
+            "y": 429.9
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              377.5,
+              376.2
+            ],
+            "to": [
+              341.6,
+              483.7
+            ],
+            "normal": [
+              -0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 435
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 894.5,
+            "y": 429.9
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              876.5,
+              376.2
+            ],
+            "to": [
+              912.4,
+              483.7
+            ],
+            "normal": [
+              0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 436
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1255
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 555.3
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 276
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 555.3
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 278
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 370
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 372
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "calf",
+      "form": "explorer",
+      "version": "899a38c0c770",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-right",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          },
+          "crown": {
+            "x": 850.1601720750716,
+            "y": 694.7157002911513,
+            "r": -43.75
+          },
+          "bob": {
+            "r": -39.375,
+            "x": 836.1601720750716,
+            "y": 670.7157002911513
+          },
+          "split": {
+            "x": 941.7089838486224,
+            "y": 195.09194962418735,
+            "r": -30.0
+          },
+          "overshoot": {
+            "x": 555.8513163582957,
+            "y": 174.2264116593534,
+            "r": -21.25
+          },
+          "settle": {
+            "x": 607.5286825400359,
+            "y": 177.02090335107223,
+            "r": -24.5
+          },
+          "rest": {
+            "x": 597.1932093036878,
+            "y": 176.46200501272847,
+            "r": -23.75
+          },
+          "out": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          }
+        },
+        "grip": {
+          "side": "right",
+          "x": 240.60000000000002,
+          "outX": 540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": -72
+        },
+        "wave": {
+          "side": "left",
+          "x": -23.5,
+          "y": -318.17443020072096,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 347,
+            "y": 225.29999999999995,
+            "r": 60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 263.1,
+            "y": 649.225569799279,
+            "r": 15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2892
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 317
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 318
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2889
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 314
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 315
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 359.5,
+            "y": 429.9
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              377.5,
+              376.2
+            ],
+            "to": [
+              341.6,
+              483.7
+            ],
+            "normal": [
+              -0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 439
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 894.5,
+            "y": 429.9
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              876.5,
+              376.2
+            ],
+            "to": [
+              912.4,
+              483.7
+            ],
+            "normal": [
+              0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 440
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1915
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 555.3
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 280
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 555.3
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 282
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 374
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 376
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "calf",
+      "form": "gardener",
+      "version": "22e7787a0ec2",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-right",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          },
+          "crown": {
+            "x": 850.1601720750716,
+            "y": 694.7157002911513,
+            "r": -43.75
+          },
+          "bob": {
+            "r": -39.375,
+            "x": 836.1601720750716,
+            "y": 670.7157002911513
+          },
+          "split": {
+            "x": 941.7089838486224,
+            "y": 195.09194962418735,
+            "r": -30.0
+          },
+          "overshoot": {
+            "x": 555.8513163582957,
+            "y": 174.2264116593534,
+            "r": -21.25
+          },
+          "settle": {
+            "x": 607.5286825400359,
+            "y": 177.02090335107223,
+            "r": -24.5
+          },
+          "rest": {
+            "x": 597.1932093036878,
+            "y": 176.46200501272847,
+            "r": -23.75
+          },
+          "out": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          }
+        },
+        "grip": {
+          "side": "right",
+          "x": 240.60000000000002,
+          "outX": 540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": -72
+        },
+        "wave": {
+          "side": "left",
+          "x": -23.5,
+          "y": -318.17443020072096,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 347,
+            "y": 225.29999999999995,
+            "r": 60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 263.1,
+            "y": 649.225569799279,
+            "r": 15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 3369
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 317
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 318
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 3366
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 314
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 315
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 359.5,
+            "y": 429.9
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              377.5,
+              376.2
+            ],
+            "to": [
+              341.6,
+              483.7
+            ],
+            "normal": [
+              -0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 439
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 894.5,
+            "y": 429.9
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              876.5,
+              376.2
+            ],
+            "to": [
+              912.4,
+              483.7
+            ],
+            "normal": [
+              0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 440
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 2386
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 555.3
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 280
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 555.3
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 282
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 374
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 376
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "calf",
+      "form": "scholar",
+      "version": "fcb5fb7ee6cb",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-right",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          },
+          "crown": {
+            "x": 850.1601720750716,
+            "y": 694.7157002911513,
+            "r": -43.75
+          },
+          "bob": {
+            "r": -39.375,
+            "x": 836.1601720750716,
+            "y": 670.7157002911513
+          },
+          "split": {
+            "x": 941.7089838486224,
+            "y": 195.09194962418735,
+            "r": -30.0
+          },
+          "overshoot": {
+            "x": 555.8513163582957,
+            "y": 174.2264116593534,
+            "r": -21.25
+          },
+          "settle": {
+            "x": 607.5286825400359,
+            "y": 177.02090335107223,
+            "r": -24.5
+          },
+          "rest": {
+            "x": 597.1932093036878,
+            "y": 176.46200501272847,
+            "r": -23.75
+          },
+          "out": {
+            "r": -43.75,
+            "x": 970.1601720750716,
+            "y": 1254.7157002911513
+          }
+        },
+        "grip": {
+          "side": "right",
+          "x": 240.60000000000002,
+          "outX": 540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": -72
+        },
+        "wave": {
+          "side": "left",
+          "x": -23.5,
+          "y": -318.17443020072096,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 347,
+            "y": 225.29999999999995,
+            "r": 60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 263.1,
+            "y": 649.225569799279,
+            "r": 15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 3289
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 316
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 317
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 3286
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 313
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 314
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 359.5,
+            "y": 429.9
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              377.5,
+              376.2
+            ],
+            "to": [
+              341.6,
+              483.7
+            ],
+            "normal": [
+              -0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 438
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 894.5,
+            "y": 429.9
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              876.5,
+              376.2
+            ],
+            "to": [
+              912.4,
+              483.7
+            ],
+            "normal": [
+              0.9485066839789186,
+              -0.3167571158590061
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 439
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 2288
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 483.7,
+            "y": 555.3
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 279
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 770.3,
+            "y": 555.3
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 281
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 373
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 375
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "happy-fox",
+      "form": "base",
+      "version": "dcea4a56024a",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -957.7129370709908,
+            "y": 1241.7131489740757
+          },
+          "crown": {
+            "x": -837.7129370709908,
+            "y": 681.7131489740757,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -823.7129370709908,
+            "y": 657.7131489740757
+          },
+          "split": {
+            "x": -932.7089838486224,
+            "y": 179.50349235606745,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -548.8119430907434,
+            "y": 157.64434711247964,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -600.2267253351023,
+            "y": 160.571911207603,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -589.9437688862305,
+            "y": 159.98639838857832,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -957.7129370709908,
+            "y": 1241.7131489740757
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -240.60000000000002,
+          "outX": -540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 62.5,
+          "y": -300.17443020072096,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 243.29999999999995,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 1029.9,
+            "y": 667.225569799279,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 1997
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 318
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 319
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 1994
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 315
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 316
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 406.0,
+            "y": 391.0
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              334.0,
+              462.0
+            ],
+            "to": [
+              478.0,
+              320.0
+            ],
+            "normal": [
+              -0.7021448105364912,
+              -0.7120341740651742
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 540
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 848.0,
+            "y": 391.0
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              920.0,
+              462.0
+            ],
+            "to": [
+              776.0,
+              320.0
+            ],
+            "normal": [
+              0.7021448105364912,
+              -0.7120341740651742
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 545
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 713
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 474.7,
+            "y": 573.3
+          },
+          "side": "left",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 281
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 779.3,
+            "y": 573.3
+          },
+          "side": "right",
+          "look": {
+            "x": 14.0,
+            "y": 10.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 283
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 375
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 377
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "panda",
+      "form": "base",
+      "version": "9708326fd96d",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-left",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": 43.75,
+            "x": -957.7129370709908,
+            "y": 1241.7131489740757
+          },
+          "crown": {
+            "x": -837.7129370709908,
+            "y": 681.7131489740757,
+            "r": 43.75
+          },
+          "bob": {
+            "r": 39.375,
+            "x": -823.7129370709908,
+            "y": 657.7131489740757
+          },
+          "split": {
+            "x": -932.7089838486224,
+            "y": 179.50349235606745,
+            "r": 30.0
+          },
+          "overshoot": {
+            "x": -548.8119430907434,
+            "y": 157.64434711247964,
+            "r": 21.25
+          },
+          "settle": {
+            "x": -600.2267253351023,
+            "y": 160.571911207603,
+            "r": 24.5
+          },
+          "rest": {
+            "x": -589.9437688862305,
+            "y": 159.98639838857832,
+            "r": 23.75
+          },
+          "out": {
+            "r": 43.75,
+            "x": -957.7129370709908,
+            "y": 1241.7131489740757
+          }
+        },
+        "grip": {
+          "side": "left",
+          "x": -240.60000000000002,
+          "outX": -540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": 72
+        },
+        "wave": {
+          "side": "right",
+          "x": 43.5,
+          "y": -300.17443020072096,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 907,
+            "y": 243.29999999999995,
+            "r": -60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 1010.9,
+            "y": 667.225569799279,
+            "r": -15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2412
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 314
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 315
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2409
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 311
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 312
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 382.0,
+            "y": 400.0
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              312.0,
+              452.0
+            ],
+            "to": [
+              452.0,
+              348.0
+            ],
+            "normal": [
+              -0.5963240013375936,
+              -0.8027438479544529
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 382
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 872.0,
+            "y": 400.0
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              942.0,
+              452.0
+            ],
+            "to": [
+              802.0,
+              348.0
+            ],
+            "normal": [
+              0.5963240013375936,
+              -0.8027438479544529
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 384
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1354
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 474.7,
+            "y": 573.3
+          },
+          "side": "left",
+          "look": {
+            "x": 10.0,
+            "y": 8.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 276
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 779.3,
+            "y": 573.3
+          },
+          "side": "right",
+          "look": {
+            "x": 10.0,
+            "y": 8.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 278
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 371
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 373
+        }
+      ]
+    },
+    {
+      "rigVersion": 2,
+      "buddyId": "ragdoll-cat",
+      "form": "base",
+      "version": "71f91b2e6e35",
+      "canvas": 1254,
+      "background": "#ece4d7",
+      "cropSide": "none",
+      "naturalCorner": "bottom-right",
+      "entrance": {
+        "type": "wall-peek",
+        "tilt": 1.25,
+        "cut": 340,
+        "poses": {
+          "hidden": {
+            "r": -43.75,
+            "x": 951.5584708745286,
+            "y": 1235.284109711744
+          },
+          "crown": {
+            "x": 831.5584708745286,
+            "y": 675.2841097117438,
+            "r": -43.75
+          },
+          "bob": {
+            "r": -39.375,
+            "x": 817.5584708745286,
+            "y": 651.2841097117438
+          },
+          "split": {
+            "x": 928.2589838486224,
+            "y": 171.79586626238586,
+            "r": -30.0
+          },
+          "overshoot": {
+            "x": 545.3313640862315,
+            "y": 149.4454374198588,
+            "r": -21.25
+          },
+          "settle": {
+            "x": 596.6163131615516,
+            "y": 152.43879842555438,
+            "r": -24.5
+          },
+          "rest": {
+            "x": 586.3593233464876,
+            "y": 151.84012622441526,
+            "r": -23.75
+          },
+          "out": {
+            "r": -43.75,
+            "x": 951.5584708745286,
+            "y": 1235.284109711744
+          }
+        },
+        "grip": {
+          "side": "right",
+          "x": 240.60000000000002,
+          "outX": 540.6,
+          "y2": 256.6,
+          "y3": 86.60000000000002,
+          "r": -72
+        },
+        "wave": {
+          "side": "left",
+          "x": -42.0,
+          "y": -291.2744302007207,
+          "r": 16
+        },
+        "arcs": {
+          "head": {
+            "x": 347,
+            "y": 252.20000000000005,
+            "r": 60,
+            "radii": [
+              100,
+              160
+            ]
+          },
+          "hand": {
+            "x": 244.60000000000002,
+            "y": 676.1255697992792,
+            "r": 15,
+            "radii": [
+              150,
+              220
+            ]
+          }
+        }
+      },
+      "layers": [
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-shadow-figure.svg",
+          "z": 0,
+          "bytes": 2715
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-shadow-hand-left.svg",
+          "z": 1,
+          "bytes": 320
+        },
+        {
+          "role": "silhouette",
+          "variant": "shadow",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-shadow-hand-right.svg",
+          "z": 2,
+          "bytes": 321
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "figure",
+          "pivot": {
+            "x": 627,
+            "y": 1254
+          },
+          "file": "silhouette-rim-figure.svg",
+          "z": 3,
+          "bytes": 2712
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "file": "silhouette-rim-hand-left.svg",
+          "z": 4,
+          "bytes": 317
+        },
+        {
+          "role": "silhouette",
+          "variant": "rim",
+          "part": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "file": "silhouette-rim-hand-right.svg",
+          "z": 5,
+          "bytes": 318
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 385.2,
+            "y": 385.2
+          },
+          "side": "left",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              322.5,
+              447.9
+            ],
+            "to": [
+              447.9,
+              322.5
+            ],
+            "normal": [
+              -0.7071067811865475,
+              -0.7071067811865475
+            ]
+          },
+          "file": "ear-left.svg",
+          "z": 6,
+          "bytes": 483
+        },
+        {
+          "role": "ear",
+          "pivot": {
+            "x": 868.8,
+            "y": 385.2
+          },
+          "side": "right",
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "hinge": {
+            "from": [
+              931.5,
+              447.9
+            ],
+            "to": [
+              806.1,
+              322.5
+            ],
+            "normal": [
+              0.7071067811865475,
+              -0.7071067811865475
+            ]
+          },
+          "file": "ear-right.svg",
+          "z": 7,
+          "bytes": 486
+        },
+        {
+          "role": "body",
+          "pivot": {
+            "x": 627.0,
+            "y": 1254.0
+          },
+          "file": "body.svg",
+          "z": 8,
+          "bytes": 1293
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 474.7,
+            "y": 582.2
+          },
+          "side": "left",
+          "look": {
+            "x": 12.0,
+            "y": 8.0
+          },
+          "file": "eye-left.svg",
+          "z": 9,
+          "bytes": 338
+        },
+        {
+          "role": "eye",
+          "pivot": {
+            "x": 779.3,
+            "y": 582.2
+          },
+          "side": "right",
+          "look": {
+            "x": 12.0,
+            "y": 8.0
+          },
+          "file": "eye-right.svg",
+          "z": 10,
+          "bytes": 340
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 286.6,
+            "y": 967.4
+          },
+          "side": "left",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-left.svg",
+          "z": 11,
+          "bytes": 377
+        },
+        {
+          "role": "hand",
+          "pivot": {
+            "x": 967.4,
+            "y": 967.4
+          },
+          "side": "right",
+          "range": [
+            -16.0,
+            16.0
+          ],
+          "file": "hand-right.svg",
+          "z": 12,
+          "bytes": 379
+        }
+      ]
+    }
+  ]
+}

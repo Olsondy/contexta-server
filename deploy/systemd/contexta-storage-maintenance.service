@@ -1,0 +1,10 @@
+[Unit]
+Description=Clean retained Contexta TTS transfer and unreferenced media objects
+After=contexta-infra.service
+Requires=contexta-infra.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/contexta/deploy/scripts/deploy/run-storage-maintenance.sh
+Nice=10
+IOSchedulingClass=idle

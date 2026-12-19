@@ -13,19 +13,25 @@ function calendarDate(value?: string) {
   return isValid(date) ? date : undefined
 }
 
-/** A civil date picker: URL values remain YYYY-MM-DD, without UTC conversion. */
+/** A civil date picker: values remain YYYY-MM-DD, without UTC conversion. `name` submits it with a form. */
 export function DatePicker({
   value,
   onChange,
   label,
   min,
   max,
+  id,
+  name,
+  clearable = true,
 }: {
   value?: string
   onChange: (value: string) => void
   label: string
   min?: string
   max?: string
+  id?: string
+  name?: string
+  clearable?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const selected = calendarDate(value)
@@ -39,7 +45,9 @@ export function DatePicker({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
+      {name ? <input type="hidden" name={name} value={value ?? ''} /> : null}
       <PopoverTrigger
+        id={id}
         render={<Button variant="outline" />}
         aria-label={`${label}${value ? `：${value}` : ''}`}
         data-empty={!value || undefined}
@@ -61,11 +69,13 @@ export function DatePicker({
           disabled={[...(first ? [{ before: first }] : []), ...(last ? [{ after: last }] : [])]}
           autoFocus
         />
-        <div className="flex justify-end border-t p-3">
-          <Button variant="ghost" disabled={!value} onClick={() => select()}>
-            清除日期
-          </Button>
-        </div>
+        {clearable ? (
+          <div className="flex justify-end border-t p-3">
+            <Button variant="ghost" disabled={!value} onClick={() => select()}>
+              清除日期
+            </Button>
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   )

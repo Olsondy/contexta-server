@@ -1,11 +1,13 @@
 'use client'
 
 import { Plus } from 'lucide-react'
+import { useState } from 'react'
 import { createRedemptionBatchAction } from '@/app/dashboard/actions/entitlements'
 import { CrudSheet } from '@/components/crud-sheet'
 import { entitlementTermsItems } from '@/components/entitlement-terms'
 import { SheetForm } from '@/components/sheet-layout'
 import { Button } from '@/components/ui/button'
+import { DatePicker } from '@/components/ui/date-picker'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { LoadingButton } from '@/components/ui/loading-button'
@@ -102,13 +104,7 @@ export function RedemptionBatchSheet({
           </Field>
           <Field>
             <FieldLabel htmlFor="batch-expires">兑换截止日期</FieldLabel>
-            <Input
-              id="batch-expires"
-              name="codesExpireOn"
-              type="date"
-              defaultValue={defaultExpiresOn}
-              required
-            />
+            <ExpiresOnPicker defaultValue={defaultExpiresOn} />
             <FieldDescription>这一天结束后未使用的码失效，已兑换的权益不受影响。</FieldDescription>
           </Field>
           {state.error ? (
@@ -119,5 +115,19 @@ export function RedemptionBatchSheet({
         </SheetForm>
       )}
     </CrudSheet>
+  )
+}
+
+function ExpiresOnPicker({ defaultValue }: { defaultValue: string }) {
+  const [value, setValue] = useState(defaultValue)
+  return (
+    <DatePicker
+      id="batch-expires"
+      name="codesExpireOn"
+      label="兑换截止日期"
+      value={value}
+      onChange={setValue}
+      clearable={false}
+    />
   )
 }

@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge, BadgeDot, BadgeLabel } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -155,13 +156,11 @@ function SwitchTime({ label, value }: { label: string; value?: string }) {
       <FieldLabel htmlFor="store-switchAt">
         {label}（{getSystemTimeZone()}）
       </FieldLabel>
-      <Input
+      <DateTimePicker
         id="store-switchAt"
         name="switchAt"
-        type="datetime-local"
-        step="1"
+        label={label}
         defaultValue={value ? businessDateTimeInput(new Date(value)) : ''}
-        required
       />
     </Field>
   )

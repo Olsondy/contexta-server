@@ -990,6 +990,8 @@ export function createLearnerIdentityService(
       const result = await dependencies.repository.listAdminLearners({
         query: input.query,
         status: input.status,
+        createdFrom: input.createdFrom,
+        createdBefore: input.createdBefore,
         page,
         pageSize,
       })

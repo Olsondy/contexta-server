@@ -222,6 +222,10 @@ describe('wordbook admin URL and presentation', () => {
     ).toEqual({ query: '', purpose: undefined, archived: 'active', access: undefined })
     expect(parseWordbookListSearchParams({ access: 'paid' }).access).toBe('paid')
     expect(parseWordbookListSearchParams({ access: 'gold' }).access).toBeUndefined()
+    expect(parseWordbookListSearchParams({ from: '2026-12-01', to: '2026-02-31' })).toMatchObject({
+      from: '2026-12-01',
+      to: undefined,
+    })
   })
 
   it('renders the book card with its cover and real counts', () => {

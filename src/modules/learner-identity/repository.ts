@@ -6,9 +6,11 @@ import {
   desc,
   eq,
   gt,
+  gte,
   ilike,
   inArray,
   isNull,
+  lt,
   lte,
   or,
   sql,
@@ -335,6 +337,8 @@ export interface LearnerAccountRepository {
   listAdminLearners(input: {
     query?: string
     status?: LearnerAccountStatus
+    createdFrom?: Date
+    createdBefore?: Date
     page: number
     pageSize: number
   }): Promise<AdminLearnerPageRows>
@@ -1222,6 +1226,8 @@ export function createDrizzleLearnerAccountRepository(): LearnerAccountRepositor
               sql`${learnerAccounts.id}::text ilike ${`%${search}%`}`,
             )
           : undefined,
+        input.createdFrom ? gte(learnerAccounts.createdAt, input.createdFrom) : undefined,
+        input.createdBefore ? lt(learnerAccounts.createdAt, input.createdBefore) : undefined,
       ]
       const [rows, totalRows] = await Promise.all([
         db

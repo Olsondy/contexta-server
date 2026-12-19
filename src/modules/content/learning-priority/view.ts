@@ -28,7 +28,15 @@ export type SuggestionFillView = {
   byLevel: Record<LearningPriorityLevel, number>
   noSuggestionCount: number
   /** The filter the server recomputes the targets from. */
-  filter: { q: string; archived: string; purpose: string; theme: string; priority: string }
+  filter: {
+    q: string
+    archived: string
+    purpose: string
+    theme: string
+    priority: string
+    from: string
+    to: string
+  }
 }
 
 /** Set, with a suggestion, and not the suggested level. */

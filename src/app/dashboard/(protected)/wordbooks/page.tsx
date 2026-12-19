@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react'
 import type { Metadata } from 'next'
+import { DateRangeFilter } from '@/components/date-range-filter'
 import { FilterChips, FilterForm } from '@/components/filter-form'
 import { FilterSelect } from '@/components/filter-select'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
@@ -7,6 +8,7 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { WordbookList } from '@/components/wordbook-list'
 import { WordbookSheet } from '@/components/wordbook-sheet'
+import { businessDateRange } from '@/lib/business-calendar'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { requireAdminPermission } from '@/modules/auth/service'
 import { parseWordbookListSearchParams } from '@/modules/content/generation/wordbook-admin'
@@ -39,6 +41,7 @@ export default async function WordbooksPage({ searchParams }: { searchParams: Se
           purpose: params.purpose,
           archived: params.archived,
           access: params.access,
+          ...businessDateRange(params.from, params.to),
           all: true,
         },
         actor,
@@ -56,8 +59,15 @@ export default async function WordbooksPage({ searchParams }: { searchParams: Se
   if (params.query) stableParams.q = params.query
   if (params.purpose) stableParams.purpose = params.purpose
   if (params.access) stableParams.access = params.access
+  if (params.from) stableParams.from = params.from
+  if (params.to) stableParams.to = params.to
   const hasFilters = Boolean(
-    params.query || params.purpose || params.access || params.archived !== 'active',
+    params.query ||
+      params.purpose ||
+      params.access ||
+      params.from ||
+      params.to ||
+      params.archived !== 'active',
   )
 
   return (
@@ -111,6 +121,12 @@ export default async function WordbooksPage({ searchParams }: { searchParams: Se
                 { value: 'paid', label: '付费' },
               ]}
             />
+            <DateRangeFilter
+              key={`${params.from ?? ''}|${params.to ?? ''}`}
+              legend="创建时间"
+              from={params.from}
+              to={params.to}
+            />
             <FilterSelect
               name="archived"
               value={params.archived}
@@ -149,6 +165,11 @@ export default async function WordbooksPage({ searchParams }: { searchParams: Se
                 name: 'access',
                 value: params.access ?? '',
                 label: `访问：${params.access === 'paid' ? '付费' : '免费'}`,
+              },
+              {
+                name: ['from', 'to'],
+                value: `${params.from ?? ''}${params.to ?? ''}`,
+                label: `创建时间：${params.from ?? '最早'} 至 ${params.to ?? '今天'}`,
               },
               {
                 name: 'archived',

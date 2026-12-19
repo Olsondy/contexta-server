@@ -275,7 +275,7 @@ export const adminDestinations: readonly AdminDestination[] = [
   },
   {
     id: 'parameters-store',
-    label: '商品',
+    label: '商品参数',
     parent: '业务配置',
     href: '/dashboard/settings/parameters?section=store',
     icon: Store,

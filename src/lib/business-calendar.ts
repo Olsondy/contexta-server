@@ -44,6 +44,19 @@ export function isCalendarDate(value: string): boolean {
   }
 }
 
+/** A `from` / `to` URL filter value; values no control can produce are ignored like an unset filter. */
+export function calendarDateParam(value: unknown): string | undefined {
+  return typeof value === 'string' && isCalendarDate(value) ? value : undefined
+}
+
+/** Inclusive start and exclusive end instants of a business-day range; either side may be open. */
+export function businessDateRange(from?: string | null, to?: string | null) {
+  return {
+    createdFrom: from ? businessDayBounds(from).start : undefined,
+    createdBefore: to ? businessDayBounds(to).end : undefined,
+  }
+}
+
 export function addCalendarDays(date: string, days: number): string {
   return Temporal.PlainDate.from(date).add({ days }).toString()
 }

@@ -501,6 +501,8 @@ export async function adoptLearningPrioritySuggestionsAction(
             purposeId: optional('purpose'),
             themeId: optional('theme'),
             priority: formString(formData, 'priority') || 'all',
+            createdFrom: optional('from'),
+            createdTo: optional('to'),
           }
   try {
     const result = await adoptLearningPrioritySuggestions(input, actor)

@@ -26,13 +26,14 @@ func agyFixture(t *testing.T) *fixture {
 
 func TestAgyHealthCachesSuccessAndRetriesFailure(t *testing.T) {
 	f := agyFixture(t)
-	engine := newAgyEngine(f.cfg)
-	t.Cleanup(engine.close)
+	pool := newAgyPool(f.cfg)
+	t.Cleanup(pool.close)
+	engine := pool.engines[0]
 	signIn := filepath.Join(f.dir, "require-sign-in")
 	requireNoError(t, os.WriteFile(signIn, nil, 0600))
 	check := func(want string) healthResponse {
 		t.Helper()
-		result := engine.health(t.Context())
+		result := pool.health(t.Context())
 		if result.Readiness != want {
 			t.Fatalf("health reported %q, want %q", result.Readiness, want)
 		}
@@ -192,6 +193,39 @@ func TestAgySweepsWindowsConversationFilesAtStartupIdleAndShutdown(t *testing.T)
 	requireNoError(t, err)
 	if len(entries) != 1 || entries[0].Name() != "unrelated.json" {
 		t.Fatalf("expected shutdown to remove only the remaining conversation files: %v", entries)
+	}
+}
+
+func TestAgyRunsConcurrentCallsInSeparateProcessesAndSweepsWhenAllIdle(t *testing.T) {
+	f := agyFixture(t)
+	f.cfg.concurrency = 2
+	f.cfg.agyCleanupIdle = 200 * time.Millisecond
+	requireNoError(t, os.WriteFile(filepath.Join(f.dir, "lock-conversation-files"), nil, 0600))
+	dir := filepath.Join(f.cfg.loginDir, ".gemini", "antigravity-cli", "conversations")
+	f.start(t)
+	stuck := beginRequest(f.http.Client(), f.request(t.Context(), "generate", f.cfg.token, input("stuck", 3*time.Second)))
+	waitUntil(t, func() bool { _, err := os.Stat(filepath.Join(f.dir, "stuck")); return err == nil })
+	f.send(t, "generate", f.cfg.token, input("next", 2*time.Second), http.StatusOK)
+	// The idle countdown passes several times while the stuck call still holds its engine.
+	time.Sleep(4 * f.cfg.agyCleanupIdle)
+	sessions := fixtureLines(t, f, "sessions")
+	if len(sessions) != 2 {
+		t.Fatalf("expected one session per call: %v", sessions)
+	}
+	for _, id := range sessions {
+		_, err := os.Stat(filepath.Join(dir, id+".db"))
+		requireNoError(t, err)
+	}
+	first := <-stuck
+	requireNoError(t, first.err)
+	f.check(t, "generate", first.response, http.StatusGatewayTimeout)
+	waitUntil(t, func() bool {
+		entries, err := os.ReadDir(dir)
+		requireNoError(t, err)
+		return len(entries) == 0
+	})
+	if starts := fixtureLines(t, f, "starts"); len(starts) != 2 || starts[0] == starts[1] {
+		t.Fatalf("expected one ACP process per concurrent call: %v", starts)
 	}
 }
 

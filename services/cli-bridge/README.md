@@ -57,8 +57,9 @@ blocks the native Keychain helper and allows agy's file-based OAuth fallback.
 The dedicated home must already contain the file-based login. Sign-in and OAuth
 refresh use the same dedicated home. Keep it accessible only to that account.
 
-The default mode is ACP with one session per call. On Windows, the Bridge stops
-ACP after 30 seconds without a generation and removes conversation databases
+The default mode is ACP, with one long-lived process per concurrency slot and
+one session per call. On Windows, the Bridge stops every ACP process once no
+slot has run a generation for 30 seconds and removes conversation databases
 and their SQLite sidecars from the dedicated home. It also sweeps those files
 at startup and after stopping ACP on shutdown. On other platforms it cleans
 each saved conversation by ID after closing the session. ACP can append instructions, so the

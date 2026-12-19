@@ -27,11 +27,11 @@ pnpm-debug.log*
 next-env.d.ts.bak
 
 # Local tooling
+.fenrir/
 .agents/
 .claude/
+.pi/
 .impeccable/
+.worktree/
 /.local/
 /resources/buddies/tools/__pycache__/
-/.worktree/
-.worktrees/
-.pi/

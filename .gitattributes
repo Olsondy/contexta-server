@@ -6,3 +6,6 @@
 # Word lists stay byte-identical to the official downloads (resources/wordlists/README.md).
 resources/wordlists/*.csv -text
 resources/wordlists/*.txt -text
+
+# Synthetic test fonts (scripts/fonts/generate-test-fonts.mjs).
+*.ttf binary

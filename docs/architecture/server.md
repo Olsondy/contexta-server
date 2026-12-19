@@ -32,7 +32,7 @@ contexta-server
 - React Server Components 优先；
 - Node Runtime；
 - `/` 只重定向到 `/dashboard`。对外官网（Contexta 学习者页 `/` 与 Edition Loom 介绍页 `/studio/`）由独立 `contexta-site` 的静态文件经 Nginx 提供，Server 不包含介绍页或其资源，也不参与它的发布，见[官网独立部署](https://github.com/Olsondy/contexta-resources/blob/main/ops/server/runbooks/product-site-deployment.md)。
-- `output: "standalone"`；`pnpm build:web` 使用 Next.js Webpack 生产构建，并在构建后把 `.next/static` 和可选 `public/` 复制进 standalone 目录，确保 `pnpm start` 能提供 CSS、字体和其他静态资源；管理端通过 `public/fonts/satoshi/` 自托管官方 Satoshi 300/400/500/700/900 原档用于拉丁 UI 与英文内容，中文回退系统字体；`public/fonts/tsanger-yuyang/` 的 W05 woff2 由词本封面书名与分享图在服务端合成时加载，不用于管理端 UI，TTF 母版归档在 contexta-resources；
+- `output: "standalone"`；`pnpm build:web` 使用 Next.js Webpack 生产构建，并在构建后把 `.next/static` 和可选 `public/` 复制进 standalone 目录，确保 `pnpm start` 能提供 CSS 和其他静态资源；字体不随仓库与镜像分发（ADR 0119）：管理端从 `assets.mycontexta.com/fonts/` 加载 Satoshi 300/400/500/700/900 用于拉丁 UI 与英文内容，中文回退系统字体；词本封面书名与分享图在服务端合成时从 `RENDER_FONTS_DIR` 读取 Satoshi 500/700 与仓耳渔阳体 W05-700，主机上为只读挂载的 `/srv/contexta/state/fonts`；
 - `/dashboard` 承载受保护管理端；未登录请求重定向到 `/login`；
 - 管理端实际路由位于 `src/app/dashboard/`，页面、导航、内部交互与下载接口统一使用 `/dashboard` 前缀；不保留 `/admin` 别名。
 - 管理端 Server Action 的业务错误转换必须透传 Next.js 控制流异常（`unstable_rethrow`），不能把 Session 失效的登录跳转吞成操作失败；同源管理端 `fetch` 通过 `adminFetch` 在收到 `401` 时跳转登录，`403` 与业务错误仍由原调用方处理。直接导航的批量音频下载入口在未登录时返回登录重定向；此行为不改变 `/api/v1` 的认证契约。
@@ -226,7 +226,7 @@ Learning Facts 领域（`src/modules/learning-facts`）当前约定：
 - 正文至少 16px；表格、控件和需要连续阅读的辅助说明使用 `text-sm`，徽章、时间、编号及其他短促密集的元信息可以使用 `text-xs`，但不得承载正文、表单内容、关键操作文案或长段说明；焦点使用可见的 3px ring，状态不只依赖颜色；
 - 登录页提供字段级错误、提交中状态、键盘可达控件和恢复提示；
 - 支持 `prefers-reduced-motion`；
-- CSP 由 `src/proxy.ts` 在请求时读取运行配置生成，不在开发机编译时冻结环境域名；`media-src` 默认允许同源与浏览器生成的 `blob:` 音频地址（用于即时克隆试听），使用 S3 时额外允许已校验的 `OBJECT_STORAGE_ENDPOINT` 精确 Origin；`blob:` 不扩展到脚本、连接或其他来源规则。staging/production 启用 `upgrade-insecure-requests`；本地 HTTP 开发允许同源 WebSocket，并仅在 `next dev` 中允许 Webpack React Refresh 需要的 `unsafe-eval`，避免静态资源被错误升级为 HTTPS 或客户端水合被 CSP 阻断；
+- CSP 由 `src/proxy.ts` 在请求时读取运行配置生成，不在开发机编译时冻结环境域名；`media-src` 默认允许同源与浏览器生成的 `blob:` 音频地址（用于即时克隆试听），使用 S3 时额外允许已校验的 `OBJECT_STORAGE_ENDPOINT` 精确 Origin；`blob:` 不扩展到脚本、连接或其他来源规则；`font-src` 额外允许公开资源入口 `publicAssetsOrigin`，用于加载 Satoshi（ADR 0119）。staging/production 启用 `upgrade-insecure-requests`；本地 HTTP 开发允许同源 WebSocket，并仅在 `next dev` 中允许 Webpack React Refresh 需要的 `unsafe-eval`，避免静态资源被错误升级为 HTTPS 或客户端水合被 CSP 阻断；
 - 本地开发默认 Origin 为 `http://127.0.0.1:3100`，不复用可能被其他 H5/PWA 项目注册 Service Worker 或缓存安全策略的 `localhost` Origin；Better Auth 本地 base URL 必须保持一致。通过公网域名访问本地开发服务时，将 `BETTER_AUTH_URL` 设置为该入口的完整 Origin；`next.config.ts` 自动将其 hostname 加入 `allowedDevOrigins`，同时保留 `127.0.0.1`，修改后重启开发进程。`pnpm dev` 监听所有网卡，局域网设备可通过本机 IP 访问；需要代理访问境外 Provider 时，在 `.env` 写入 `HTTPS_PROXY`／`NO_PROXY` 并改用 `pnpm dev:proxy`、`pnpm dev:worker:proxy`，Node 只在进程启动时读取代理开关，`.env` 中的 `NODE_USE_ENV_PROXY` 不会生效；
 - 不使用 emoji、AI 紫色渐变、外发光或无语义装饰图表；
 - 共享 UI 组件以上游 v2.0.0 固定 commit 手动 vendor 维护，禁止运行 `npx shadcn add`；除五类允许差异外，所有视觉差异必须在设计工程规则中登记。

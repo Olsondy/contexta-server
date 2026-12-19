@@ -183,6 +183,11 @@ for environment in staging production; do
   else
     fail "$environment badge assets need initialize-host.sh and BADGE_ASSETS_LOCAL_ROOT=/var/lib/contexta/badge-assets"
   fi
+  if grep -qx 'RENDER_FONTS_DIR=/var/lib/contexta/fonts' "/etc/contexta/$environment/runtime.env" 2>/dev/null; then
+    pass "$environment reads render fonts from the read-only host mount"
+  else
+    fail "$environment runtime.env needs RENDER_FONTS_DIR=/var/lib/contexta/fonts"
+  fi
 done
 
 for data_directory in \
@@ -206,6 +211,21 @@ if [[ -d "$ip_region_directory" ]]; then
   fi
 else
   fail "missing $ip_region_directory; run initialize-host.sh"
+fi
+
+render_fonts_directory=/srv/contexta/state/fonts
+if [[ -d "$render_fonts_directory" ]]; then
+  missing_fonts=()
+  for font in satoshi-latin-500-normal.woff2 satoshi-latin-700-normal.woff2 tsanger-yuyang-W05-700.woff2; do
+    [[ -r "$render_fonts_directory/$font" ]] || missing_fonts+=("$font")
+  done
+  if [[ ${#missing_fonts[@]} -eq 0 ]]; then
+    pass "render fonts are installed"
+  else
+    fail "render fonts missing (${missing_fonts[*]}); titled covers return 503 until install-render-fonts.sh runs"
+  fi
+else
+  fail "missing $render_fonts_directory; run initialize-host.sh"
 fi
 
 storage_state=/srv/contexta/state/storage/status.json

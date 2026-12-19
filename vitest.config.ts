@@ -15,7 +15,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    setupFiles: ['test/setup-unit-environment.ts', 'test/setup-business-calendar.ts'],
+    setupFiles: [
+      'test/setup-unit-environment.ts',
+      'test/setup-business-calendar.ts',
+      'test/setup-render-fonts.ts',
+    ],
     include: ['test/**/*.test.{ts,tsx}'],
     exclude: ['test/**/*.integration.test.ts'],
     passWithNoTests: false,

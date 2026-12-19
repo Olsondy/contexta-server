@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { publicAssetsOrigin } from '@/config/public-assets'
 
 // Repository rules that Biome and TypeScript cannot express. Each failure says how to fix it.
 
@@ -240,7 +241,8 @@ describe('dependency and tooling guardrails', () => {
       'resources/brand',
       'resources/badges/prompts',
       'resources/wordbook-covers/prompts.md',
-      'resources/fonts/tsanger-yuyang/*.ttf',
+      'resources/fonts',
+      'public/fonts',
       'docs/comet',
       'docs/openspec',
       'docs/architecture/product-site-deployment.md',
@@ -258,6 +260,32 @@ describe('dependency and tooling guardrails', () => {
     expect(
       tracked,
       'These paths live in Olsondy/contexta-resources (prototypes under `assets/server/prototypes/`, brand and font masters under `assets/server/`, Comet, OpenSpec and `.scratch` under `archive/server/`); host runbooks and provider-specific host scripts live under `ops/server/` in contexta-resources. Move the files there and `git rm` them here.',
+    ).toEqual([])
+  })
+
+  it('serves fonts from the public assets origin instead of the repository (ADR 0119)', () => {
+    const fontFiles = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+      .split('\0')
+      .filter((file) => /\.(woff2?|ttf|otf|ttc|eot)$/i.test(file))
+    expect(
+      fontFiles,
+      'Fonts are not distributed with the repository: the browser loads them from the public assets origin and the server reads them from RENDER_FONTS_DIR (`pnpm fonts:install`). Tests use the synthetic fonts from scripts/fonts/generate-test-fonts.mjs.',
+    ).toEqual(['test/fixtures/fonts/synthetic-cjk.ttf', 'test/fixtures/fonts/synthetic-latin.ttf'])
+
+    const fontFaceUrls = [
+      ...read(path.join(srcRoot, 'styles/globals.css')).matchAll(/@font-face\s*\{[^}]*\}/g),
+    ].flatMap(([rule]) => [...rule.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, url]) => url))
+    expect(fontFaceUrls.length).toBeGreaterThan(0)
+    expect(
+      fontFaceUrls.filter((url) => !url?.startsWith(`${publicAssetsOrigin}/fonts/`)),
+      `Every @font-face in globals.css loads from ${publicAssetsOrigin}/fonts/, which the CSP font-src allows.`,
+    ).toEqual([])
+  })
+
+  it('keeps runtime file paths traceable so standalone output stays small', () => {
+    expect(
+      findLines(sourceFiles, /\b(?:join|resolve)\(\s*process\.cwd\(\)\s*,\s*[^'"\s]/),
+      'Start paths under process.cwd() with a string literal (`join(process.cwd(), "public", name)`). A variable right after process.cwd() makes Next.js file tracing copy the whole checkout, `.local/` credentials included, into the standalone output; resolve configurable directories without process.cwd().',
     ).toEqual([])
   })
 

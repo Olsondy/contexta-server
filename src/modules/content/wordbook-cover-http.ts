@@ -3,6 +3,8 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db/client'
 import { wordbooks } from '@/db/schema'
+import { logger } from '@/lib/logger'
+import { RenderFontUnavailableError } from '@/lib/render-fonts'
 import { wordbookCoverPresetKeySchema } from '@/modules/content/wordbook-cover-presets'
 import {
   renderTitledWordbookCover,
@@ -67,9 +69,17 @@ export async function readTitledWordbookCover(
   // A stale hash must not be cached as the new image under the old URL.
   if (!source || !key.success || !source.name.trim()) return absent()
   if (titledCoverHash(key.data, source) !== hash) return absent()
-  const bytes = await cachedRender(`${wordbookId}/${file}`, () =>
-    renderTitledWordbookCover(key.data, source, variant),
-  )
+  let bytes: Buffer
+  try {
+    bytes = await cachedRender(`${wordbookId}/${file}`, () =>
+      renderTitledWordbookCover(key.data, source, variant),
+    )
+  } catch (error) {
+    if (!(error instanceof RenderFontUnavailableError)) throw error
+    // A host without the render fonts must not have a broken answer cached as immutable (ADR 0119).
+    logger.error({ err: error, wordbookId, file }, 'titled wordbook cover fonts are not installed')
+    return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  }
   return new Response(new Uint8Array(bytes), {
     headers: {
       'Content-Type': 'image/webp',

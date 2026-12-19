@@ -2,6 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-11-25
+- 部分取代：服务端字体的存放位置已由 [ADR 0119](0119-deliver-fonts-from-public-assets-and-host-mount.md) 取代，改为读取 `RENDER_FONTS_DIR`，不再读取 `public/fonts/`。
 - 关联：[ADR 0087](0087-route-shared-reference-audio-separately-from-local-content.md)（静态素材与存储路由）；Client ADR 0028（词本详情）
 
 ## 背景

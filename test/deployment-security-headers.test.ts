@@ -41,6 +41,7 @@ describe('deployment security headers', () => {
       })
 
       expect(policy).toContain("media-src 'self' blob: https://objects.example.com;")
+      expect(policy).toContain("font-src 'self' https://assets.mycontexta.com;")
       expect(policy).toContain("connect-src 'self'")
       expect(policy).not.toContain("connect-src 'self' ws:")
       expect(policy).not.toContain("'unsafe-eval'")

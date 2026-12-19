@@ -22,6 +22,7 @@ install -d -m 700 \
 install -d -m 755 "$STATE_ROOT/state"
 install -d -m 755 "$STATE_ROOT/state/storage"
 install -d -m 755 "$STATE_ROOT/state/ip2region"
+install -d -m 755 "$STATE_ROOT/state/fonts"
 # Infra data lives beside the other persistent data instead of in Podman named volumes.
 # Container root maps to contexta, so the images take ownership of these on first start.
 install -d -m 700 \

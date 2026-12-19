@@ -1,5 +1,6 @@
 import sharp from 'sharp'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { setRenderFontOverridesForTest } from '@/lib/render-fonts'
 import {
   FakeObjectStorageProvider,
   ObjectStorageError,
@@ -11,6 +12,7 @@ import {
   shareImageObjectKey,
   shareImageSentence,
 } from '@/modules/share-challenges/share-image'
+import { testRenderFontOverrides } from './setup-render-fonts'
 
 const input = {
   releaseItemId: '00000000-0000-4000-8000-000000000001',
@@ -19,6 +21,7 @@ const input = {
 }
 
 beforeEach(() => resetFakeObjectStorage())
+afterEach(() => setRenderFontOverridesForTest(testRenderFontOverrides))
 
 describe('share images (ADR 0103 §2)', () => {
   it('draws a 1000×800 PNG from the sentence that holds the target', async () => {
@@ -68,6 +71,15 @@ describe('share images (ADR 0103 §2)', () => {
         throw new ObjectStorageError({ message: 'down', category: 'unavailable' })
       },
     })
+    expect(await publish(input)).toBeNull()
+  })
+
+  it('shares without an image when the render fonts are not installed (ADR 0119)', async () => {
+    setRenderFontOverridesForTest({ 'latin-medium': 'missing/satoshi-latin-500-normal.woff2' })
+    const publish = createShareImagePublisher({
+      storage: async () => new FakeObjectStorageProvider(),
+    })
+
     expect(await publish(input)).toBeNull()
   })
 })

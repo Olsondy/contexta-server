@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { RenderFontUnavailableError, setRenderFontOverridesForTest } from '@/lib/render-fonts'
 import { readTitledWordbookCover } from '@/modules/content/wordbook-cover-http'
 import {
   coverWordbookNameSchema,
@@ -10,6 +11,7 @@ import {
   renderTitledWordbookCover,
   titledCoverHash,
 } from '@/modules/content/wordbook-cover-titles'
+import { testRenderFontOverrides } from './setup-render-fonts'
 
 vi.mock('@/db/client', () => ({ db: {} }))
 
@@ -34,6 +36,8 @@ async function lowerHalfDifference(a: Buffer, b: Buffer) {
 }
 
 describe('titled wordbook covers (ADR 0101 §4–§6)', () => {
+  afterEach(() => setRenderFontOverridesForTest(testRenderFontOverrides))
+
   it('titles the display and card images but keeps the thumbnail untitled', () => {
     const cover = getWordbookCover({ wordbookId, coverPresetKey: 'arch-book', ...titles })
     const hash = titledCoverHash('arch-book', titles)
@@ -122,5 +126,21 @@ describe('titled wordbook covers (ADR 0101 §4–§6)', () => {
     expect(coverWordbookTitleEnSchema.safeParse('a'.repeat(64)).success).toBe(true)
     expect(coverWordbookTitleEnSchema.safeParse('a'.repeat(65)).success).toBe(false)
     expect(coverWordbookTitleEnSchema.safeParse('IELTS 词汇').success).toBe(false)
+  })
+
+  it('fails closed when the render fonts are not installed (ADR 0119)', async () => {
+    setRenderFontOverridesForTest({ 'cjk-bold': 'missing/tsanger-yuyang-W05-700.woff2' })
+
+    expect(() => missingCoverGlyphs('雅思', 'name')).toThrow(RenderFontUnavailableError)
+    expect(() => coverWordbookNameSchema.safeParse('雅思词汇')).toThrow(RenderFontUnavailableError)
+
+    const id = randomUUID()
+    const hash = titledCoverHash('arch-book', titles)
+    const response = await readTitledWordbookCover(id, `cover-${hash}.webp`, async () => ({
+      coverPresetKey: 'arch-book',
+      ...titles,
+    }))
+    expect(response.status).toBe(503)
+    expect(response.headers.get('cache-control')).toBe('no-store')
   })
 })

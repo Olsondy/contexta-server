@@ -2,6 +2,7 @@
 
 - 状态：已接受，基线已实现
 - 日期：2026-08-28
+- 部分取代：字体文件的存放与交付位置已由 [ADR 0119](0119-deliver-fonts-from-public-assets-and-host-mount.md) 取代，仓库不再包含 `public/fonts/` 与 `resources/fonts/`。
 
 ## 背景
 

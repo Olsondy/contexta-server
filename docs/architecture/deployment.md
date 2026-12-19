@@ -76,6 +76,7 @@ Compose 通过 service override 设置 Worker 的连接池，不为同一环境�
 ├── production/badge-assets/         同上
 ├── state/storage/                   容量探针状态，Web/Worker 只读挂载
 ├── state/ip2region/                 登录地数据，Web/Worker 只读挂载
+├── state/fonts/                     服务端渲染字体，Web/Worker 只读挂载
 ├── incoming/                        上传待校验的 Release asset
 └── releases/                        已校验并解压的 Release 源码
 ```
@@ -203,7 +204,7 @@ printf '[engine]\ncompose_providers = ["/opt/podman-compose/bin/podman-compose"]
   | sudo tee /etc/containers/containers.conf.d/50-compose-provider.conf
 ```
 
-大陆主机无法直连 Docker Hub 与 GitHub。`docker.io` 镜像源写在 `/etc/containers/registries.conf.d/` 的单个 `[[registry]]` 下，以多个 `[[registry.mirror]]` 依次回退；`images.env` 按 digest 拉取，镜像源只影响可用性，不能替换内容。ip2region 数据用 `install-ip-region-data.sh --from` 从可访问 GitHub 的机器上传安装。SSH 自定义端口和防火墙必须由管理员保留第二会话单独处理，安装脚本不会改动这些高风险设置。
+大陆主机无法直连 Docker Hub 与 GitHub。`docker.io` 镜像源写在 `/etc/containers/registries.conf.d/` 的单个 `[[registry]]` 下，以多个 `[[registry.mirror]]` 依次回退；`images.env` 按 digest 拉取，镜像源只影响可用性，不能替换内容。ip2region 数据用 `install-ip-region-data.sh --from` 从可访问 GitHub 的机器上传安装；渲染字体同理可用 `install-render-fonts.sh --from`。SSH 自定义端口和防火墙必须由管理员保留第二会话单独处理，安装脚本不会改动这些高风险设置。
 
 从已校验的源码目录执行：
 
@@ -670,6 +671,14 @@ API 域名的 Nginx 允许 `/badge-assets/`，以及随应用部署的 `/wordboo
 以 `contexta` 用户执行 `scripts/deploy/install-ip-region-data.sh` 安装脚本中固定的上游版本，下载或复制后先校验 SHA-256 再替换。主机无法访问 GitHub 时，在可访问的机器上下载两个文件，上传到主机，用 `--from <目录>` 安装。安装或更新后重启两个环境的 Web 容器。`preflight.sh` 在目录缺失时失败，在数据未安装时只给出警告：此时登录照常进行，只是登录地为空。
 
 本地开发执行 `pnpm ip-region:install`，数据安装到 Git 忽略的 `.local/ip2region`。目标主机上的安装与挂载尚未实机验收。
+
+## 服务端渲染字体
+
+[ADR 0119](../decisions/0119-deliver-fonts-from-public-assets-and-host-mount.md) 的三个渲染字体（Satoshi 500/700、仓耳渔阳体 W05-700）不进 Git 和应用镜像，供词本封面书名与分享图在服务端排版。`initialize-host.sh` 创建 `/srv/contexta/state/fonts`，staging 与 production 的 Compose 以只读方式挂载到 `/var/lib/contexta/fonts`，两个环境的 `runtime.env` 配置 `RENDER_FONTS_DIR=/var/lib/contexta/fonts`。
+
+以 `contexta` 用户执行 `scripts/deploy/install-render-fonts.sh`，从 `assets.mycontexta.com/fonts/` 下载（或用 `--from <目录>` 复制）后按脚本中固定的 SHA-256 校验再原子替换。字体缺失时带书名的封面返回 503 且不缓存，分享不附图，书名写入校验报错；因此 `preflight.sh` 在目录、字体或 `RENDER_FONTS_DIR` 配置缺失时失败。包含本变更的首个版本上线前，必须先在主机上安装字体并更新两个环境的 `runtime.env`。
+
+本地开发执行 `pnpm fonts:install`，字体安装到 Git 忽略的 `.local/fonts`。目标主机上的安装与挂载尚未实机验收。
 
 ## 本地内容迁移
 

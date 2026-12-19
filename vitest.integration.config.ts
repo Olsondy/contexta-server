@@ -43,7 +43,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    setupFiles: ['test/setup-isolated-database.ts', 'test/setup-business-calendar.ts'],
+    setupFiles: [
+      'test/setup-isolated-database.ts',
+      'test/setup-business-calendar.ts',
+      'test/setup-render-fonts.ts',
+    ],
     include: ['test/**/*.integration.test.ts'],
     // Injected before test files load; test files use only these database credentials.
     // Manual audio jobs in these tests run on mock audio rather than a governed voice service.

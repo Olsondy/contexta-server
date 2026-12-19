@@ -1,8 +1,7 @@
 import 'server-only'
-import path from 'node:path'
-import * as fontkit from 'fontkit'
 import sharp from 'sharp'
 import { logger } from '@/lib/logger'
+import { openRenderFont, type RenderFontRole } from '@/lib/render-fonts'
 import { ObjectStorageError, type ObjectStorageProvider } from '@/modules/object-storage'
 
 /**
@@ -33,21 +32,16 @@ export function shareImageObjectKey(releaseItemId: string, questionId: string) {
   return `share-challenge-images/v${SHARE_IMAGE_LAYOUT_VERSION}/${releaseItemId}/${questionId}.png`
 }
 
-const fontFiles = {
-  text: path.join(process.cwd(), 'public/fonts/satoshi/satoshi-latin-500-normal.woff2'),
-  target: path.join(process.cwd(), 'public/fonts/satoshi/satoshi-latin-700-normal.woff2'),
-  label: path.join(process.cwd(), 'public/fonts/tsanger-yuyang/tsanger-yuyang-W05-700.woff2'),
-} as const
-type FontRole = keyof typeof fontFiles
+const shareFonts = {
+  text: 'latin-medium',
+  target: 'latin-bold',
+  label: 'cjk-bold',
+} as const satisfies Record<string, RenderFontRole>
+type FontRole = keyof typeof shareFonts
 
-const fonts = new Map<FontRole, fontkit.Font>()
+/** Throws `RenderFontUnavailableError` without the installed fonts; the publisher then skips the image. */
 function font(role: FontRole) {
-  const cached = fonts.get(role)
-  if (cached) return cached
-  const opened = fontkit.openSync(fontFiles[role])
-  if (!('layout' in opened)) throw new Error(`Expected a single font in ${fontFiles[role]}`)
-  fonts.set(role, opened)
-  return opened
+  return openRenderFont(shareFonts[role])
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { ServerEnvironment } from '@/config/env'
+import { publicAssetsOrigin } from '@/config/public-assets'
 
 export function createContentSecurityPolicy(
   environment: Pick<ServerEnvironment, 'APP_ENV' | 'OBJECT_STORAGE_ENDPOINT'>,
@@ -18,7 +19,8 @@ export function createContentSecurityPolicy(
     `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
-    "font-src 'self'",
+    // Satoshi is served by the public assets origin (ADR 0119).
+    `font-src 'self' ${publicAssetsOrigin}`,
     // Cloned-voice previews use browser object URLs for the returned audio bytes.
     `media-src 'self' blob:${mediaOrigin ? ` ${mediaOrigin}` : ''}`,
     `connect-src 'self'${isSecureDeployment ? '' : ' ws:'}${mediaOrigin ? ` ${mediaOrigin}` : ''}`,

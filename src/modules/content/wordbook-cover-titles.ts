@@ -1,9 +1,10 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import * as fontkit from 'fontkit'
+import type * as fontkit from 'fontkit'
 import sharp from 'sharp'
 import type { z } from 'zod'
+import { openRenderFont, type RenderFontRole } from '@/lib/render-fonts'
 import {
   getWordbookCoverPreset,
   normalizedWordbookTitleEn,
@@ -26,11 +27,11 @@ export type TitledCoverVariant = keyof typeof titledCoverVariants
 export type WordbookCoverTitles = { name: string; titleEn: string | null }
 
 const coverDirectory = path.join(process.cwd(), 'public/wordbook-covers')
-const fontFiles = {
-  name: path.join(process.cwd(), 'public/fonts/tsanger-yuyang/tsanger-yuyang-W05-700.woff2'),
-  titleEn: path.join(process.cwd(), 'public/fonts/satoshi/satoshi-latin-700-normal.woff2'),
-} as const
-type TitleRole = keyof typeof fontFiles
+const titleFonts = { name: 'cjk-bold', titleEn: 'latin-bold' } as const satisfies Record<
+  string,
+  RenderFontRole
+>
+type TitleRole = keyof typeof titleFonts
 
 const inks = { light: '#fbf8f0', dark: '#24292e' } as const
 
@@ -53,18 +54,15 @@ const layout = {
 /** Characters that must not begin a Chinese line. */
 const noLineStart = new Set(Array.from('·、，。：；！？）》」』’”…'))
 
-const fonts = new Map<TitleRole, fontkit.Font>()
-
 function titleFont(role: TitleRole) {
-  const cached = fonts.get(role)
-  if (cached) return cached
-  const opened = fontkit.openSync(fontFiles[role])
-  if (!('layout' in opened)) throw new Error(`Expected a single font in ${fontFiles[role]}`)
-  fonts.set(role, opened)
-  return opened
+  return openRenderFont(titleFonts[role])
 }
 
-/** Characters of `text` the cover font cannot draw; writes reject them (ADR 0101 §5). */
+/**
+ * Characters of `text` the cover font cannot draw; writes reject them (ADR 0101 §5). Throws
+ * `RenderFontUnavailableError` when the font is not installed rather than letting titles through
+ * unchecked (ADR 0119).
+ */
 export function missingCoverGlyphs(text: string, role: TitleRole) {
   const font = titleFont(role)
   const missing = new Set<string>()

@@ -49,10 +49,10 @@ Admin 参考 Vercel preset 的克制层级、紧凑节奏与投影尺度等非�
 
 - `globals.css` 是字体家族、字重和回退顺序的唯一事实源；页面和业务封装不得重新声明字体家族。
 - UI 与中文按平台优先使用 `-apple-system / BlinkMacSystemFont / Segoe UI / Roboto / PingFang SC / Microsoft YaHei / Noto Sans SC`，不下载额外 UI Web 字体。
-- Satoshi 300/400/500/700/900 使用 Client 已校验的 Fontshare / Indian Type Foundry 官方 WOFF2/WOFF 原档，通过 `public/fonts/satoshi/` 自托管；不得转码、子集化或修改字体文件。当前设计角色主要消费 400/500/700，300/900 作为正式预留。拉丁 UI 与学习内容共享 Satoshi，学习对象仍统一消费 `.ctxa-type-word` 并标注 `lang="en"`；中文回退系统字体。
-- Satoshi 许可原文保存在 `resources/fonts/satoshi/FFL.txt`。字体只用于 Contexta 自有网站与应用，不作为字体下载服务或可由第三方选择使用的字体能力。
+- Satoshi 300/400/500/700/900 使用 Client 已校验的 Fontshare / Indian Type Foundry 官方 WOFF2 原档，由公开资源入口 `assets.mycontexta.com/fonts/` 交付，`@font-face` 地址必须以 `publicAssetsOrigin` 开头（ADR 0119）；不得转码、子集化或修改字体文件。当前设计角色主要消费 400/500/700，300/900 作为正式预留。拉丁 UI 与学习内容共享 Satoshi，学习对象仍统一消费 `.ctxa-type-word` 并标注 `lang="en"`；中文回退系统字体。
+- 字体文件与许可原文不进本仓库，保存在 contexta-resources。字体只用于 Contexta 自有网站与应用，不作为字体下载服务或可由第三方选择使用的字体能力。
 - `font-synthesis` 全局关闭；技术标识、编号和音标使用 `--font-mono`。
-- 仓耳渔阳体：`public/fonts/tsanger-yuyang/` 的 W05 woff2 在运行时由 `src/modules/content/wordbook-cover-titles.ts`（词本封面书名）与 `src/modules/share-challenges/share-image.ts`（分享图）加载，不用于管理端 UI；授权说明保留在 `resources/fonts/tsanger-yuyang/`，TTF 母版已归档到 [contexta-resources](https://github.com/Olsondy/contexta-resources/tree/main/assets/server/fonts/tsanger-yuyang)。
+- 服务端渲染字体：仓耳渔阳体 W05-700 与 Satoshi 500/700 由 `src/lib/render-fonts.ts` 从 `RENDER_FONTS_DIR` 读取，供 `src/modules/content/wordbook-cover-titles.ts`（词本封面书名）与 `src/modules/share-challenges/share-image.ts`（分享图）使用，不用于管理端 UI；本地用 `pnpm fonts:install` 安装，测试使用 `test/fixtures/fonts/` 的合成字体。仓耳 TTF 母版与授权说明归档在 [contexta-resources](https://github.com/Olsondy/contexta-resources/tree/main/assets/server/fonts/tsanger-yuyang)。
 
 ## 已登记视觉差异
 

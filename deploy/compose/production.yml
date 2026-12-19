@@ -16,6 +16,7 @@ x-contexta-app: &contexta-app
     - /srv/contexta/production/object-storage:/var/lib/contexta/object-storage
     - /srv/contexta/production/badge-assets:/var/lib/contexta/badge-assets
     - /srv/contexta/state/ip2region:/var/lib/contexta/ip2region:ro
+    - /srv/contexta/state/fonts:/var/lib/contexta/fonts:ro
   security_opt:
     - no-new-privileges:true
   logging:
@@ -141,6 +142,7 @@ services:
       - /srv/contexta/production/object-storage:/var/lib/contexta/object-storage
       - /srv/contexta/production/badge-assets:/var/lib/contexta/badge-assets
       - /srv/contexta/state/ip2region:/var/lib/contexta/ip2region:ro
+      - /srv/contexta/state/fonts:/var/lib/contexta/fonts:ro
       - /srv/contexta/incoming/production:/incoming:ro
       - /srv/contexta/production/content-migration:/migration-output
     healthcheck:

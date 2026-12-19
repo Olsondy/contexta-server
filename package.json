@@ -59,6 +59,7 @@
     "badge-assets:publish": "python3 scripts/badges/publish-assets.py",
     "badge-assets:check": "python3 scripts/badges/publish-assets.py --check",
     "ip-region:install": "bash scripts/deploy/install-ip-region-data.sh .local/ip2region",
+    "fonts:install": "bash scripts/deploy/install-render-fonts.sh .local/fonts",
     "rewards:backfill-welcome": "tsx scripts/rewards/backfill-welcome.ts",
     "content:repair-pronunciation": "tsx scripts/content-repair/repair-pronunciation.ts",
     "content:quality-report": "tsx scripts/content-quality/report.ts",

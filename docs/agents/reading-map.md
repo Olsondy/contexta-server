@@ -44,6 +44,7 @@
 - Client 身份、同步或 API 联调 → `../words-mate-client/AGENTS.md`、`../words-mate-client/docs/architecture/frontend.md`、Client 的 ADR 0006 与 ADR 0008，以及 API 契约文档。
 - 产品范围、版权、部署、Agent 或验收边界 → `../MVP_TECHNICAL_SOLUTION.md`。
 - 设计原型、品牌原图、素材提示词或历史任务记录（Comet、`.scratch`）→ [contexta-resources](https://github.com/Olsondy/contexta-resources) 的 README 目录与迁移表。
+- 字体文件交付、`RENDER_FONTS_DIR` 或服务端渲染字体 → [ADR 0119](../decisions/0119-deliver-fonts-from-public-assets-and-host-mount.md)。
 - 管理端视觉、字体和 Contexta 语义色 → `../contexta-client/DESIGN.md` 仅作为 Client 边界参考；Admin 与 Client 共享 Satoshi 拉丁字体资产和 `.ctxa-type-word` 学习对象语义，但继续独立使用系统中文回退与自身 Zinc/紫色语义令牌，不照搬 Client 色板。
 
 

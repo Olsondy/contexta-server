@@ -34,6 +34,7 @@ export function getObjectStorageProvider(backend?: string): ObjectStorageProvide
   if (selected === 's3') {
     provider = new S3CompatibleObjectStorageProvider({
       endpoint: required(environment.OBJECT_STORAGE_ENDPOINT, 'OBJECT_STORAGE_ENDPOINT'),
+      internalEndpoint: environment.OBJECT_STORAGE_INTERNAL_ENDPOINT,
       region: required(environment.OBJECT_STORAGE_REGION, 'OBJECT_STORAGE_REGION'),
       media: {
         bucket: required(environment.OBJECT_STORAGE_MEDIA_BUCKET, 'OBJECT_STORAGE_MEDIA_BUCKET'),

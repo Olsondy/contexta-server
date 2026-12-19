@@ -1,12 +1,69 @@
 # Contexta Server 单机双环境部署流程
 
 > 状态：部署资产已实现，目标主机验收进度见[路线图](../roadmap/README.md)
-> 更新日期：2026-12-18
+> 更新日期：2026-12-19
 > 决策依据：[ADR 0036](../decisions/0036-adopt-single-host-staged-artifact-deployment.md)、[ADR 0074](../decisions/0074-compile-releases-on-the-developer-machine.md)、[ADR 0075](../decisions/0075-build-release-images-in-wsl-by-default.md)
 
 本文覆盖 Server 从本地开发、Application Release 制作、staging 验收到 production Deployment 的完整主路径。它替换旧的“腾讯云 + GitHub Actions + 服务器 `git pull`”建议。仓库中的 Containerfile、Compose、Nginx、systemd 和部署脚本是可执行基线；完整编译已移出目标 4GB 主机，默认由 WSL 交付完整镜像；重启恢复和真实 Provider 验收仍需单独完成。
 
 目标主机的公网接入状态、变更记录与验收记录保存在私有仓库的[主机操作记录](https://github.com/Olsondy/contexta-resources/blob/main/ops/server/runbooks/deployment-operations.md)。
+
+## 快速部署
+
+在一台新主机上首次部署的命令顺序如下。每一步的前提、取值和注意事项以所链接的章节为准；主机地址、密钥和账号不写在本文。主机上的命令除注明 `sudo` 外，都在 `sudo -iu contexta` 的 shell 中执行。
+
+1. **主机准备**（[6.1](#61-主机文件与配置)）：人工安装 Podman、Compose provider、Nginx、Certbot 等依赖，创建 `contexta` 用户。
+2. **安装主机文件，生成目录与基础设施密钥**（[6.1](#61-主机文件与配置)），在已校验的源码目录执行：
+
+   ```bash
+   sudo bash scripts/deploy/install-host-files.sh
+   sudo -iu contexta /opt/contexta/deploy/scripts/deploy/initialize-host.sh
+   ```
+
+3. **填写配置**：按 [6.1](#61-主机文件与配置) 的映射表，把 `deploy/` 下的模板复制到 `/etc/contexta/` 并逐项填写，mode `600`。
+4. **安装登录地数据与渲染字体**（[登录地数据](#登录地数据)、[服务端渲染字体](#服务端渲染字体)）：
+
+   ```bash
+   /opt/contexta/deploy/scripts/deploy/install-ip-region-data.sh
+   /opt/contexta/deploy/scripts/deploy/install-render-fonts.sh
+   ```
+
+5. **检查主机，初始化数据库与对象存储**（[6.1](#61-主机文件与配置)、[6.2](#62-nginx证书与自动启动)）：
+
+   ```bash
+   /opt/contexta/deploy/scripts/deploy/preflight.sh
+   /opt/contexta/deploy/scripts/deploy/bootstrap-postgres.sh
+   /opt/contexta/deploy/scripts/deploy/bootstrap-garage.sh
+   /opt/contexta/deploy/scripts/deploy/bootstrap-public-assets.sh
+   ```
+
+6. **Nginx 与证书**（[6.2](#62-nginx证书与自动启动)）：先安装 bootstrap 站点并签发证书，再换成 `deploy/nginx/contexta.conf` 与 `deploy/nginx/contexta-assets.conf`，然后执行 `sudo nginx -t && sudo systemctl reload nginx`。
+7. **在开发机制作并上传 Release**（[7.1](#71-可执行命令)）：从已打 tag 的干净 checkout 执行 `pnpm check && pnpm type-check && pnpm test`，再用 `scripts/release/create-source-release.sh` 与 `scripts/release/create-image-release.sh` 生成制品，经 `gh release create` 发布，并上传到主机的 `/srv/contexta/incoming/`。
+8. **准备 Release 并部署 staging**（[7.1](#71-可执行命令)）：
+
+   ```bash
+   /opt/contexta/deploy/scripts/deploy/build-release.sh \
+     /srv/contexta/incoming/contexta-server-vX.Y.Z.tar.gz \
+     /srv/contexta/incoming/contexta-server-vX.Y.Z.sha256 \
+     /srv/contexta/incoming/contexta-server-vX.Y.Z.manifest
+   /opt/contexta/deploy/scripts/deploy/deploy-environment.sh staging vX.Y.Z
+   /opt/contexta/deploy/scripts/deploy/bootstrap-admin.sh \
+     staging /etc/contexta/staging/admin-bootstrap.env
+   ```
+
+9. **staging 验收**：确认 `/health/ready` 通过（[9](#9-启动健康与日常维护)），再按 [7.2](#72-初始化学习奖励参数) 初始化并核对学习奖励参数。
+10. **晋级 production**（[7.1](#71-可执行命令)）：人工确认版本号后执行，然后同样按 7.2 初始化 production 的学习奖励参数：
+
+    ```bash
+    /opt/contexta/deploy/scripts/deploy/deploy-environment.sh \
+      production vX.Y.Z --confirm vX.Y.Z
+    /opt/contexta/deploy/scripts/deploy/bootstrap-admin.sh \
+      production /etc/contexta/production/admin-bootstrap.env
+    ```
+
+11. **启用自动启动**（[6.2](#62-nginx证书与自动启动)）：先 `export XDG_RUNTIME_DIR=/run/user/$(id -u)`，再对 `contexta-infra`、`contexta-staging`、`contexta-production` 三个 user unit 执行 `systemctl --user enable --now`。
+
+之后的版本发布从第 7 步开始；如果 Release 改动了 `scripts/deploy/` 或 `deploy/`，部署 staging 前先按 [7.1](#71-可执行命令) 重新安装主机文件。
 
 ## 1. 术语与范围
 

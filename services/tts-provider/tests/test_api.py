@@ -38,7 +38,7 @@ class StubRuntime:
 
 @pytest.fixture
 def client():
-    settings = Settings(api_key=KEY, max_text_characters=1000, _env_file=None)
+    settings = Settings(api_key=KEY, engine="voxcpm2", max_text_characters=1000, _env_file=None)
     with TestClient(create_app(settings, StubRuntime())) as test_client:
         yield test_client
 
@@ -112,7 +112,7 @@ def test_chunked_request_size_is_bounded(client):
 
 
 def test_busy_is_retryable_and_query_credentials_rejected():
-    settings = Settings(api_key=KEY, _env_file=None)
+    settings = Settings(api_key=KEY, engine="voxcpm2", _env_file=None)
     runtime = StubRuntime()
     runtime.busy = True
     with TestClient(create_app(settings, runtime)) as client:

@@ -63,7 +63,7 @@ contexta-server
 
 ### 可选 GPU TTS Provider
 
-`services/tts-provider/` 与业务代码同仓，但在具备 NVIDIA CUDA 环境的主机以独立 Python 进程部署。它只接受受鉴权的文本与登记音色并返回音频字节，不连接业务数据库、不保存任务或生成音频，不随 Node Application Release 镜像构建。每个进程按 `TTS_ENGINE` 加载 VoxCPM2 或 Qwen3-TTS 之一，两个引擎各用一个 Conda 环境、不同时运行（[ADR 0061](../decisions/0061-select-one-tts-engine-per-provider-process.md)）。模型通过 ModelScope 下载到仓库外的可配置目录，启动验证权重哈希并从本地加载；每个登记音色使用声音设计合成并固定下来的参考音频，选定的版本可在 `services/tts-provider/voices/<engine>/` 随仓库分发并由 `TTS_VOICE_DIR` 读取；长文本在服务内按句合成后拼接为一段完整音频，推理子进程串行处理，超时后终止并重新加载。详细部署和内部 HTTP 协议见[运行手册](../../services/tts-provider/README.md)，边界见 [ADR 0059](../decisions/0059-co-locate-stateless-local-tts-provider.md) 与 [ADR 0060](../decisions/0060-use-designed-voice-references-and-serve-whole-passages.md)。业务 Worker 通过 `contexta-tts-provider` Adapter 调用该服务，Provider 忙碌或重载时在单次调用期限内等待；HTTP 地址仅限本机或局域网，并且只能开放给本地或测试环境。跨机真实联调尚未完成。
+`services/tts-provider/` 与业务代码同仓，但在具备 NVIDIA CUDA 环境的主机以独立 Python 进程部署。它只接受受鉴权的文本与登记音色并返回音频字节，不连接业务数据库、不保存任务或生成音频，不随 Node Application Release 镜像构建。每个进程按 `TTS_ENGINE` 加载 Qwen3-TTS（默认）或 VoxCPM2 之一，两个引擎各用一个 Conda 环境、不同时运行（[ADR 0061](../decisions/0061-select-one-tts-engine-per-provider-process.md)）。模型通过 ModelScope 下载到仓库外的可配置目录，启动验证权重哈希并从本地加载；每个登记音色使用声音设计合成并固定下来的参考音频，选定的版本可在 `services/tts-provider/voices/<engine>/` 随仓库分发并由 `TTS_VOICE_DIR` 读取；长文本在服务内按句合成后拼接为一段完整音频，推理子进程串行处理，超时后终止并重新加载。详细部署和内部 HTTP 协议见[运行手册](../../services/tts-provider/README.md)，边界见 [ADR 0059](../decisions/0059-co-locate-stateless-local-tts-provider.md) 与 [ADR 0060](../decisions/0060-use-designed-voice-references-and-serve-whole-passages.md)。业务 Worker 通过 `contexta-tts-provider` Adapter 调用该服务，Provider 忙碌或重载时在单次调用期限内等待；HTTP 地址仅限本机或局域网，并且只能开放给本地或测试环境。跨机真实联调尚未完成。
 
 ### 可选 CLI Bridge Provider
 

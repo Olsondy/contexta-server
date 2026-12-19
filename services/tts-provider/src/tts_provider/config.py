@@ -24,7 +24,7 @@ class ModelSettings(BaseSettings):
     )
 
     # One engine per process: each runs in its own Conda environment.
-    engine: Engine = "voxcpm2"
+    engine: Engine = "qwen3"
     voxcpm_model_dir: Path = DEFAULT_VOXCPM_MODEL_DIR
     qwen_model_root_dir: Path = DEFAULT_QWEN_MODEL_ROOT_DIR
     voice_dir: Path = DEFAULT_VOICE_DIR

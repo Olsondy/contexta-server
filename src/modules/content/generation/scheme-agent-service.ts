@@ -68,7 +68,7 @@ export async function prepareIntelligentSchemeAgentTurn(
   trace?: SchemeAgentTurnTrace
 }> {
   if (!provider.supportsConfigurableFacts) {
-    throw new ContentServiceError('当前方案模型不支持 agent-turn-output.v1', 'INVALID_STATE')
+    throw new ContentServiceError('当前对话模型不支持 agent-turn-output.v1', 'INVALID_STATE')
   }
   return prepareConfigurableSchemeAgentTurn(
     rawInput,

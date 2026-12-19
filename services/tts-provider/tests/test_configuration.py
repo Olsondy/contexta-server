@@ -24,13 +24,32 @@ def test_download_reuses_configured_directory_without_api_key(
     monkeypatch.setenv("TTS_VOXCPM_MODEL_DIR", str(configured))
     monkeypatch.delenv("TTS_API_KEY", raising=False)
     monkeypatch.setattr(
-        sys, "argv", ["download", "--model-dir", str(selected)] if override else ["download"]
+        sys,
+        "argv",
+        ["download", "--model", "voxcpm2"] + (["--model-dir", str(selected)] if override else []),
     )
     download()
     assert f"Existing verified model: {selected}" in capsys.readouterr().out
     assert not selected.with_name(f".{selected.name}.download").exists()
     if override:
         assert not configured.exists()
+
+
+def test_download_without_model_covers_every_model_of_the_engine(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TTS_ENGINE", "qwen3")
+    monkeypatch.setenv("TTS_QWEN_MODEL_ROOT_DIR", str(tmp_path))
+    for name in ("Qwen3-TTS-12Hz-1.7B-CustomVoice", "Qwen3-TTS-12Hz-1.7B-Base"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "config.json").write_text("{}")
+        (tmp_path / name / "model.safetensors").write_bytes(b"test weights")
+    monkeypatch.setattr(sys, "argv", ["download", "--adopt"])
+    with pytest.raises(SystemExit, match="Qwen3-TTS-12Hz-1.7B-VoiceDesign"):
+        download()
+    assert capsys.readouterr().out.count("Adopted model:") == 2
+    monkeypatch.setattr(sys, "argv", ["download", "--model-dir", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        download()
+    assert "--model-dir needs --model" in capsys.readouterr().err
 
 
 def test_adopting_a_manual_qwen_download_records_its_files(tmp_path, monkeypatch, capsys):
@@ -74,7 +93,7 @@ def test_dotenv_selects_external_model_and_existing_ffmpeg(tmp_path, monkeypatch
         f"TTS_QWEN_MODEL_ROOT_DIR={tmp_path.as_posix()}/Qwen3-TTS\n"
         f"IMAGEIO_FFMPEG_EXE={executable.as_posix()}\n"
     )
-    settings = Settings(api_key="a" * 40, _env_file=config_file)
+    settings = Settings(api_key="a" * 40, engine="voxcpm2", _env_file=config_file)
     assert settings.voxcpm_model_dir == tmp_path / "VoxCPM2"
     assert settings.qwen_model_root_dir == tmp_path / "Qwen3-TTS"
     assert settings.runtime_model_dirs() == [settings.voxcpm_model_dir]

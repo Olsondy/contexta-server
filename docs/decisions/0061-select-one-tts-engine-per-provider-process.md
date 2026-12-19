@@ -1,6 +1,6 @@
 # ADR 0061：本地 TTS Provider 每个进程选择一个引擎
 
-- 状态：已接受；登记的音色范围由 [ADR 0062](0062-ship-american-english-audio-only-for-mvp.md) 修正；Qwen3-TTS 登记的音色由 [ADR 0068](0068-use-one-designed-local-voice-for-all-mvp-audio.md) 修正
+- 状态：已接受；登记的音色范围由 [ADR 0062](0062-ship-american-english-audio-only-for-mvp.md) 修正；Qwen3-TTS 登记的音色由 [ADR 0068](0068-use-one-designed-local-voice-for-all-mvp-audio.md) 修正；默认引擎由本文 2026-12-19 后续调整修正
 - 日期：2026-10-11
 
 ## 背景
@@ -23,3 +23,7 @@ ADR 0059 把本地 Provider 固定为 VoxCPM2。运营需要用同一批文本�
 ## 后果
 
 GPU 主机需要维护两个 Conda 环境，运营人员在生成前要确认启动的是所选供应商对应的引擎，否则请求以 422 失败。同一词本内不应混用两个引擎的音色。Qwen3-TTS 引擎在无 GPU 的开发机上按其 0.1.1 版本的接口实现，尚未实机验证。
+
+## 后续调整：默认引擎改为 Qwen3-TTS（2026-12-19）
+
+`TTS_ENGINE` 的默认值改为 `qwen3`；`voxcpm2` 保持可选，代码与安装方式不变。未传 `-Engine` 时，启动脚本按进程环境变量、`.env`、默认值的顺序确定引擎，再选择对应的 Conda 环境。下载命令不带 `--model` 时下载当前引擎用到的全部模型。

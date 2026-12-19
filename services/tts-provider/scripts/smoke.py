@@ -19,17 +19,20 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:8808")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--voice", help="Voice ID; default: the first voice the service serves")
     args = parser.parse_args()
     key = os.environ["TTS_API_KEY"]
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    voice = args.voice
+    if not voice:
+        request = urllib.request.Request(args.url + "/v1/voices", headers=headers)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            voice = json.load(response)["voices"][0]["id"]
     results = []
     samples = [
-        ("en-us-neutral-v1", "Evidence.", "wav"),
-        ("en-us-neutral-v1", "Analyze.", "mp3"),
-        (
-            "en-us-neutral-v1",
-            "Evidence supports the conclusion. Researchers analyze the results.",
-            "mp3",
-        ),
+        (voice, "Evidence.", "wav"),
+        (voice, "Analyze.", "mp3"),
+        (voice, "Evidence supports the conclusion. Researchers analyze the results.", "mp3"),
     ]
     for _ in range(args.repeat):
         for voice, text, output_format in samples:
@@ -37,7 +40,7 @@ def main():
             request = urllib.request.Request(
                 args.url + "/v1/audio/speech",
                 data=json.dumps({"text": text, "voice": voice, "format": output_format}).encode(),
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                headers=headers,
             )
             with urllib.request.urlopen(request, timeout=210) as response:
                 audio = response.read()

@@ -1,5 +1,25 @@
 # Third-party notices
 
+## Scope
+
+- The source code in this repository is licensed under the [MIT License](LICENSE), except the
+  third-party code listed below, which keeps its own license.
+- The following assets are included so the application runs as deployed. They are **not** covered
+  by the MIT License and are not licensed for reuse in other products:
+  - the Contexta and Edition Loom names, marks and logos (`public/brand/`, `src/components/brand-mark.tsx`);
+  - buddy artwork (`public/buddy-assets/`, `resources/buddies/`);
+  - badge artwork (`public/badge-assets/`, `resources/badges/`);
+  - wordbook cover artwork (`public/wordbook-covers/`, `resources/wordbook-covers/`);
+  - preset learner avatars (`public/avatars/`);
+  - reference voices (`services/tts-provider/voices/`).
+- Fonts are not distributed with this repository ([ADR 0119](docs/decisions/0119-deliver-fonts-from-public-assets-and-host-mount.md)).
+  Satoshi (Indian Type Foundry, Fontshare) and Tsanger YuYang (北京仓耳文字技术有限公司) are used
+  under their own licenses in the deployed Contexta services only; obtain your own copies from
+  [Fontshare](https://www.fontshare.com/fonts/satoshi) and [tsanger.cn](https://www.tsanger.cn/) to
+  use them elsewhere. The synthetic test fonts in `test/fixtures/fonts/` are project-authored and MIT.
+- The word lists in `resources/wordlists/` are licensed under CC BY-SA 4.0, not MIT (see below).
+- Provider logos in `public/provider-icons/` are trademarks of their respective owners (see Lobe Icons below).
+
 ## @_mehrad/lamejs
 
 The server-side WAV-to-MP3 encoder uses `@_mehrad/lamejs@2.0.0`, a TypeScript/ESM
@@ -100,3 +120,52 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## shadcn/ui
+
+The shared components in `src/components/ui/` derive from [shadcn/ui](https://github.com/shadcn-ui/ui)
+(base-nova style), vendored through next-shadcn-dashboard-starter v2.0.0 (see above) and adapted to
+the Contexta design tokens. They are not installed or updated through the shadcn CLI.
+
+MIT License
+
+Copyright (c) 2023 shadcn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Lobe Icons
+
+The provider logos in `public/provider-icons/` are SVG files from [Lobe Icons](https://github.com/lobehub/lobe-icons)
+by LobeHub, licensed under the MIT License. The full license is kept beside the files in
+[`public/provider-icons/LICENSE-lobe-icons.txt`](public/provider-icons/LICENSE-lobe-icons.txt).
+
+The logos are trademarks of their respective owners and are shown only to identify the speech and
+model services an operator can configure. No affiliation with or endorsement by those companies is
+claimed.
+
+## New General Service List and New Academic Word List
+
+`resources/wordlists/ngsl-1.2-stats.csv` and `resources/wordlists/nawl-1.2-alphabetized.txt` are the
+unmodified official downloads (only renamed); sources and checksums are recorded in
+[`resources/wordlists/README.md`](resources/wordlists/README.md). They are licensed under
+[Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/),
+not under the MIT License of this repository.
+
+- New General Service List 1.2 by Browne, C., Culligan, B., and Phillips, J., licensed under CC BY-SA 4.0.
+- New Academic Word List 1.2 by Browne, C., Culligan, B., and Phillips, J., licensed under CC BY-SA 4.0.

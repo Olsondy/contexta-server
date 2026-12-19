@@ -6426,6 +6426,7 @@ describe('configurable Agent persistence', () => {
         createPurpose: boolean
         regenerate?: Record<string, string[]>
         existingWordbookId?: string
+        declineExistingWordbook?: true
         description?: string
       },
     ) {
@@ -6447,6 +6448,7 @@ describe('configurable Agent persistence', () => {
           purposeCode: plan.purposeCode,
           createPurpose: options.createPurpose,
           ...(options.existingWordbookId ? { existingWordbookId: options.existingWordbookId } : {}),
+          ...(options.declineExistingWordbook ? { declineExistingWordbook: true as const } : {}),
           name: plan.suggestedName,
           titleEn: plan.suggestedTitleEn,
           ...(options.description !== undefined ? { description: options.description } : {}),
@@ -6466,6 +6468,7 @@ describe('configurable Agent persistence', () => {
         contentModelVersionId?: string
         regenerateWordIds?: string[]
         existingWordbookId?: string
+        declineExistingWordbook?: true
         description?: string
       },
     ) {
@@ -6482,6 +6485,7 @@ describe('configurable Agent persistence', () => {
             createPurpose: options.createPurpose,
             description: options.description,
             existingWordbookId: options.existingWordbookId,
+            declineExistingWordbook: options.declineExistingWordbook,
             regenerate:
               onlyPurpose && options.regenerateWordIds
                 ? { [onlyPurpose.name]: options.regenerateWordIds }
@@ -6978,9 +6982,12 @@ describe('configurable Agent persistence', () => {
         expect(
           approvedSchemeProposalBodySchema.parse(third.proposal.body).purposePlans[0]?.theme,
         ).toMatchObject({ mode: 'existing', themeId: theme.id, name: theme.name })
-        const thirdExecution = await approveScheme(third, { createPurpose: false })
+        const thirdExecution = await approveScheme(third, {
+          createPurpose: false,
+          declineExistingWordbook: true,
+        })
         expect(thirdExecution.runs).toEqual([])
-        // Declining the proposed wordbook still creates a new one for this scheme.
+        // Declining the proposed wordbook explicitly creates a new one for this scheme.
         const thirdGroup = await batchWordbook(thirdExecution.batch.id)
         expect(thirdGroup).toMatchObject({ members: 1 })
         expect(thirdGroup.wordbookId).not.toBe(firstGroup.wordbookId)
@@ -7144,7 +7151,14 @@ describe('configurable Agent persistence', () => {
         const declined = await proposeScheme(purposeName, ['学术讨论'], [added], {
           targetWordbook: namedReference,
         })
-        const declinedExecution = await approveScheme(declined, { createPurpose: false })
+        // Omitting the suggested wordbook is rejected; declining it must be explicit.
+        await expect(approveScheme(declined, { createPurpose: false })).rejects.toMatchObject({
+          code: 'VALIDATION_FAILED',
+        })
+        const declinedExecution = await approveScheme(declined, {
+          createPurpose: false,
+          declineExistingWordbook: true,
+        })
         const [declinedGroup] = await batchWordbooks(declinedExecution.batch.id)
         expect(declinedGroup?.wordbookId).not.toBe(named.wordbookId)
         expect(declinedGroup?.members).toBe(1)

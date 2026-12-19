@@ -107,6 +107,9 @@ export function purposePlanApproval(
     purposeCode: plan.purposeCode,
     createPurpose: plan.purposeIsNew && draft.newPurposeConfirmed,
     ...(existingWordbook ? { existingWordbookId: existingWordbook.wordbookId } : {}),
+    ...(plan.existingWordbook && !existingWordbook
+      ? { declineExistingWordbook: true as const }
+      : {}),
     name,
     titleEn,
     ...(!existingWordbook ? { description: draft.wordbookDescription.trim() } : {}),

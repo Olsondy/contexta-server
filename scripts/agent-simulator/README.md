@@ -107,7 +107,13 @@ pnpm agent:simulate words --input scripts/agent-simulator/local/words.json
       "createPurpose": true,
       "name": "填写已确认词本名称",
       "titleEn": "填写已确认英文标题",
+      "existingWordbookId": "填写 purposePlans[].existingWordbook.wordbookId，没有 existingWordbook 时删除此字段",
       "selection": { "mode": "explicit_words", "lemmas": ["按该用途确认的顺序填写单词"] },
+      "theme": {
+        "mode": "existing",
+        "themeId": "填写 purposePlans[].theme.themeId",
+        "expectedScopeRevisionId": "填写 purposePlans[].theme.themeScopeRevisionId"
+      },
       "regenerateWordIds": []
     }
   ]
@@ -118,7 +124,7 @@ pnpm agent:simulate words --input scripts/agent-simulator/local/words.json
 pnpm agent:simulate approve --input scripts/agent-simulator/local/approve.json
 ```
 
-此命令即操作者确认，调用现有 `approveGenerationSchemeProposal`，由 Service 复核 hash、Facts、Selection、权限和模型并原子创建 Scheme、词本和 Batch/Run。每项 `purposes` 按对应 `purposePlans` 填写；只有该用途的 `purposeIsNew` 为 true 时才把 `createPurpose` 设为 true，表示操作者确认新建该学习用途。`regenerateWordIds` 列出该用途 `reusableWordIds` 中需要重新生成的词，其余已批准内容默认复用；复用只在同一用途内判断。内容生成模型默认沿用形成方案的对话模型；需要换用其他模型时，在顶层传 `contentModelVersionId`（须是当前允许内容生成的模型版本），规则见 [ADR 0042](../../docs/decisions/0042-use-proposal-conversation-model-for-content-generation.md)。
+此命令即操作者确认，调用现有 `approveGenerationSchemeProposal`，由 Service 复核 hash、Facts、Selection、权限和模型并原子创建 Scheme、词本和 Batch/Run。每项 `purposes` 按对应 `purposePlans` 填写；只有该用途的 `purposeIsNew` 为 true 时才把 `createPurpose` 设为 true，表示操作者确认新建该学习用途。用途带 `existingWordbook` 时二选一：填 `existingWordbookId` 加入该词本，或填 `"declineExistingWordbook": true` 按 `name` 新建词本；两者都缺时确认失败。没有 `existingWordbook` 时两个字段都不填。`theme` 照抄方案卡：`theme.mode` 为 `new` 时改为 `{ "mode": "new", "name": "填写 purposePlans[].theme.name" }`。`regenerateWordIds` 列出该用途 `reusableWordIds` 中需要重新生成的词，其余已批准内容默认复用；复用只在同一用途内判断。内容生成模型默认沿用形成方案的对话模型；需要换用其他模型时，在顶层传 `contentModelVersionId`（须是当前允许内容生成的模型版本），规则见 [ADR 0042](../../docs/decisions/0042-use-proposal-conversation-model-for-content-generation.md)。
 
 `approve` 返回 `groups[]`，每项包含用途执行组 `id`、`purposeCode` 与实际加入或新建的 `wordbookId`，便于在管理端继续查看词本。
 

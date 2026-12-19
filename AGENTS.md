@@ -42,7 +42,7 @@
 
 - 命令以 `package.json` scripts 为准；数据库与管理员初始化见 [`scripts/db/README.md`](scripts/db/README.md)。本地开发固定 `http://127.0.0.1:3100`（不用 `localhost`，避免复用其他项目的 Service Worker），管理端 `/dashboard`，登录 `/login`；Web（`pnpm dev`）与 Worker（`pnpm dev:worker`）分终端运行。
 - 集成测试只连接 `pnpm db:bootstrap:test` 创建的 `contexta_test`，**不得**写入开发库 `contexta`。部分单元测试调用 Python 3 标准库脚本，需 `python3`（Windows 为 `python`）在 PATH。
-- CI（[check.yml](.github/workflows/check.yml)）在每个 PR 上跑 Biome、类型检查、单元测试、真实 PostgreSQL 集成测试、`api:check`、`db:check`、素材校验和完整构建；[源码护栏测试](test/source-guardrails.test.ts)和 Biome 规则覆盖分层、依赖与 UI 约束，失败信息写明改法。commit message 由 `commit-msg` 钩子和 CI 共同检查。
+- CI（[check.yml](.github/workflows/check.yml)）在每个 PR 上跑 Biome、类型检查、单元测试、真实 PostgreSQL 集成测试、`api:check`、`db:check`、素材校验、完整构建和 gitleaks 密钥扫描（规则与已核实的占位值白名单见 [.gitleaks.toml](.gitleaks.toml)）；[源码护栏测试](test/source-guardrails.test.ts)和 Biome 规则覆盖分层、依赖与 UI 约束，失败信息写明改法。commit message 由 `commit-msg` 钩子和 CI 共同检查。
 - 本地只跑与本次改动相称的最小检查，全套交给 CI；同一版本通过后，只有新改动、新失败或未解决的疑点才重跑：
 
 | 本次变更 | 本地验证 |

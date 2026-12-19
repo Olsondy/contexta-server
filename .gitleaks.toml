@@ -1,0 +1,18 @@
+# Secret scanning for CI (`secrets` job in .github/workflows/check.yml): gitleaks default rules
+# plus an allowlist of exact, verified placeholder values. Add an entry only after checking the
+# value is not a real credential; prefer an obviously fake placeholder over a new entry.
+title = "contexta-server"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Verified placeholders"
+condition = "OR"
+regexTarget = "secret"
+regexes = [
+  # BETTER_AUTH_SECRET placeholder that only satisfies env parsing in CI.
+  '''^ci-placeholder-secret-at-least-32-characters-long$''',
+  # Example share token in the API fixtures and their tests (ADR 0103 §2).
+  '''^q8Zt3vN0bW1yR4cK7mXp2A$''',
+]

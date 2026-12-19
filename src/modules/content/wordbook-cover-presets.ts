@@ -8,6 +8,16 @@ export const wordbookCoverPresetKeys = [
   'lamp-mug',
   'brass-scale',
   'glass-prism',
+  'fountain-pen',
+  'chess-pieces',
+  'arch-colonnade',
+  'leather-folio',
+  'wax-letter',
+  'round-table',
+  'potted-olive',
+  'optical-lens',
+  'brass-weights',
+  'ceramic-bowl',
 ] as const
 
 export const wordbookCoverPresetKeySchema = z.enum(wordbookCoverPresetKeys, {
@@ -28,6 +38,16 @@ const presets: Record<
   'lamp-mug': { label: '夜灯书桌', titleTone: 'dark' },
   'brass-scale': { label: '黄铜天平', titleTone: 'dark' },
   'glass-prism': { label: '折光棱镜', titleTone: 'dark' },
+  'fountain-pen': { label: '钢笔墨水', titleTone: 'dark' },
+  'chess-pieces': { label: '双棋对弈', titleTone: 'dark' },
+  'arch-colonnade': { label: '石拱长廊', titleTone: 'dark' },
+  'leather-folio': { label: '皮质手账', titleTone: 'dark' },
+  'wax-letter': { label: '火漆信笺', titleTone: 'dark' },
+  'round-table': { label: '木桌对谈', titleTone: 'dark' },
+  'potted-olive': { label: '陶盆绿植', titleTone: 'dark' },
+  'optical-lens': { label: '机械镜头', titleTone: 'dark' },
+  'brass-weights': { label: '黄铜砝码', titleTone: 'dark' },
+  'ceramic-bowl': { label: '陶碗柑橘', titleTone: 'dark' },
 }
 
 export function wordbookCoverTitleTone(key: WordbookCoverPresetKey) {

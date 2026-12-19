@@ -272,7 +272,7 @@ Certbot renew timer 使用已安装的 deploy hook 先测试再 reload Nginx。�
 
 之后修改 `deploy/nginx/contexta.conf` 时，先备份服务器上的当前站点文件，再用仓库版本替换并执行 `sudo nginx -t && sudo systemctl reload nginx`。服务器站点文件必须与仓库保持一致，不在服务器上单独改动。
 
-预设头像与公开字体由独立入口 `assets.mycontexta.com` 交付：以 `contexta` 用户运行 `scripts/deploy/bootstrap-public-assets.sh`，创建 `public-assets` 桶和只对该桶读写的独立 Key，凭据写入 `/etc/contexta/infra/garage/keys/public-assets.txt`。Garage `s3_web` 只映射到 `127.0.0.1:3902`，Nginx 固定 Host 为 `public-assets.assets.internal`，资源路径不能选择其他 Bucket。站点先安装 `deploy/nginx/contexta-assets-bootstrap.conf`，签发证书后替换为 `deploy/nginx/contexta-assets.conf`，`nginx -t` 通过后 reload；它只公开 `/avatars/` 与 `/fonts/` 的 GET、HEAD、OPTIONS，不承载业务媒体。预设头像用 `scripts/deploy/publish-avatar-presets.py <源目录>` 上传，拒绝覆盖同版本对象。
+预设头像与公开字体由独立入口 `assets.mycontexta.com` 交付：以 `contexta` 用户运行 `scripts/deploy/bootstrap-public-assets.sh`，创建 `public-assets` 桶和只对该桶读写的独立 Key，凭据写入 `/etc/contexta/infra/garage/keys/public-assets.txt`。Garage `s3_web` 只映射到 `127.0.0.1:3902`，Nginx 固定 Host 为 `public-assets.assets.internal`，资源路径不能选择其他 Bucket。站点先安装 `deploy/nginx/contexta-assets-bootstrap.conf`，签发证书后替换为 `deploy/nginx/contexta-assets.conf`，`nginx -t` 通过后 reload；它只公开 `/avatars/` 与 `/fonts/` 的 GET、HEAD、OPTIONS，不承载业务媒体。`/fonts/` 的跨域许可只给两个管理端、本地管理端 `http://127.0.0.1:3100` 和微信小程序（`https://servicewechat.com`），并带 `Vary: Origin`；其他网站不能引用这些字体（ADR 0119）。预设头像用 `scripts/deploy/publish-avatar-presets.py <源目录>` 上传，拒绝覆盖同版本对象。
 
 首个应用环境部署成功、`release.env` 已存在后，在 `sudo -iu contexta` shell 中先 `export XDG_RUNTIME_DIR=/run/user/$(id -u)`，再执行：
 

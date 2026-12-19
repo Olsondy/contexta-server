@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isCalendarDate } from '@/lib/business-calendar'
 
 /** ADR 0096: an operator's high/medium/low call for one Word in one purpose and exact theme. */
 export const learningPriorityLevels = ['high', 'medium', 'low'] as const
@@ -126,6 +127,7 @@ export const setWordsPriorityInputSchema = z
   .superRefine(requireReason)
 
 const archivedFilterSchema = z.enum(['active', 'archived', 'all'])
+const calendarDateSchema = z.string().refine(isCalendarDate, '登记时间无效，请刷新页面')
 const priorityFilterSchema = z.enum([
   ...new Set([...singleScopePriorityFilters, ...multiScopePriorityFilters]),
 ] as [PriorityFilter, ...PriorityFilter[]])
@@ -154,6 +156,8 @@ export const adoptSuggestionsInputSchema = z.discriminatedUnion('mode', [
     purposeId: z.uuid().nullable().default(null),
     themeId: z.uuid().nullable().default(null),
     priority: priorityFilterSchema.default('all'),
+    createdFrom: calendarDateSchema.nullable().default(null),
+    createdTo: calendarDateSchema.nullable().default(null),
   }),
 ])
 export type AdoptSuggestionsInput = z.input<typeof adoptSuggestionsInputSchema>

@@ -33,7 +33,7 @@ const sections = [
   { id: 'buddies', label: '伙伴定义', icon: PawPrint },
   { id: 'badges', label: '勋章定义', icon: Award },
   { id: 'daily-goals', label: '每日目标', icon: Target },
-  { id: 'store', label: '商品', icon: Store },
+  { id: 'store', label: '商品参数', icon: Store },
   { id: 'system', label: '系统参数', icon: Settings2 },
 ] as const
 

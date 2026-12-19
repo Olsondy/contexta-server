@@ -354,6 +354,21 @@ describe('learning priority per purpose, theme and Word', () => {
       ].sort(),
     )
 
+    // The registration date filter narrows the bulk fill exactly as it narrows the list.
+    const beforeRegistration = { createdFrom: '2000-01-01', createdTo: '2000-01-31' }
+    expect(
+      await priority.previewSuggestionFill(
+        { ...all, range: everywhere, ...beforeRegistration },
+        actor(),
+      ),
+    ).toMatchObject({ pairCount: 0 })
+    expect(
+      await priority.adoptLearningPrioritySuggestions(
+        { mode: 'range-unset', purposeId: f.otherPurposeId, ...beforeRegistration },
+        actor(),
+      ),
+    ).toMatchObject({ changedCount: 0 })
+
     const range = await priority.adoptLearningPrioritySuggestions(
       { mode: 'range-unset', purposeId: f.otherPurposeId },
       actor(),

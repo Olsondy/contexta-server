@@ -2,6 +2,7 @@ import { Search } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { z } from 'zod'
+import { DateRangeFilter } from '@/components/date-range-filter'
 import { FilterChips, FilterForm } from '@/components/filter-form'
 import { FilterSelect } from '@/components/filter-select'
 import {
@@ -28,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { businessDateRange, calendarDateParam } from '@/lib/business-calendar'
 import { formatDateTime } from '@/lib/format'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { requireAdminPermission } from '@/modules/auth/service'
@@ -51,6 +53,8 @@ function parseParams(raw: Record<string, string | string[] | undefined>) {
     status: statuses.includes(rawStatus as LearnerAccountStatus)
       ? (rawStatus as LearnerAccountStatus)
       : undefined,
+    from: calendarDateParam(raw.from),
+    to: calendarDateParam(raw.to),
     page: Number.isFinite(page) && page > 0 ? Math.trunc(page) : 1,
   }
 }
@@ -68,7 +72,15 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
   const validAccount = Boolean(accountId && z.uuid().safeParse(accountId).success)
   const entitlementService = createWordbookEntitlementService()
   const [result, learner, entitlements, entitlementWordbooks] = await Promise.all([
-    service.listLearners(params, actor),
+    service.listLearners(
+      {
+        query: params.query,
+        status: params.status,
+        ...businessDateRange(params.from, params.to),
+        page: params.page,
+      },
+      actor,
+    ),
     validAccount ? service.getLearnerDetail(accountId, actor) : null,
     validAccount ? entitlementService.listAccountEntitlements(actor, accountId) : [],
     validAccount ? listEntitlementWordbooks() : [],
@@ -77,6 +89,8 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
   const filterParams: Record<string, string> = {}
   if (params.query) filterParams.q = params.query
   if (params.status) filterParams.status = params.status
+  if (params.from) filterParams.from = params.from
+  if (params.to) filterParams.to = params.to
   const listParams = new URLSearchParams(filterParams)
   if (params.page > 1) listParams.set('page', String(params.page))
   const closeHref = `/dashboard/learners${listParams.size ? `?${listParams}` : ''}`
@@ -85,7 +99,7 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
     next.set('account', id)
     return `/dashboard/learners?${next}`
   }
-  const filtered = Boolean(params.query || params.status)
+  const filtered = Boolean(params.query || params.status || params.from || params.to)
   return (
     <LearnerManagement
       accountId={accountId}
@@ -154,6 +168,13 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
               { value: 'closed', label: '已关闭' },
             ]}
           />
+          <DateRangeFilter
+            key={`${params.from ?? ''}|${params.to ?? ''}`}
+            legend="注册时间"
+            from={params.from}
+            to={params.to}
+            resetParams={['page', 'account', 'tab']}
+          />
         </FilterForm>
         <FilterChips
           resetHref="/dashboard/learners"
@@ -166,6 +187,11 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
               value: params.status ?? '',
               label: `账户状态：${params.status === 'active' ? '正常' : params.status === 'suspended' ? '已停用' : params.status === 'closurePending' ? '待关闭' : '已关闭'}`,
             },
+            {
+              name: ['from', 'to'],
+              value: `${params.from ?? ''}${params.to ?? ''}`,
+              label: `注册时间：${params.from ?? '最早'} 至 ${params.to ?? '今天'}`,
+            },
           ]}
         />
         <div className="rounded-lg border bg-card">
@@ -177,6 +203,7 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
                 <TableHead>登录渠道</TableHead>
                 <TableHead>手机号</TableHead>
                 <TableHead>活动会话</TableHead>
+                <TableHead>注册时间</TableHead>
                 <TableHead>最近认证</TableHead>
                 <TableHead className="text-right">操作</TableHead>
               </TableRow>
@@ -211,6 +238,9 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
                   </TableCell>
                   <TableCell className="tabular-nums">{item.activeSessionCount}</TableCell>
                   <TableCell className="text-muted-foreground tabular-nums">
+                    {formatDateTime(item.createdAt)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground tabular-nums">
                     {item.lastAuthenticatedAt ? formatDateTime(item.lastAuthenticatedAt) : '无记录'}
                   </TableCell>
                   <TableCell className="text-right">
@@ -233,7 +263,7 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
               ))}
               {!result.items.length && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-12 text-center whitespace-normal">
+                  <TableCell colSpan={8} className="py-12 text-center whitespace-normal">
                     <p>
                       {result.total > 0
                         ? '当前页没有学员'

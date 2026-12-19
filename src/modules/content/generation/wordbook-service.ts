@@ -1,5 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 import { getServerEnvironment } from '@/config/env'
@@ -211,6 +225,9 @@ export async function listWordbooks(
     purpose?: string
     archived?: WordbookArchivedFilter
     access?: 'free' | 'paid'
+    /** Inclusive start and exclusive end of the creation time range. */
+    createdFrom?: Date
+    createdBefore?: Date
     page?: number
     pageSize?: number
     /** Every match on one page: the admin list groups by purpose and must not split a group. */
@@ -234,6 +251,8 @@ export async function listWordbooks(
       : undefined,
     archivedCondition(wordbooks.archivedAt, input.archived),
     input.access ? eq(wordbooks.accessTier, input.access) : undefined,
+    input.createdFrom ? gte(wordbooks.createdAt, input.createdFrom) : undefined,
+    input.createdBefore ? lt(wordbooks.createdAt, input.createdBefore) : undefined,
   )
   const listQuery = db
     .select({

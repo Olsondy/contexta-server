@@ -168,6 +168,13 @@ describe('source guardrails', () => {
     ).toEqual([])
   })
 
+  it('picks dates through the shared Calendar pickers', () => {
+    expect(
+      findLines(sourceFiles, /type=["'{]+(date|datetime-local)["'}]/),
+      'Use `DatePicker` or `DateTimePicker` from `@/components/ui` (pass `name` inside forms) instead of a native date input.',
+    ).toEqual([])
+  })
+
   it('uses canonical Tailwind 4 class names', () => {
     const legacy: Record<string, string> = {
       'break-words': 'wrap-break-word',

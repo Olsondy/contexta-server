@@ -67,7 +67,7 @@ describe('command panel destination search (ADR 0054)', () => {
     for (const query of ['商品', '价格', '上架', '下架', 'store']) {
       expect(searchAdminDestinations(query, 'admin').destinations).toContainEqual(
         expect.objectContaining({
-          label: '商品',
+          label: '商品参数',
           parent: '业务配置',
           href: '/dashboard/settings/parameters?section=store',
         }),

@@ -1,3 +1,4 @@
+import { calendarDateParam } from '@/lib/business-calendar'
 import type { WordbookArchivedFilter } from '@/modules/content/generation/wordbook-service'
 import { learningPurposeCodeSchema } from './learning-purpose'
 
@@ -7,6 +8,9 @@ export type WordbookListParams = {
   archived: WordbookArchivedFilter
   /** Free or paid wordbooks only (ADR 0104); absent shows both. */
   access?: 'free' | 'paid'
+  /** Creation date range, `YYYY-MM-DD` business days. */
+  from?: string
+  to?: string
 }
 
 export function parseWordbookListSearchParams(
@@ -23,5 +27,7 @@ export function parseWordbookListSearchParams(
       ? archived
       : 'active') as WordbookArchivedFilter,
     access,
+    from: calendarDateParam(raw.from),
+    to: calendarDateParam(raw.to),
   }
 }

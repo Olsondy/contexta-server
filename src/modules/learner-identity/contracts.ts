@@ -263,7 +263,15 @@ export interface LearnerIdentityService {
     requestId?: string
   }): Promise<LearnerProfile>
   listLearners(
-    input: { query?: string; status?: LearnerAccountStatus; page?: number; pageSize?: number },
+    input: {
+      query?: string
+      status?: LearnerAccountStatus
+      /** Inclusive start and exclusive end of the registration time range. */
+      createdFrom?: Date
+      createdBefore?: Date
+      page?: number
+      pageSize?: number
+    },
     actor: LearnerAdminActor,
   ): Promise<AdminLearnerPage>
   getLearnerDetail(accountId: string, actor: LearnerAdminActor): Promise<AdminLearnerDetail | null>

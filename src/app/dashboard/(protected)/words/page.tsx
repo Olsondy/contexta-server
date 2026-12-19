@@ -12,7 +12,7 @@ import { WordLibraryTable } from '@/components/word-library-table'
 import { WordLibraryTabs } from '@/components/word-library-tabs'
 import { WordReviewSection } from '@/components/word-review-section'
 import { getServerEnvironment } from '@/config/env'
-import { businessDayBounds, isCalendarDate } from '@/lib/business-calendar'
+import { businessDateRange, calendarDateParam } from '@/lib/business-calendar'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { requireAdminPermission } from '@/modules/auth/service'
 import {
@@ -61,11 +61,6 @@ const qualityGradeLabels: Record<WordQualityGradeFilter, string> = {
   unrated: '未评级',
 }
 
-// Hand-edited URLs may carry values no control can produce; ignore them like an unset filter.
-function dateParam(value: string | string[] | undefined) {
-  return typeof value === 'string' && isCalendarDate(value) ? value : undefined
-}
-
 function parseParams(searchParams: Record<string, string | string[] | undefined>) {
   const query = typeof searchParams.q === 'string' ? searchParams.q : ''
   const archived = typeof searchParams.archived === 'string' ? searchParams.archived : undefined
@@ -88,8 +83,8 @@ function parseParams(searchParams: Record<string, string | string[] | undefined>
     contentStatus: contentStatus?.value,
     qualityGrade,
     openReports: searchParams.feedback === 'open',
-    createdFrom: dateParam(searchParams.from),
-    createdTo: dateParam(searchParams.to),
+    createdFrom: calendarDateParam(searchParams.from),
+    createdTo: calendarDateParam(searchParams.to),
     page: Number.isFinite(page) && page > 0 ? Math.trunc(page) : 1,
   }
 }
@@ -149,8 +144,7 @@ export default async function WordsPage({ searchParams }: { searchParams: Search
         qualityGrade: params.qualityGrade,
         openReports: params.openReports,
         // Whole days in the system time zone; the end day is included.
-        createdFrom: params.createdFrom ? businessDayBounds(params.createdFrom).start : undefined,
-        createdBefore: params.createdTo ? businessDayBounds(params.createdTo).end : undefined,
+        ...businessDateRange(params.createdFrom, params.createdTo),
         page: params.page,
       },
       actor,

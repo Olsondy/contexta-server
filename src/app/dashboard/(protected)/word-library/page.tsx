@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react'
 import type { Metadata } from 'next'
 import { type BaseWordPriorityColumn, BaseWordTable } from '@/components/base-word-table'
+import { DateRangeFilter } from '@/components/date-range-filter'
 import { FilterChips, FilterForm } from '@/components/filter-form'
 import { FilterSelect } from '@/components/filter-select'
 import { LearningPrioritySheet } from '@/components/learning-priority-sheet'
@@ -10,6 +11,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { WordDialog } from '@/components/word-dialog'
+import { businessDateRange, calendarDateParam } from '@/lib/business-calendar'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { requireAdminPermission } from '@/modules/auth/service'
 import {
@@ -94,6 +96,8 @@ export default async function WordRegistryPage({
   const query = text('q').trim().slice(0, MAX_WORD_SEARCH_LENGTH)
   const archived: ArchivedFilter =
     raw.archived === 'archived' || raw.archived === 'all' ? raw.archived : 'active'
+  const from = calendarDateParam(raw.from)
+  const to = calendarDateParam(raw.to)
   const rawPage = Number(text('page') || 1)
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1
   const actor = { adminUserId: session.user.id, role: session.user.role }
@@ -110,7 +114,7 @@ export default async function WordRegistryPage({
   const range = { purposeId: purpose?.purposeId ?? null, themeId: theme?.themeId ?? null }
 
   const result = await listBaseWords(
-    { query, archived, page, priorityRange: range, priority },
+    { query, archived, page, priorityRange: range, priority, ...businessDateRange(from, to) },
     actor,
   )
   const canCreate = hasAdminPermission(actor.role, { content: ['create'] })
@@ -121,7 +125,12 @@ export default async function WordRegistryPage({
       range,
       actor,
     ),
-    canUpdate ? previewSuggestionFill({ query, archived, range, priority }, actor) : null,
+    canUpdate
+      ? previewSuggestionFill(
+          { query, archived, range, priority, createdFrom: from, createdTo: to },
+          actor,
+        )
+      : null,
     listWordPronunciationAudio(
       result.items.map((word) => word.id),
       actor,
@@ -133,6 +142,8 @@ export default async function WordRegistryPage({
     ...(purpose ? { purpose: purpose.purposeId } : {}),
     ...(theme ? { theme: theme.themeId } : {}),
     ...(priority !== 'all' ? { priority } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
   }
   const pageParams = { ...filterParams, ...(page > 1 ? { page: String(page) } : {}) }
   const hrefWith = (params: Record<string, string>) =>
@@ -173,7 +184,9 @@ export default async function WordRegistryPage({
       }
     : null
 
-  const hasFilters = Boolean(query || archived !== 'active' || purpose || priority !== 'all')
+  const hasFilters = Boolean(
+    query || archived !== 'active' || purpose || priority !== 'all' || from || to,
+  )
   const isEmptyPage = result.items.length === 0 && result.total > 0
   const filterLabels: Record<string, string> = single ? singleFilterLabels : multiFilterLabels
   const scopeLabel = purpose
@@ -246,6 +259,13 @@ export default async function WordRegistryPage({
                 .filter((value) => value !== 'all')
                 .map((value) => ({ value, label: filterLabels[value] ?? value }))}
             />
+            <DateRangeFilter
+              key={`${from ?? ''}|${to ?? ''}`}
+              legend="登记时间"
+              from={from}
+              to={to}
+              resetParams={['page', 'priorityWord']}
+            />
             <FilterSelect
               name="archived"
               value={archived}
@@ -274,6 +294,8 @@ export default async function WordRegistryPage({
                       purpose: purpose?.purposeId ?? '',
                       theme: theme?.themeId ?? '',
                       priority,
+                      from: from ?? '',
+                      to: to ?? '',
                     },
                   }}
                 />
@@ -298,6 +320,11 @@ export default async function WordRegistryPage({
                   name: 'priority',
                   value: priority === 'all' ? '' : priority,
                   label: `优先级：${filterLabels[priority] ?? priority}`,
+                },
+                {
+                  name: ['from', 'to'],
+                  value: `${from ?? ''}${to ?? ''}`,
+                  label: `登记时间：${from ?? '最早'} 至 ${to ?? '今天'}`,
                 },
                 {
                   name: 'archived',

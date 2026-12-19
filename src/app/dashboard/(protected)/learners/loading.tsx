@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/table'
 
 const rows = ['learner-1', 'learner-2', 'learner-3', 'learner-4', 'learner-5']
-const columns = ['学员', '状态', '登录渠道', '手机号', '活动会话', '最近认证', '操作']
+const columns = ['学员', '状态', '登录渠道', '手机号', '活动会话', '注册时间', '最近认证', '操作']
 
 export default function LearnersLoading() {
   return (
@@ -17,7 +17,7 @@ export default function LearnersLoading() {
       <div className="flex flex-wrap gap-2">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-8 w-36" />
-        <Skeleton className="h-7 w-16" />
+        <Skeleton className="h-8 w-80" />
       </div>
       <div className="rounded-lg border bg-card">
         <Table aria-hidden="true">

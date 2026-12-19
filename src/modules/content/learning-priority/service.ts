@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNull, lt, type SQL, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db/client'
 import {
@@ -11,6 +11,7 @@ import {
   wordLearningPriorityAssessments,
   words,
 } from '@/db/schema'
+import { businessDateRange } from '@/lib/business-calendar'
 import { appendAuditLog, type DbTransaction } from '@/modules/audit/service'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import {
@@ -572,15 +573,21 @@ export type SuggestionRangeFilter = {
   archived: 'active' | 'archived' | 'all'
   range: PriorityRange
   priority: PriorityFilter
+  /** Registration date range, `YYYY-MM-DD` business days. */
+  createdFrom?: string | null
+  createdTo?: string | null
 }
 
 /** The registry's current filter result over all pages, limited to Words that can be set. */
 function rangeWordCondition(filter: SuggestionRangeFilter): SQL | undefined {
   if (filter.archived === 'archived') return sql`false`
+  const { createdFrom, createdBefore } = businessDateRange(filter.createdFrom, filter.createdTo)
   return and(
     isNull(words.archivedAt),
     wordSearchCondition(filter.query),
     priorityWordCondition(filter.range, filter.priority),
+    createdFrom ? gte(words.createdAt, createdFrom) : undefined,
+    createdBefore ? lt(words.createdAt, createdBefore) : undefined,
   )
 }
 
@@ -791,7 +798,13 @@ export async function adoptLearningPrioritySuggestions(
         ...(input.mode === 'scope-words'
           ? { purposeId: input.purposeId, themeId: input.themeId }
           : input.mode === 'range-unset'
-            ? { purposeId: input.purposeId, themeId: input.themeId, priority: input.priority }
+            ? {
+                purposeId: input.purposeId,
+                themeId: input.themeId,
+                priority: input.priority,
+                createdFrom: input.createdFrom,
+                createdTo: input.createdTo,
+              }
             : {}),
       })),
       skippedNoSuggestionCount: plan.noSuggestion,

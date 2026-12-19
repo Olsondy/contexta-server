@@ -406,6 +406,9 @@ export async function listBaseWords(
     archived?: ArchivedFilter
     priorityRange?: PriorityRange
     priority?: PriorityFilter
+    /** Inclusive start and exclusive end of the registration time range. */
+    createdFrom?: Date
+    createdBefore?: Date
     page?: number
     pageSize?: number
   },
@@ -420,6 +423,8 @@ export async function listBaseWords(
       input.priorityRange ?? { purposeId: null, themeId: null },
       input.priority ?? 'all',
     ),
+    input.createdFrom ? gte(words.createdAt, input.createdFrom) : undefined,
+    input.createdBefore ? lt(words.createdAt, input.createdBefore) : undefined,
   ]
 
   const [items, totalRow] = await Promise.all([

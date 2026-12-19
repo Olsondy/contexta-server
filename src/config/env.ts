@@ -69,6 +69,8 @@ const envSchema = z.object({
   OBJECT_STORAGE_BACKEND: z.enum(['local', 's3', 'fake']),
   OBJECT_STORAGE_LOCAL_ROOT: z.string().trim().min(1).default('.local/object-storage'),
   OBJECT_STORAGE_ENDPOINT: httpOriginSchema('OBJECT_STORAGE_ENDPOINT').optional(),
+  // Backend-network origin for server-side object calls (e.g. http://contexta-garage:3900).
+  OBJECT_STORAGE_INTERNAL_ENDPOINT: httpOriginSchema('OBJECT_STORAGE_INTERNAL_ENDPOINT').optional(),
   OBJECT_STORAGE_REGION: z.string().trim().min(1).optional(),
   OBJECT_STORAGE_MEDIA_BUCKET: z.string().trim().min(1).optional(),
   OBJECT_STORAGE_MEDIA_ACCESS_KEY_ID: z.string().trim().min(1).optional(),

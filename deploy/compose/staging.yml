@@ -104,6 +104,8 @@ services:
     command: [node, dist/ops/storage/maintenance.js, cleanup]
     environment:
       DATABASE_MAX_CONNECTIONS: 1
+      # Bulk object calls stay on the backend network, off the public rate-limited endpoint.
+      OBJECT_STORAGE_INTERNAL_ENDPOINT: http://contexta-garage:3900
     healthcheck:
       disable: true
     mem_limit: 320m
@@ -138,6 +140,8 @@ services:
     command: [node, dist/ops/content-migration/operations.js]
     environment:
       DATABASE_MAX_CONNECTIONS: 1
+      # Bulk object calls stay on the backend network, off the public rate-limited endpoint.
+      OBJECT_STORAGE_INTERNAL_ENDPOINT: http://contexta-garage:3900
     volumes:
       - /srv/contexta/state/storage:/run/contexta/storage-state:ro
       - /srv/contexta/staging/object-storage:/var/lib/contexta/object-storage

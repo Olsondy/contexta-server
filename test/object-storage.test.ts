@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { S3Client } from '@aws-sdk/client-s3'
+import { describe, expect, it, vi } from 'vitest'
 import {
   FakeObjectStorageProvider,
   ObjectStorageError,
@@ -96,5 +97,41 @@ describe('Object Storage Provider contract', () => {
     )
     expect(upload.searchParams.has('x-amz-meta-sha256')).toBe(false)
     expect(upload.searchParams.has('x-amz-checksum-crc32')).toBe(false)
+  })
+
+  it('keeps presigned URLs on the public endpoint while server-side calls use the internal one', async () => {
+    const storage = new S3CompatibleObjectStorageProvider({
+      endpoint: 'https://objects.example.test',
+      internalEndpoint: 'http://contexta-garage:3900',
+      region: 'garage',
+      media: { bucket: 'staging-media', accessKeyId: 'media-key', secretAccessKey: 'media-secret' },
+      transfer: {
+        bucket: 'staging-transfer',
+        accessKeyId: 'transfer-key',
+        secretAccessKey: 'transfer-secret',
+      },
+      getUrlTtlSeconds: 120,
+      putUrlTtlSeconds: 90,
+    })
+    const objectKey = 'tts/exports/33333333-3333-4333-8333-333333333333.zip'
+    const access = await storage.presignGet({ bucketRole: 'media', objectKey })
+    expect(new URL(access.url).origin).toBe('https://objects.example.test')
+
+    const hosts: string[] = []
+    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementation(async function (
+      this: S3Client,
+    ) {
+      const endpoint = await this.config.endpoint?.()
+      hosts.push(`${endpoint?.protocol}//${endpoint?.hostname}:${endpoint?.port}`)
+      throw Object.assign(new Error('missing'), { name: 'NotFound' })
+    })
+    try {
+      await expect(storage.getMetadata({ bucketRole: 'media', objectKey })).rejects.toMatchObject({
+        category: 'not_found',
+      })
+    } finally {
+      send.mockRestore()
+    }
+    expect(hosts).toEqual(['http://contexta-garage:3900'])
   })
 })

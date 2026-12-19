@@ -30,7 +30,10 @@ type RoleConfiguration = {
 }
 
 export type S3CompatibleObjectStorageConfiguration = {
+  /** Public origin; presigned URLs reach Client devices and browsers. */
   endpoint: string
+  /** Optional backend-network origin for server-side calls; presigned URLs never use it. */
+  internalEndpoint?: string
   region: string
   media: RoleConfiguration
   transfer: RoleConfiguration
@@ -79,39 +82,39 @@ function mapS3Error(error: unknown): ObjectStorageError {
 
 export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider {
   readonly adapterKey = 's3'
+  /** Server-side reads, writes and deletes. */
   private readonly roles: Record<ObjectStorageBucketRole, RoleClient>
+  /** Presigned URLs, always signed for the public endpoint. */
+  private readonly presignRoles: Record<ObjectStorageBucketRole, RoleClient>
 
   constructor(private readonly configuration: S3CompatibleObjectStorageConfiguration) {
+    this.presignRoles = this.createRoles(configuration.endpoint)
+    this.roles = configuration.internalEndpoint
+      ? this.createRoles(configuration.internalEndpoint)
+      : this.presignRoles
+  }
+
+  private createRoles(endpoint: string): Record<ObjectStorageBucketRole, RoleClient> {
+    const { configuration } = this
     const shared: S3ClientConfig = {
-      endpoint: configuration.endpoint,
+      endpoint,
       region: configuration.region,
       forcePathStyle: true,
       maxAttempts: 2,
       // Presigned uploads do not have a body yet; an automatic empty-body CRC is invalid.
       requestChecksumCalculation: 'WHEN_REQUIRED',
     }
-    this.roles = {
-      media: {
-        bucket: configuration.media.bucket,
-        client: new S3Client({
-          ...shared,
-          credentials: {
-            accessKeyId: configuration.media.accessKeyId,
-            secretAccessKey: configuration.media.secretAccessKey,
-          },
-        }),
-      },
-      transfer: {
-        bucket: configuration.transfer.bucket,
-        client: new S3Client({
-          ...shared,
-          credentials: {
-            accessKeyId: configuration.transfer.accessKeyId,
-            secretAccessKey: configuration.transfer.secretAccessKey,
-          },
-        }),
-      },
-    }
+    const role = (credentials: RoleConfiguration): RoleClient => ({
+      bucket: credentials.bucket,
+      client: new S3Client({
+        ...shared,
+        credentials: {
+          accessKeyId: credentials.accessKeyId,
+          secretAccessKey: credentials.secretAccessKey,
+        },
+      }),
+    })
+    return { media: role(configuration.media), transfer: role(configuration.transfer) }
   }
 
   async putImmutable(
@@ -235,7 +238,7 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
       input.expiresInSeconds,
       this.configuration.getUrlTtlSeconds,
     )
-    const role = this.roles[input.bucketRole]
+    const role = this.presignRoles[input.bucketRole]
     try {
       const url = await getSignedUrl(
         role.client,
@@ -257,7 +260,7 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
       input.expiresInSeconds,
       this.configuration.putUrlTtlSeconds,
     )
-    const role = this.roles[input.bucketRole]
+    const role = this.presignRoles[input.bucketRole]
     try {
       const url = await getSignedUrl(
         role.client,

@@ -80,7 +80,7 @@ export function TaskExecutionRecord({
                 <dd className="wrap-anywhere">{modelName(run.model)}</dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">方案模型</dt>
+                <dt className="text-muted-foreground">原定模型</dt>
                 <dd className="wrap-anywhere">{modelName(schemeModel)}</dd>
               </div>
             </>

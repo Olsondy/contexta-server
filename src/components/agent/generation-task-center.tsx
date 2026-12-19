@@ -821,7 +821,7 @@ export function GenerationTaskCenter({
                   </div>
                   {canViewTechnicalDetails && (
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="text-muted-foreground">方案模型</dt>
+                      <dt className="text-muted-foreground">原定模型</dt>
                       <dd className="min-w-0 wrap-anywhere">
                         {models.find(
                           (model) => model.modelVersionId === selectedBatch.model.modelVersionId,

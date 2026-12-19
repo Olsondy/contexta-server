@@ -1654,7 +1654,7 @@ export function BatchTaskDetails({
                   {repeatRuns.map((run) => run.lemma).join(', ') || '此范围内没有可提交的记录'}
                 </p>
               </Field>
-              <p className="text-sm text-muted-foreground">方案模型：{modelName(batch.model)}</p>
+              <p className="text-sm text-muted-foreground">原定模型：{modelName(batch.model)}</p>
               <Field>
                 <FieldLabel htmlFor={`repeat-model-${batch.id}`}>本次模型</FieldLabel>
                 <Select

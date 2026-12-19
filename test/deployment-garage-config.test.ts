@@ -179,4 +179,29 @@ describe('private Garage deployment contract', () => {
     expect(restore).toContain('storage/maintenance.js verify-live')
     expect(backupTimer).toContain('OnCalendar=*-*-* 04:30:00')
   })
+
+  it('lets only Contexta products load fonts cross-origin from the public assets site (ADR 0119)', async () => {
+    const nginx = await repositoryFile('deploy/nginx/contexta-assets.conf')
+    const fonts = nginx.slice(
+      nginx.indexOf('location ^~ /fonts/'),
+      nginx.indexOf('location / { return 404; }'),
+    )
+    const origins = [
+      ...(
+        nginx.match(/map \$http_origin \$contexta_font_cors_origin \{([^}]*)\}/)?.[1] ?? ''
+      ).matchAll(/"([^"]+)" \$http_origin;/g),
+    ].map(([, origin]) => origin)
+
+    expect(origins.sort()).toEqual([
+      'http://127.0.0.1:3100',
+      'https://admin-staging.mycontexta.com',
+      'https://admin.mycontexta.com',
+      'https://servicewechat.com',
+    ])
+    expect(fonts).toContain(
+      'add_header Access-Control-Allow-Origin $contexta_font_cors_origin always;',
+    )
+    expect(fonts).toContain('add_header Vary Origin always;')
+    expect(fonts).not.toContain('Access-Control-Allow-Origin "*"')
+  })
 })

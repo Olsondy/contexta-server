@@ -61,13 +61,13 @@ contexta-tts-download
 自定义目录时，在本服务 `.env` 中设置 `TTS_VOXCPM_MODEL_DIR`（首次创建方式见下节），例如：
 
 ```dotenv
-TTS_VOXCPM_MODEL_DIR=D:/Resources/MyWorkspace/ai/models/VoxCPM2
+TTS_VOXCPM_MODEL_DIR=D:/models/VoxCPM2
 ```
 
 下载命令和服务加载均读取该配置。也可以只指定本次下载位置：
 
 ```powershell
-contexta-tts-download --model-dir D:\Resources\MyWorkspace\ai\models\VoxCPM2
+contexta-tts-download --model-dir D:\models\VoxCPM2
 ```
 
 目录优先级为：下载命令的 `--model-dir` → 进程环境变量 `TTS_VOXCPM_MODEL_DIR` → 本服务 `.env` 的 `TTS_VOXCPM_MODEL_DIR` → 用户目录下 `.cache/contexta-tts/models/VoxCPM2`。命令参数只改变该次下载位置；使用参数后，启动前也要将 `.env` 的 `TTS_VOXCPM_MODEL_DIR` 设置为同一路径。下载不要求先生成接口密钥；服务启动仍要求有效密钥。

@@ -162,6 +162,8 @@ describe('named existing wordbook on the proposal card', () => {
 
     expect(joined).toMatchObject({ existingWordbookId: '33333333-3333-4333-8333-333333333333' })
     expect(created).not.toHaveProperty('existingWordbookId')
+    expect(joined).not.toHaveProperty('declineExistingWordbook')
+    expect(created).toMatchObject({ declineExistingWordbook: true })
     expect(created).toMatchObject({ name: '雅思核心词', titleEn: 'IELTS Core Words' })
   })
 

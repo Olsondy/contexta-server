@@ -7,6 +7,10 @@
 
 本 ADR 的已有词本建议与确认机制由 [ADR 0091](0091-scope-content-by-purpose-and-source-owned-theme.md) 收窄到同用途、同确切主题；只有已有主题身份已明确时才在该范围匹配词本，不能因词表重叠反推主题。内容复用同样限于 Word／用途／主题，以下正文保留历史范围。
 
+## 后续修订（2026-12-19）
+
+确认卡建议加入已有词本时，确认请求必须明确选择：带 `existingWordbookId` 加入，或带 `declineExistingWordbook: true` 新建，两者都缺时整个确认失败。第 2 节“未带时一律新建”只适用于没有建议的用途，此时不得携带 `declineExistingWordbook`。漏填词本 ID 曾静默新建一本同名词本。管理端取消“加入已有词本”时自动携带该字段，已保存的待确认提案无需迁移。
+
 ## 背景
 
 [ADR 0051](0051-separate-wordbook-learning-purposes-from-content-scenes-and-safeguard-release-replacement.md) 规定方案确认时为每个学习用途新建一本词本。运营人员为已有词条再确认一份方案（例如只是想重新生成其中几个词的内容）时，同一用途下会多出一本词本：

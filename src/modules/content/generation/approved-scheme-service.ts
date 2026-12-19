@@ -746,9 +746,18 @@ export async function approveGenerationSchemeProposal(rawInput: unknown, actor: 
         const purposeCode = purposeCodes[index] as string
         const entry = approvedPurposes.find((candidate) => candidate.purposeCode === purposeCode)
         if (!entry) throw new ContentServiceError('确认的词本与方案中的学习用途不一致', 'CONFLICT')
-        const proposed = body.data.purposePlans.find(
-          (plan) => plan.purposeCode === purposeCode,
-        )?.theme
+        const plan = body.data.purposePlans.find(
+          (candidate) => candidate.purposeCode === purposeCode,
+        )
+        // A suggested wordbook is joined or declined explicitly, never dropped by omission (ADR 0065).
+        if (plan?.existingWordbook && !entry.existingWordbookId && !entry.declineExistingWordbook)
+          throw new ContentServiceError(
+            `请确认是否加入已有词本“${plan.existingWordbook.name}”`,
+            'VALIDATION_FAILED',
+          )
+        if (!plan?.existingWordbook && entry.declineExistingWordbook)
+          throw new ContentServiceError('方案没有建议加入已有词本', 'VALIDATION_FAILED')
+        const proposed = plan?.theme
         if (!entry.theme || !proposed)
           throw new ContentServiceError('方案缺少已确认的内容主题，请重新生成方案', 'INVALID_STATE')
         let theme: NonNullable<Awaited<ReturnType<typeof getContentTheme>>>

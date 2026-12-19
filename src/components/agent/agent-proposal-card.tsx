@@ -105,6 +105,7 @@ export function AgentProposalCard({
       purposeCode: string
       createPurpose: boolean
       existingWordbookId?: string
+      declineExistingWordbook?: true
       name: string
       titleEn: string
       selection:

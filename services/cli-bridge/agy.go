@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,53 +27,151 @@ var (
 	sessionIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$`)
 )
 
+// agyPool keeps one ACP engine per concurrency slot. Each engine serves one call at a
+// time because its RPC reader matches a single pending request. All engines share the
+// dedicated CLI home, so the Windows conversation sweep runs only while the pool holds
+// every engine.
+type agyPool struct {
+	cfg     config
+	idle    chan *agyEngine
+	engines []*agyEngine
+	mu      sync.Mutex
+	sweep   *time.Timer
+	closed  bool
+}
+
 type agyEngine struct {
 	cfg             config
-	gate            chan struct{}
 	process         *rpcProcess
 	printMode       bool
 	pendingCleanups map[string]struct{}
-	idleCleanup     *time.Timer
+	requestSweep    func()
 	readyHealth     healthResponse
 	healthExpiresAt time.Time
 }
 
-func newAgyEngine(cfg config) *agyEngine {
-	engine := &agyEngine{
-		cfg: cfg, gate: make(chan struct{}, 1), printMode: cfg.agyPrint,
-		pendingCleanups: make(map[string]struct{}),
+func newAgyPool(cfg config) *agyPool {
+	size := max(cfg.concurrency, 1)
+	pool := &agyPool{cfg: cfg, idle: make(chan *agyEngine, size)}
+	for range size {
+		engine := &agyEngine{
+			cfg: cfg, printMode: cfg.agyPrint,
+			pendingCleanups: make(map[string]struct{}), requestSweep: pool.scheduleSweep,
+		}
+		pool.engines = append(pool.engines, engine)
+		pool.idle <- engine
 	}
 	if cfg.agyCleanupIdle > 0 {
-		engine.gate <- struct{}{}
-		engine.sweepConversationFiles()
-		<-engine.gate
+		pool.sweepFiles()
 	}
-	return engine
+	return pool
 }
 
-func (e *agyEngine) acquire(ctx context.Context) bool {
+func (p *agyPool) take(ctx context.Context) *agyEngine {
 	select {
-	case e.gate <- struct{}{}:
+	case engine := <-p.idle:
 		if ctx.Err() == nil {
-			return true
+			return engine
 		}
-		<-e.gate
+		p.idle <- engine
 	case <-ctx.Done():
 	}
-	return false
+	return nil
 }
 
-func (e *agyEngine) close() {
-	e.gate <- struct{}{}
-	defer func() { <-e.gate }()
-	e.resetACP()
-	e.cancelIdleCleanup()
+func (p *agyPool) health(ctx context.Context) healthResponse {
+	engine := p.take(ctx)
+	if engine == nil {
+		return healthResponse{
+			metadata:  metadata{Engine: "agy", AuthMode: p.cfg.authMode, UpstreamIdentity: p.cfg.upstreamIdentity},
+			Readiness: "cli_unavailable",
+		}
+	}
+	defer func() { p.idle <- engine }()
+	return engine.health(ctx)
+}
+
+func (p *agyPool) generate(ctx context.Context, req generateRequest) (generateResponse, *apiError) {
+	engine := p.take(ctx)
+	if engine == nil {
+		return generateResponse{}, timeoutError()
+	}
+	defer func() { p.idle <- engine }()
+	return engine.generate(ctx, req)
+}
+
+// close waits for running calls, then stops every ACP process and removes what remains.
+func (p *agyPool) close() {
+	p.mu.Lock()
+	p.closed = true
+	if p.sweep != nil {
+		p.sweep.Stop()
+	}
+	p.mu.Unlock()
+	for range p.engines {
+		<-p.idle
+	}
+	for _, engine := range p.engines {
+		engine.resetACP()
+	}
+	if p.cfg.agyCleanupIdle > 0 {
+		removeAgyConversationFiles(p.cfg.loginDir)
+	}
+	for _, engine := range p.engines {
+		p.idle <- engine
+	}
+}
+
+// scheduleSweep (re)starts the idle countdown before the Windows conversation sweep.
+func (p *agyPool) scheduleSweep() {
+	if p.cfg.agyCleanupIdle <= 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
+	if p.sweep != nil {
+		p.sweep.Stop()
+	}
+	p.sweep = time.AfterFunc(p.cfg.agyCleanupIdle, p.sweepWhenIdle)
+}
+
+// sweepWhenIdle removes conversation files only after stopping every ACP process, because
+// Windows keeps an open conversation database locked and the sweep removes all of them.
+func (p *agyPool) sweepWhenIdle() {
+	held := make([]*agyEngine, 0, len(p.engines))
+	defer func() {
+		for _, engine := range held {
+			p.idle <- engine
+		}
+	}()
+	for range p.engines {
+		select {
+		case engine := <-p.idle:
+			held = append(held, engine)
+		default:
+			p.scheduleSweep()
+			return
+		}
+	}
+	for _, engine := range held {
+		engine.stopACP()
+	}
+	p.sweepFiles()
+}
+
+func (p *agyPool) sweepFiles() {
+	if !removeAgyConversationFiles(p.cfg.loginDir) {
+		p.scheduleSweep()
+	}
 }
 
 func (e *agyEngine) resetACP() {
 	e.stopACP()
 	if e.cfg.agyCleanupIdle > 0 {
-		e.sweepConversationFiles()
+		e.requestSweep()
 		return
 	}
 	if len(e.pendingCleanups) == 0 {
@@ -99,34 +198,6 @@ func (e *agyEngine) stopACP() {
 		e.process.close()
 		e.process = nil
 		e.healthExpiresAt = time.Time{}
-	}
-}
-
-func (e *agyEngine) scheduleIdleCleanup() {
-	e.cancelIdleCleanup()
-	// The timer and ACP process are both protected by the generation gate.
-	var timer *time.Timer
-	timer = time.AfterFunc(e.cfg.agyCleanupIdle, func() {
-		e.gate <- struct{}{}
-		defer func() { <-e.gate }()
-		if e.idleCleanup == timer {
-			e.resetACP()
-		}
-	})
-	e.idleCleanup = timer
-}
-
-func (e *agyEngine) cancelIdleCleanup() {
-	if e.idleCleanup != nil {
-		e.idleCleanup.Stop()
-		e.idleCleanup = nil
-	}
-}
-
-func (e *agyEngine) sweepConversationFiles() {
-	e.cancelIdleCleanup()
-	if !removeAgyConversationFiles(e.cfg.loginDir) {
-		e.scheduleIdleCleanup()
 	}
 }
 
@@ -159,10 +230,6 @@ func (e *agyEngine) health(ctx context.Context) healthResponse {
 		metadata:  metadata{Engine: "agy", AuthMode: e.cfg.authMode, UpstreamIdentity: e.cfg.upstreamIdentity},
 		Readiness: "cli_unavailable",
 	}
-	if !e.acquire(ctx) {
-		return result
-	}
-	defer func() { <-e.gate }()
 	if e.process != nil {
 		select {
 		case <-e.process.stopped:
@@ -270,10 +337,6 @@ func (p *rpcProcess) denyAgentRequest(ctx context.Context, event rpcMessage) err
 }
 
 func (e *agyEngine) generate(ctx context.Context, req generateRequest) (generateResponse, *apiError) {
-	if !e.acquire(ctx) {
-		return generateResponse{}, timeoutError()
-	}
-	defer func() { <-e.gate }()
 	work, err := e.workspace()
 	if err != nil {
 		return generateResponse{}, internalError()
@@ -423,11 +486,7 @@ func (s agySession) noThinkingOption() string {
 
 func (e *agyEngine) cleanConversation(work workspace, binary, id string) {
 	if e.cfg.agyCleanupIdle > 0 {
-		if e.process != nil {
-			e.scheduleIdleCleanup()
-		} else {
-			e.sweepConversationFiles()
-		}
+		e.requestSweep()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agyCleanupTimeout)

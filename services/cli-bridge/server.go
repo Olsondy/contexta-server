@@ -115,7 +115,7 @@ func newHandler(cfg config) (*bridgeHandler, error) {
 
 	var engine generationEngine = newCodexAppPool(cfg)
 	if cfg.engine == "agy" {
-		engine = newAgyEngine(cfg)
+		engine = newAgyPool(cfg)
 	}
 	s := &bridge{
 		engine: engine,

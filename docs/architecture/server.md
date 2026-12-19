@@ -67,7 +67,7 @@ contexta-server
 
 ### 可选 CLI Bridge Provider
 
-`services/cli-bridge/` 是独立构建的 Go 运行单元，按 [ADR 0116](../decisions/0116-reach-client-only-models-through-a-cli-bridge.md) 为离线内容生成提供官方 CLI 调用。每个实例绑定一种引擎和一个上游账号，HTTP 监听限回环或私网地址，使用 Bearer 令牌鉴权。Codex 优先按并发数常驻 app-server 进程，每个进程一次处理一个调用并为其创建临时线程，启动不可用时回退到 `codex exec`。Antigravity 优先使用 ACP 会话。调用预算包含排队，常驻会话超时后先发协议取消，超出宽限期再终止 CLI 进程树。Bridge 不连接业务数据库、不保存生成内容，独立于 Web／Worker 构建及应用镜像。配置、开发启动和 HTTP 契约见 [CLI Bridge 运行手册](../../services/cli-bridge/README.md)。
+`services/cli-bridge/` 是独立构建的 Go 运行单元，按 [ADR 0116](../decisions/0116-reach-client-only-models-through-a-cli-bridge.md) 为离线内容生成提供官方 CLI 调用。每个实例绑定一种引擎和一个上游账号，HTTP 监听限回环或私网地址，使用 Bearer 令牌鉴权。Codex 优先按并发数常驻 app-server 进程，每个进程一次处理一个调用并为其创建临时线程，启动不可用时回退到 `codex exec`。Antigravity 同样按并发数常驻 ACP 进程，每次调用开新会话。调用预算包含排队，常驻会话超时后先发协议取消，超出宽限期再终止 CLI 进程树。Bridge 不连接业务数据库、不保存生成内容，独立于 Web／Worker 构建及应用镜像。配置、开发启动和 HTTP 契约见 [CLI Bridge 运行手册](../../services/cli-bridge/README.md)。
 
 ### PostgreSQL
 

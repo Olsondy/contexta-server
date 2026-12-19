@@ -131,9 +131,6 @@ func loadConfig(envFile string) (config, error) {
 	default:
 		return cfg, errors.New("CLI_BRIDGE_CODEX_PROMPT_MODE must be system or wrap")
 	}
-	if cfg.engine == "agy" && cfg.concurrency != 1 {
-		return cfg, errors.New("the agy engine supports one active session")
-	}
 	return cfg, cfg.configureAuth()
 }
 

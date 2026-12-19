@@ -1,6 +1,6 @@
 {
   "style": "hand-drawn-tinted-paper",
-  "count": 6,
+  "count": 16,
   "items": [
     {
       "id": "arch-book",
@@ -204,6 +204,346 @@
         "height": 300,
         "bytes": 788,
         "sha256": "6783157f2f4604c39f77a64a54d0261a7c7657f377f9489bd3a8d78ddd90caf3"
+      }
+    },
+    {
+      "id": "fountain-pen",
+      "label": "钢笔墨水",
+      "titleTone": "dark",
+      "paperColor": "#c8c0b4",
+      "master": {
+        "file": "masters/fountain-pen.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 44142,
+        "sha256": "51d9eff60a7b3740a857647866fcf9b731c5925a553fe278351d87754b0ac16c"
+      },
+      "display": {
+        "file": "webp/fountain-pen.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 30756,
+        "sha256": "fa3775458c488555d4d423d7c64da8cbe0ab66266eb30c393dabc8596ca8ed5a"
+      },
+      "card": {
+        "file": "webp/fountain-pen-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6086,
+        "sha256": "986904b10a107021e74eb61b28e25297a9bda8fa524376e51ad69811e1bb0a86"
+      },
+      "thumbnail": {
+        "file": "webp/fountain-pen-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1772,
+        "sha256": "c1bc56058e7ff4fec79c02cd15f724eb8f492cc76805be220a65fcac86e78b0b"
+      }
+    },
+    {
+      "id": "chess-pieces",
+      "label": "双棋对弈",
+      "titleTone": "dark",
+      "paperColor": "#b9bfc2",
+      "master": {
+        "file": "masters/chess-pieces.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 39140,
+        "sha256": "825aed95a1bfa08db1f6dced54228c3b782e36f255356dc61640f20cd318daa1"
+      },
+      "display": {
+        "file": "webp/chess-pieces.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 26898,
+        "sha256": "3d61afc42653c2837526cde33d738fc565acef6f5f752377a9a8d28b61c6d2c2"
+      },
+      "card": {
+        "file": "webp/chess-pieces-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 5474,
+        "sha256": "50db2f3c1ac030e7f4241e497edbad5adadbd1cfb0434b964d29b4e225217092"
+      },
+      "thumbnail": {
+        "file": "webp/chess-pieces-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1688,
+        "sha256": "62c21198868426a988238cbf05754946b57224c36e11b3b13a5bf2ce06c2a984"
+      }
+    },
+    {
+      "id": "arch-colonnade",
+      "label": "石拱长廊",
+      "titleTone": "dark",
+      "paperColor": "#c6bab0",
+      "master": {
+        "file": "masters/arch-colonnade.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 52944,
+        "sha256": "5893167ac924143a22ccc6876f1fd2871196ce3a0225b36541a3f074f7a3ca2b"
+      },
+      "display": {
+        "file": "webp/arch-colonnade.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 34188,
+        "sha256": "6ed6b75f2ddea78122703042def4690df4ae5cc0dc8deb90831619cc8e0cfbc1"
+      },
+      "card": {
+        "file": "webp/arch-colonnade-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6024,
+        "sha256": "9a8b1ca195b38fbbdfe8f7971e53a865cc6548fee413bd1e43eac738f6d89f68"
+      },
+      "thumbnail": {
+        "file": "webp/arch-colonnade-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1656,
+        "sha256": "6d077df4787635ea611915b72ff5aa68fdd3e08e1ee2c73a211139f14725913f"
+      }
+    },
+    {
+      "id": "leather-folio",
+      "label": "皮质手账",
+      "titleTone": "dark",
+      "paperColor": "#b8c2be",
+      "master": {
+        "file": "masters/leather-folio.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 55324,
+        "sha256": "773ac4341ea4d7f3621d64fee754115cef427dfd7c676d4ce3dd47f7b4696b67"
+      },
+      "display": {
+        "file": "webp/leather-folio.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 33334,
+        "sha256": "dc631ffb0eef331c59eaf474d86bc7141a62bcd3c33bfb157100cfa0d89f3832"
+      },
+      "card": {
+        "file": "webp/leather-folio-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6558,
+        "sha256": "05421c11c10a5b9f76cd7cd2c1d3c6f65d035317a491a5dd5e6b082432b20f99"
+      },
+      "thumbnail": {
+        "file": "webp/leather-folio-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1846,
+        "sha256": "1bf09837d86bcf22e9ee401b20253a6fca9078e387c092d081d54e9bf24c7cc8"
+      }
+    },
+    {
+      "id": "wax-letter",
+      "label": "火漆信笺",
+      "titleTone": "dark",
+      "paperColor": "#cbbdb7",
+      "master": {
+        "file": "masters/wax-letter.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 46706,
+        "sha256": "ccb52666bcc70da34f08b1c43d715c1ec83db663758210628c0bb7674f1d4c52"
+      },
+      "display": {
+        "file": "webp/wax-letter.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 31330,
+        "sha256": "4bc7ed58a4c1d49f7e4d0e3ede43241425b7993ee6d192d2087b20c46bab4be5"
+      },
+      "card": {
+        "file": "webp/wax-letter-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6612,
+        "sha256": "42f09262ad74f69ab671738bafdfa1f498a967c7dd70dc043c3d95c2a95cc3c5"
+      },
+      "thumbnail": {
+        "file": "webp/wax-letter-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 2072,
+        "sha256": "b803b733cc98adee06c933c669be1323d920c305db63f1560ef4a6e83fdfc062"
+      }
+    },
+    {
+      "id": "round-table",
+      "label": "木桌对谈",
+      "titleTone": "dark",
+      "paperColor": "#c0c2b8",
+      "master": {
+        "file": "masters/round-table.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 42492,
+        "sha256": "939cd05f0b57a024e7f343d5232fd884d9f27c7034d0a5e30784224ed92d67ae"
+      },
+      "display": {
+        "file": "webp/round-table.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 29486,
+        "sha256": "1165222d318f3e5dafafd37ad2cd8970a4eeba3c7ab252020e23b4aa9427632a"
+      },
+      "card": {
+        "file": "webp/round-table-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6000,
+        "sha256": "c171e7c518564f21cd0d1a224249f0a666a6b30aa0c79fd30dc1cab71b31b398"
+      },
+      "thumbnail": {
+        "file": "webp/round-table-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1740,
+        "sha256": "f4cd94511f12b7e98ce826d624bf29a03da44b877e6e760b2d28585c32b5d64e"
+      }
+    },
+    {
+      "id": "potted-olive",
+      "label": "陶盆绿植",
+      "titleTone": "dark",
+      "paperColor": "#c2c7bd",
+      "master": {
+        "file": "masters/potted-olive.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 38040,
+        "sha256": "31cf5ea292b76c4600c379cb9aaea398578ed9ec143ae93b9fa8c3190db0b3ed"
+      },
+      "display": {
+        "file": "webp/potted-olive.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 26998,
+        "sha256": "055618cbb8b88e5cf00caf99e5bd323d32587df795103cfedc7b76224501be5f"
+      },
+      "card": {
+        "file": "webp/potted-olive-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 5590,
+        "sha256": "f336f4060117490ab50859190a1a5ad35151c5c4e2e2b44ef7914031336b603b"
+      },
+      "thumbnail": {
+        "file": "webp/potted-olive-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1642,
+        "sha256": "0cb62f75bc7994439f78ed0bbc145fe3a7d09e273c811cc274e541da33177acc"
+      }
+    },
+    {
+      "id": "optical-lens",
+      "label": "机械镜头",
+      "titleTone": "dark",
+      "paperColor": "#b5bec6",
+      "master": {
+        "file": "masters/optical-lens.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 58406,
+        "sha256": "259bff96fcd0c23feb9882da22d56c6e478ef7dbf4ee87c305966ec850ecc3c6"
+      },
+      "display": {
+        "file": "webp/optical-lens.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 41416,
+        "sha256": "b52d686e9b3ca5f78f334a96790af2b4f0788bb8fd840792f85b23b740de06d5"
+      },
+      "card": {
+        "file": "webp/optical-lens-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 8090,
+        "sha256": "9dc4e55a4796c6589f2bb5393cbb55dfe24a893815620536e77449a43adc2043"
+      },
+      "thumbnail": {
+        "file": "webp/optical-lens-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 2194,
+        "sha256": "d6ceb7e4daf4295bddfb28e2731a0aac005500a5dc44c4a083d05e28786a0e2f"
+      }
+    },
+    {
+      "id": "brass-weights",
+      "label": "黄铜砝码",
+      "titleTone": "dark",
+      "paperColor": "#c7bfb2",
+      "master": {
+        "file": "masters/brass-weights.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 43782,
+        "sha256": "13fe497390dface467cc8f0f8fe78c5ee2bd338232da7cb96b0485b40262189e"
+      },
+      "display": {
+        "file": "webp/brass-weights.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 27240,
+        "sha256": "dc32bfb21bb27d6c5d908f2cc2dbfca00a84b32cceb17b41641b52795dcf4aa1"
+      },
+      "card": {
+        "file": "webp/brass-weights-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 5222,
+        "sha256": "4d95972f0fcaa0cc77538bf771b6c7980c2df6d4288d931442364808699bbb60"
+      },
+      "thumbnail": {
+        "file": "webp/brass-weights-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1678,
+        "sha256": "b031c112881b39f30f4b9aeec2f5c15a690704dc0bee331421e4d557bdef3e6f"
+      }
+    },
+    {
+      "id": "ceramic-bowl",
+      "label": "陶碗柑橘",
+      "titleTone": "dark",
+      "paperColor": "#c9bfb4",
+      "master": {
+        "file": "masters/ceramic-bowl.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 49258,
+        "sha256": "1450b96f7dbaab7a265bcc15e27982378d7f57acdb7821047ecf3c1870f701a1"
+      },
+      "display": {
+        "file": "webp/ceramic-bowl.webp",
+        "width": 1008,
+        "height": 1440,
+        "bytes": 31700,
+        "sha256": "7325ac7bd9944925676a0759715d91d6b6b117fb1ba4a6eaa8a3c261d4b49de6"
+      },
+      "card": {
+        "file": "webp/ceramic-bowl-card.webp",
+        "width": 420,
+        "height": 600,
+        "bytes": 6350,
+        "sha256": "15df3383688674e0ec709016a8dc834395f8824f5aaaafbfdfc5e90c7d59c977"
+      },
+      "thumbnail": {
+        "file": "webp/ceramic-bowl-thumb.webp",
+        "width": 210,
+        "height": 300,
+        "bytes": 1988,
+        "sha256": "1b47827607746c206a8d27c1e2f59bac45bc7f343e8f09f6f4c2f5192fc52dce"
       }
     }
   ]

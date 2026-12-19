@@ -194,9 +194,12 @@ describe('private Garage deployment contract', () => {
 
     expect(origins.sort()).toEqual([
       'http://127.0.0.1:3100',
+      'http://127.0.0.1:5173',
       'https://admin-staging.mycontexta.com',
       'https://admin.mycontexta.com',
+      'https://mycontexta.com',
       'https://servicewechat.com',
+      'https://www.mycontexta.com',
     ])
     expect(fonts).toContain(
       'add_header Access-Control-Allow-Origin $contexta_font_cors_origin always;',

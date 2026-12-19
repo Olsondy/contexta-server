@@ -24,7 +24,7 @@
 
 ### 2. 浏览器从公开资源入口加载
 
-`globals.css` 的五条 Satoshi `@font-face` 只引用 `https://assets.mycontexta.com/fonts/satoshi-latin-<字重>-normal.woff2`，不再提供 WOFF 回退。CSP `font-src` 加入 `publicAssetsOrigin`。护栏要求 `globals.css` 中的字体地址都以该 Origin 开头。资源站 `/fonts/` 的跨域许可只给管理端、本地管理端与微信小程序（`servicewechat.com`），不再是 `*`，避免成为其他网站可引用的字体服务。
+`globals.css` 的五条 Satoshi `@font-face` 只引用 `https://assets.mycontexta.com/fonts/satoshi-latin-<字重>-normal.woff2`，不再提供 WOFF 回退。CSP `font-src` 加入 `publicAssetsOrigin`。护栏要求 `globals.css` 中的字体地址都以该 Origin 开头。资源站 `/fonts/` 的跨域许可只给管理端、官网（`mycontexta.com`，同样不在仓库里放字体）、本地开发端与微信小程序（`servicewechat.com`），不再是 `*`，避免成为其他网站可引用的字体服务。
 
 ### 3. 服务端从主机目录读取，照搬 ip2region 的方式
 

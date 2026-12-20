@@ -911,7 +911,7 @@ export function AgentWorkbench({
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
-        <nav className="grid gap-1" aria-labelledby={headingId}>
+        <nav className="grid grid-cols-1 gap-1" aria-labelledby={headingId}>
           {!data.selectedConversation ? (
             <div
               aria-current="page"

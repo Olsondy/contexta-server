@@ -71,7 +71,7 @@ export function ConversationListItem({
   }
 
   return (
-    <div className="group/conversation relative">
+    <div className="group/conversation relative min-w-0">
       <button
         type="button"
         aria-current={current ? 'page' : undefined}

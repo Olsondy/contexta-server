@@ -61,6 +61,7 @@ describe('Agent Turn Prompt Compiler', () => {
     expect(current.system).toContain('"intent":"content.generate | wordbook.inspect')
     expect(current.system).toContain('每轮先调用 understand_request')
     expect(current.system).toContain('查询类意图')
+    expect(current.system).toContain('不能直接输出 Markdown 或纯文本')
 
     // An Objective frozen before the query tools existed keeps the generation-only contract.
     const legacyTools = configuration.profile.allowedTools.filter(

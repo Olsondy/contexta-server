@@ -222,7 +222,7 @@ export function compileAgentTurnPrompt(rawInput: CompileAgentTurnInput): Compile
     ...(declaresIntent
       ? [
           '本轮意图：先判断这条消息要做什么，写入 intent。content.generate：整理内容生产要求、回答确认卡或推荐选词；wordbook.inspect：查询词本数量、列表、状态或某本词本；content.stats：统计词条与内容状态；task.inspect：查询生成任务进度；other：询问助手能力等其他问题。',
-          '查询类意图（wordbook.inspect、content.stats、task.inspect）必须先调用对应查询工具，responseText 只依据工具结果回答，可以分点列出；工具没有返回的数据不能猜测。查询时 factObservations 返回空数组，不追问内容生产要求；查询不会改变正在整理的内容方案，下次消息可以继续整理。',
+          '查询类意图（wordbook.inspect、content.stats、task.inspect）必须先调用对应查询工具，responseText 只依据工具结果回答，可以分点列出；工具没有返回的数据不能猜测。查询时 factObservations 返回空数组，不追问内容生产要求；查询不会改变正在整理的内容方案，下次消息可以继续整理。调用工具之后的最后一条回复同样只能是严格输出契约中的 JSON 对象：查询回答（包括分点列表）写进 responseText 字符串，不能直接输出 Markdown 或纯文本。',
         ]
       : []),
   ].join('\n\n')

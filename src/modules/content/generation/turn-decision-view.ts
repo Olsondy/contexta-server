@@ -8,6 +8,7 @@ import {
   presentGenerationTaskStatus,
 } from '@/modules/content/generation/operator-presentation'
 import type { SchemeAgentTurnTrace } from '@/modules/content/generation/scheme-chat-contracts'
+import { toolStepOutcome } from './agent-process-steps'
 
 /**
  * The trace decision view (ADR 0053 §5): what the agent concluded and which tools it used,
@@ -16,6 +17,9 @@ import type { SchemeAgentTurnTrace } from '@/modules/content/generation/scheme-c
  */
 
 export const traceToolLabels: Readonly<Record<string, string>> = {
+  understand_request: '复述理解',
+  list_wordbooks: '列出词本',
+  list_tasks: '列出生成任务',
   get_content_standard: '读取内容标准',
   list_content_capabilities: '列出内容能力',
   get_scheme_context: '读取方案上下文',
@@ -467,6 +471,12 @@ export function traceStepDisplayTitle(
 }
 
 export function directAnswerFromToolResult(tool: string, result: Record<string, unknown>): string {
+  if (tool === 'list_wordbooks' || tool === 'list_tasks') {
+    const outcome = toolStepOutcome(tool, result)
+    return [outcome.result ? `${outcome.result}。` : '', ...(outcome.points ?? [])]
+      .filter(Boolean)
+      .join('\n')
+  }
   if (result.status === 'not_found') {
     return tool === 'get_wordbook_summary'
       ? '没有找到匹配的词本。请提供更准确的词本名称、编码或 ID。'

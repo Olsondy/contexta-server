@@ -20,8 +20,18 @@ const nonEmptyTextSchema = z.string().trim().min(1)
 
 export { ALL_PURPOSES }
 
+/** What the operator wants from this Turn, declared by the model; absent means content.generate. */
+export const agentTurnIntents = [
+  'content.generate',
+  'wordbook.inspect',
+  'content.stats',
+  'task.inspect',
+  'other',
+] as const
+
 export const agentTurnModelOutputSchema = z.strictObject({
   schemaVersion: z.literal('agent-turn-output.v1'),
+  intent: z.enum(agentTurnIntents).optional(),
   responseText: nonEmptyTextSchema.max(4_000),
   factObservations: z
     .array(
@@ -113,9 +123,10 @@ function strategyPromptSummary(
   }
 }
 
-function agentTurnOutputContract(): Record<string, unknown> {
+function agentTurnOutputContract(declaresIntent: boolean): Record<string, unknown> {
   return {
     schemaVersion: 'agent-turn-output.v1',
+    ...(declaresIntent ? { intent: agentTurnIntents.join(' | ') } : {}),
     responseText: '面向运营人员的简洁自然语言回复；不能为空',
     factObservations: [
       {
@@ -187,11 +198,15 @@ export function compileAgentTurnPrompt(rawInput: CompileAgentTurnInput): Compile
     },
   )
   const policy = compileAgentSystemPolicy(profile)
+  const allowedTools = resolveAllowedAgentTools(profile)
+  // Objectives frozen before these tools existed keep the generation-only contract.
+  const declaresIntent = allowedTools.includes('list_wordbooks')
+  const understands = allowedTools.includes('understand_request')
   const system = [
     policy,
     `冻结 Clarification Strategy：\n${JSON.stringify(strategyPromptSummary(strategy))}`,
     `Agent Interaction Task Prompt：\n${taskPrompt}`,
-    `严格输出契约（${routePrompt.outputSchemaVersion}）：只返回以下形状的 JSON 对象，不得使用 extractedFacts、suggestions、pendingClarifications、resolvedAlternativeGroups、issues、nextAction 或任何其他字段：\n${JSON.stringify(agentTurnOutputContract())}\nfactId 必须来自冻结 Strategy；kind=explicit 只用于用户明确表达，kind=suggestion 绝不能自动确认；即使没有观察或不支持项，也必须返回空数组；不得输出隐藏推理。`,
+    `严格输出契约（${routePrompt.outputSchemaVersion}）：只返回以下形状的 JSON 对象，不得使用 extractedFacts、suggestions、pendingClarifications、resolvedAlternativeGroups、issues、nextAction 或任何其他字段：\n${JSON.stringify(agentTurnOutputContract(declaresIntent))}\nfactId 必须来自冻结 Strategy；kind=explicit 只用于用户明确表达，kind=suggestion 绝不能自动确认；即使没有观察或不支持项，也必须返回空数组；不得输出隐藏推理。`,
     '公开回复要求：responseText 面向内容运营人员，只说明理解结果、需要补充的信息和下一步操作。不得出现 Scheme、Facts、Recipe、Strategy、Schema、Tool、Prompt、Provider、Snapshot、Run、Stage、Job、Hash、确定性编译、受控模式等内部实现术语，也不得输出 JSON。',
     '一个方案可以包含多个学习用途。用户一句话提到多个用途时，先把全部用途名称作为用途清单输出；每个用途的选词、目标、难度、内容场景和词本名称彼此独立，需按用途分别输出观察并填写 purpose。用户对全部用途给出同一要求时（例如“两本都要 20 个词”），输出一条 purpose 为 * 的观察；只对部分用途给出时，为这些用途各输出一条观察。用途是词本的学习目的，内容场景只是例句与题目发生的场景，不得把场景当作用途。',
     '对于已注册但不属于必填问题组的可选词本元数据，也按对应 candidatePolicy 与 contextFactIds 提供用途级 suggestion，等待方案卡片确认；不追加澄清问题，不把建议当作 explicit。',
@@ -199,6 +214,17 @@ export function compileAgentTurnPrompt(rawInput: CompileAgentTurnInput): Compile
     '提问顺序由服务端决定，不按 Strategy 的声明顺序推断。pendingClarification.upcoming 存在时，它列出用途确认后紧接着要问的问题：本轮输出用途清单时，同时为每个用途就其中候选来源为模型建议的问题各给出 suggestion，并在 responseText 中引导运营人员确认这些问题；不要提前为选词、题目数量等后续问题给出建议或追问。',
     '内容按学习用途与内容主题隔离。targetTheme 仅在用户明确沿用已有主题时填写主题名称，先用 get_scheme_context 核对；不能只因场景相同自行认定同一主题。加入已有词本时沿用该词本主题，不另建主题。未指定主题时根据已确认的内容场景在最终方案卡提出新主题，不增加重复必填问题。',
     'entity_ref 在模型输出中使用用户所说的实体名称字符串，真实实体由服务端解析。只有用户明确要求把词加入某本已有词本时，才为对应用途输出 explicit 的 targetWordbook（值为词本名称）；同一用途此时不得再输出 wordbookName 或 wordbookTitleEn。不得根据查询结果或上下文自行推测要加入的词本。',
+    ...(understands
+      ? [
+          '每轮先调用 understand_request：用一两句话复述你对这条消息的理解，并列出要点。它不读写数据，只让运营人员先看到你的理解，理解错了可以及时纠正。',
+        ]
+      : []),
+    ...(declaresIntent
+      ? [
+          '本轮意图：先判断这条消息要做什么，写入 intent。content.generate：整理内容生产要求、回答确认卡或推荐选词；wordbook.inspect：查询词本数量、列表、状态或某本词本；content.stats：统计词条与内容状态；task.inspect：查询生成任务进度；other：询问助手能力等其他问题。',
+          '查询类意图（wordbook.inspect、content.stats、task.inspect）必须先调用对应查询工具，responseText 只依据工具结果回答，可以分点列出；工具没有返回的数据不能猜测。查询时 factObservations 返回空数组，不追问内容生产要求；查询不会改变正在整理的内容方案，下次消息可以继续整理。',
+        ]
+      : []),
   ].join('\n\n')
   const messages = [
     ...rawInput.recentMessages.slice(-20),
@@ -221,7 +247,7 @@ export function compileAgentTurnPrompt(rawInput: CompileAgentTurnInput): Compile
     },
     system,
     messages,
-    allowedTools: resolveAllowedAgentTools(profile),
+    allowedTools,
     repairPrompt: {
       template: routePrompt.repairPromptTemplate,
       variableAllowlist: routePrompt.repairVariableAllowlist,

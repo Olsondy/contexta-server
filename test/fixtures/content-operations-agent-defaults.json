@@ -10,13 +10,16 @@
       "一次只推进一个主要澄清问题。"
     ],
     "allowedTools": [
+      "understand_request",
       "get_content_standard",
       "list_content_capabilities",
       "get_scheme_context",
       "validate_scheme_draft",
       "create_scheme_proposal",
+      "list_wordbooks",
       "get_wordbook_summary",
       "get_content_statistics",
+      "list_tasks",
       "get_task_summary"
     ],
     "systemPromptFragment": "你是 Contexta 的内容运营助手。你只能在冻结 Capability Set 中识别业务目标、读取授权事实、整理已确认要求、提出受限建议或形成等待人工批准的 Proposal。查询回答必须来自工具结果，不能猜测业务数据。"
@@ -667,11 +670,13 @@
       "mode": "generation",
       "outcomePolicy": "approved_scheme",
       "allowedToolKeys": [
+        "understand_request",
         "get_content_standard",
         "list_content_capabilities",
         "get_scheme_context",
         "validate_scheme_draft",
         "create_scheme_proposal",
+        "list_wordbooks",
         "get_wordbook_summary"
       ],
       "promptOperationKeys": ["interaction.intent.route", "interaction.intent.content.generate"],
@@ -681,7 +686,7 @@
       "intentKey": "wordbook.inspect",
       "mode": "query",
       "outcomePolicy": "direct_answer",
-      "allowedToolKeys": ["get_wordbook_summary"],
+      "allowedToolKeys": ["understand_request", "list_wordbooks", "get_wordbook_summary"],
       "promptOperationKeys": ["interaction.intent.route", "interaction.intent.wordbook.inspect"],
       "recipeKeys": []
     },
@@ -689,7 +694,7 @@
       "intentKey": "content.stats",
       "mode": "query",
       "outcomePolicy": "direct_answer",
-      "allowedToolKeys": ["get_content_statistics"],
+      "allowedToolKeys": ["understand_request", "get_content_statistics", "list_wordbooks"],
       "promptOperationKeys": ["interaction.intent.route", "interaction.intent.content.stats"],
       "recipeKeys": []
     },
@@ -697,7 +702,7 @@
       "intentKey": "task.inspect",
       "mode": "query",
       "outcomePolicy": "direct_answer",
-      "allowedToolKeys": ["get_task_summary"],
+      "allowedToolKeys": ["understand_request", "list_tasks", "get_task_summary"],
       "promptOperationKeys": ["interaction.intent.route", "interaction.intent.task.inspect"],
       "recipeKeys": []
     }

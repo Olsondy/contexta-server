@@ -240,6 +240,7 @@ export async function POST(request: Request) {
               status: event.status,
               summary: event.summary,
               ...(event.result ? { result: event.result } : {}),
+              ...(event.points?.length ? { points: event.points } : {}),
               ...(event.callId ? { callId: event.callId } : {}),
               ...(event.sequence ? { sequence: event.sequence } : {}),
               ...(event.offsetMs !== undefined ? { offsetMs: event.offsetMs } : {}),

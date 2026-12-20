@@ -4,6 +4,7 @@ import {
   resolveAgentConfiguration,
 } from '@/modules/content/generation/agent-configuration-resolver'
 import { compileAgentTurnPrompt } from '@/modules/content/generation/agent-turn-prompt'
+import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import { defaultResolvedAgentConfiguration } from './fixtures/agent-configuration'
 
 describe('Agent Turn Prompt Compiler', () => {
@@ -46,6 +47,37 @@ describe('Agent Turn Prompt Compiler', () => {
       variableAllowlist: ['candidate', 'errors'],
     })
     expect(request.renderedPromptHash).toMatch(/^[a-f0-9]{64}$/)
+  })
+
+  it('asks for a declared intent and a first understanding step only when the tools are frozen in', () => {
+    const { configuration, configurationHash } = defaultResolvedAgentConfiguration()
+    const input = {
+      suggestions: [],
+      confirmedFacts: {},
+      recentMessages: [],
+      userMessage: '现在有几个词本了?',
+    }
+    const current = compileAgentTurnPrompt({ ...input, configuration, configurationHash })
+    expect(current.system).toContain('"intent":"content.generate | wordbook.inspect')
+    expect(current.system).toContain('每轮先调用 understand_request')
+    expect(current.system).toContain('查询类意图')
+
+    // An Objective frozen before the query tools existed keeps the generation-only contract.
+    const legacyTools = configuration.profile.allowedTools.filter(
+      (tool) => !['understand_request', 'list_wordbooks', 'list_tasks'].includes(tool),
+    )
+    const legacyConfiguration = {
+      ...configuration,
+      profile: { ...configuration.profile, allowedTools: legacyTools },
+    }
+    const legacy = compileAgentTurnPrompt({
+      ...input,
+      configuration: legacyConfiguration,
+      configurationHash: stableGenerationHash(legacyConfiguration),
+    })
+    expect(legacy.system).not.toContain('"intent"')
+    expect(legacy.system).not.toContain('understand_request')
+    expect(legacy.allowedTools).toEqual(legacyTools)
   })
 
   it('uses operator copy frozen in the Conversation configuration', () => {

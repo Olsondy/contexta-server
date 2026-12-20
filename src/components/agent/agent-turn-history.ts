@@ -1,3 +1,4 @@
+import { publicAgentActivityKeys } from '@/modules/content/generation/agent-activity-contracts'
 import type { AgentQueryResult } from '@/modules/content/generation/agent-query-result'
 import {
   type AgentTurnStage,
@@ -13,16 +14,22 @@ import type {
   SchemeWorkbenchMessageDto,
 } from '@/modules/content/generation/workbench-service'
 
-/** Replace a call's start with its latest public status and allowlisted result summary. */
+/**
+ * One line per public step: a call's start is replaced by its latest status. Background reads that
+ * older Turns persisted are left out, as the live process no longer shows them.
+ */
 export function publicActivityLines(activities: SchemeAgentToolActivity[]) {
   const lines: Array<{
     id: string
     tool: SchemeAgentToolActivity['tool']
     summary: string
     result?: string
+    points?: string[]
     status: SchemeAgentToolActivity['status']
+    offsetMs?: number
   }> = []
   for (const [index, activity] of activities.entries()) {
+    if (!publicAgentActivityKeys.has(activity.tool)) continue
     const existing = activity.callId
       ? lines.findIndex((line) => line.id === activity.callId)
       : activity.status !== 'started'
@@ -39,7 +46,9 @@ export function publicActivityLines(activities: SchemeAgentToolActivity[]) {
       tool: activity.tool,
       summary: activity.summary,
       ...(activity.result ? { result: activity.result } : {}),
+      ...(activity.points?.length ? { points: activity.points } : {}),
       status: activity.status,
+      ...(activity.offsetMs !== undefined ? { offsetMs: activity.offsetMs } : {}),
     }
     if (existing >= 0) lines[existing] = line
     else lines.push(line)

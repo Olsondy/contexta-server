@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { Badge, BadgeDot, BadgeLabel } from '@/components/ui/badge'
 import type { AgentQueryResult as AgentQueryResultValue } from '@/modules/content/generation/agent-query-result'
 
@@ -53,12 +54,12 @@ export function AgentQueryResult({ result }: { result: AgentQueryResultValue }) 
       </header>
       <div className="px-5 pt-4 pb-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {result.variant !== 'metric_summary' ? (
+          {result.variant === 'status_summary' || result.variant === 'entity_summary' ? (
             <h4 className="text-sm font-semibold text-foreground">
               {result.variant === 'status_summary' ? '任务进度' : '词本摘要'}
             </h4>
           ) : null}
-          {result.variant === 'metric_summary' ? (
+          {result.variant === 'metric_summary' || result.variant === 'entity_list' ? (
             <span className="text-xs text-muted-foreground">{result.scope}</span>
           ) : null}
           {result.variant === 'status_summary' ? (
@@ -79,7 +80,37 @@ export function AgentQueryResult({ result }: { result: AgentQueryResultValue }) 
             </Badge>
           ) : null}
         </div>
-        <FactGrid facts={metrics} metrics={result.variant !== 'entity_summary'} />
+        {metrics.length ? (
+          <FactGrid facts={metrics} metrics={result.variant !== 'entity_summary'} />
+        ) : null}
+        {result.variant === 'entity_list' && result.items.length > 0 ? (
+          <ul className="mt-4 grid border-t">
+            {result.items.map((item) => (
+              <li key={item.id} className="border-b last:border-b-0">
+                <Link
+                  href={
+                    result.entityType === 'wordbook'
+                      ? `/dashboard/wordbooks/${item.id}`
+                      : `/dashboard/tasks?batch=${item.id}`
+                  }
+                  className="flex min-h-11 items-center gap-3 py-2 outline-none hover:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {item.name}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {item.detail}
+                    </span>
+                  </span>
+                  {item.status ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">{item.status}</span>
+                  ) : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {result.variant === 'entity_summary' && result.entity.description ? (
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             {result.entity.description}

@@ -37,6 +37,9 @@ export const CONTENT_EXECUTION_POLICY = [
 
 const platformAllowedTools = new Set<AgentToolName>(agentToolNames)
 const contentDomainAllowedTools = new Set<AgentToolName>([
+  'understand_request',
+  'list_wordbooks',
+  'list_tasks',
   'get_content_standard',
   'list_content_capabilities',
   'get_scheme_context',

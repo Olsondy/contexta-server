@@ -12,11 +12,12 @@ import { hasAdminPermission } from '@/modules/auth/roles'
 import { type ContentActor, ContentServiceError } from '@/modules/content/service'
 import type { AgentConfigurationResolution } from './agent-configuration-resolver'
 import {
+  agentActivityShape,
   agentClarificationAnswerSetSchema,
   agentClarificationQuestionSetSchema,
   agentProposalKinds,
   agentProposalKindsByMode,
-  agentToolNames,
+  agentServiceStepKeys,
   agentToolNamesByMode,
 } from './agent-contracts'
 import { CONVERSATION_TITLE_MAX_LENGTH } from './conversation-title'
@@ -84,16 +85,7 @@ const appendMessageSchema = z.preprocess(
       role: z.literal('tool'),
       kind: z.literal('activity'),
       content: z.string().trim().min(1).max(40_000).optional(),
-      structuredContent: z.strictObject({
-        tool: z.enum(agentToolNames),
-        status: z.enum(['started', 'completed', 'failed']),
-        summary: z.string().trim().min(1).max(500),
-        result: z.string().trim().min(1).max(500).optional(),
-        callId: z.string().trim().min(1).max(160).optional(),
-        sequence: z.number().int().positive().optional(),
-        offsetMs: z.number().int().nonnegative().optional(),
-        durationMs: z.number().int().nonnegative().optional(),
-      }),
+      structuredContent: z.strictObject(agentActivityShape),
     }),
     z.discriminatedUnion('role', [
       z.strictObject({
@@ -227,7 +219,8 @@ async function assertMessageScope(
     message.kind === 'activity' &&
     !(agentToolNamesByMode[conversation.mode] as readonly string[]).includes(
       message.structuredContent.tool,
-    )
+    ) &&
+    !(agentServiceStepKeys as readonly string[]).includes(message.structuredContent.tool)
   ) {
     throw new ContentServiceError('Agent 工具摘要与工作模式不一致', 'VALIDATION_FAILED')
   }

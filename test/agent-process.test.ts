@@ -223,6 +223,29 @@ describe('public Agent process', () => {
     expect(lines[1]?.result).toBeUndefined()
   })
 
+  it('keeps step points and leaves background reads out of the public process', () => {
+    const lines = publicActivityLines([
+      {
+        tool: 'get_scheme_context',
+        status: 'completed',
+        summary: '读取已确认的信息',
+        callId: 'bg',
+      },
+      {
+        tool: 'understand_request',
+        status: 'completed',
+        summary: '理解要求',
+        result: '要做一本雅思写作词本',
+        points: ['20 个词'],
+        callId: 'understand',
+        offsetMs: 900,
+      },
+      { tool: 'next_step', status: 'completed', summary: '下一步', result: '请确认学习目标' },
+    ])
+    expect(lines.map((line) => line.tool)).toEqual(['understand_request', 'next_step'])
+    expect(lines[0]).toMatchObject({ points: ['20 个词'], offsetMs: 900 })
+  })
+
   it('pairs legacy starts and completions without inventing missing steps', () => {
     const lines = publicActivityLines([
       activity('started'),

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { type AgentToolName, agentToolNames } from './agent-activity-contracts'
 import {
   schemeClarificationFieldIdSchema,
   schemeClarificationSuggestionSchema,
@@ -8,32 +9,23 @@ import {
 export const agentWorkModes = ['content_operations'] as const
 export type AgentWorkMode = (typeof agentWorkModes)[number]
 
-export const agentToolNames = [
-  'get_content_standard',
-  'list_content_capabilities',
-  'get_scheme_context',
-  'validate_scheme_draft',
-  'create_scheme_proposal',
-  'get_wordbook_summary',
-  'get_content_statistics',
-  'get_task_summary',
-] as const
-export type AgentToolName = (typeof agentToolNames)[number]
+export {
+  type AgentActivity,
+  type AgentActivityKey,
+  type AgentServiceStepKey,
+  type AgentToolName,
+  agentActivityKeys,
+  agentActivityShape,
+  agentServiceStepKeys,
+  agentToolNames,
+  publicAgentActivityKeys,
+} from './agent-activity-contracts'
 
 export const agentProposalKinds = ['scheme_draft', 'clarification'] as const
 export type AgentProposalKind = (typeof agentProposalKinds)[number]
 
 export const agentToolNamesByMode = {
-  content_operations: [
-    'get_content_standard',
-    'list_content_capabilities',
-    'get_scheme_context',
-    'validate_scheme_draft',
-    'create_scheme_proposal',
-    'get_wordbook_summary',
-    'get_content_statistics',
-    'get_task_summary',
-  ],
+  content_operations: agentToolNames,
 } as const satisfies Record<AgentWorkMode, readonly AgentToolName[]>
 
 export const agentProposalKindsByMode = {

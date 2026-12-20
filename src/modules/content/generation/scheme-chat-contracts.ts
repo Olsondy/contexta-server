@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { agentActivityShape, agentToolNames } from './agent-activity-contracts'
 import { agentQueryResultSchema } from './agent-query-result'
 import { agentTurnPresentationSchema } from './agent-turn-presentation'
 import type { AgentTurnModelOutput, CompiledAgentTurnRequest } from './agent-turn-prompt'
@@ -83,28 +84,10 @@ export type SchemeIntentFacts = z.infer<typeof schemeIntentFactsSchema>
 export type SchemeAgentAnalysis = z.infer<typeof schemeAgentAnalysisSchema>
 export type SchemeClarificationSuggestion = z.infer<typeof schemeClarificationSuggestionSchema>
 
-export const schemeAgentToolNames = [
-  'get_content_standard',
-  'list_content_capabilities',
-  'get_scheme_context',
-  'validate_scheme_draft',
-  'create_scheme_proposal',
-  'get_wordbook_summary',
-  'get_content_statistics',
-  'get_task_summary',
-] as const
+export const schemeAgentToolNames = agentToolNames
 export type SchemeAgentToolName = (typeof schemeAgentToolNames)[number]
 
-export const schemeAgentToolActivitySchema = z.strictObject({
-  callId: z.string().trim().min(1).max(160).optional(),
-  sequence: z.number().int().positive().optional(),
-  tool: z.enum(schemeAgentToolNames),
-  status: z.enum(['started', 'completed', 'failed']),
-  summary: z.string().trim().min(1).max(500),
-  result: z.string().trim().min(1).max(500).optional(),
-  offsetMs: z.number().int().nonnegative().optional(),
-  durationMs: z.number().int().nonnegative().optional(),
-})
+export const schemeAgentToolActivitySchema = z.strictObject(agentActivityShape)
 
 export type SchemeAgentToolActivity = z.infer<typeof schemeAgentToolActivitySchema>
 

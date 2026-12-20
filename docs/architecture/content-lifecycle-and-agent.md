@@ -55,7 +55,9 @@ Learning Facts 通过内容模块的 `LearningReleaseReader` 解析指定 Releas
 
 ### 对话与方案确认
 
-内容运营助手目前注册内容生成、词本查询、内容统计和任务查询。查询由授权工具读取业务事实后回答；词本、内容统计和任务查询在结果完整且可关联真实 Tool Activity 时，同时形成受限的 `agent-query-result.v1` 对象摘要、指标摘要或状态摘要，缺少证据或结构不合法时只保留已验证的公开文本。内容生成使用词汇短训练 Recipe 收集 Facts，再由确定性 Compiler 形成待确认方案。
+内容运营助手目前注册内容生成、词本查询、内容统计和任务查询。模型在 `agent-turn-output.v1` 的可选 `intent` 中声明本轮意图，缺省按内容生成处理（[ADR 0120](../decisions/0120-route-query-turns-by-declared-intent-and-show-business-steps.md)）。查询由授权工具读取业务事实后回答：模型调用过该意图的查询工具时采用其正文，否则服务端执行兜底工具（词本 `list_wordbooks`、统计 `get_content_statistics`、任务 `list_tasks`）并只用确定性文案。结果完整且可关联真实 Tool Activity 时，同时形成受限的 `agent-query-result.v1` 对象摘要、列表、指标摘要或状态摘要，缺少证据或结构不合法时只保留已验证的公开文本。内容生成使用词汇短训练 Recipe 收集 Facts，再由确定性 Compiler 形成待确认方案。
+
+处理过程只展示业务步骤：模型每轮先调用无副作用的 `understand_request` 复述理解，查询工具给出结果与要点，生成轮再由 Service 追加“记录要求”和“下一步”（活动键 `record_requirements`、`next_step`）。步骤文案由 `agent-process-steps.ts` 从工具结果与 Service 决定生成；读取内容标准、内容能力、方案上下文以及模型自行调用的方案校验与提交只留在轨迹。
 
 每轮方案对话的模型请求冻结 120 秒总超时并传给 Provider Adapter；该上限与下文停止回复后的 30 秒收尾查询相互独立。
 

@@ -17,13 +17,16 @@ describe('agent policy composition', () => {
     const profile = createDefaultContentAgentProfile()
 
     expect(resolveAllowedAgentTools(profile)).toEqual([
+      'understand_request',
       'get_content_standard',
       'list_content_capabilities',
       'get_scheme_context',
       'validate_scheme_draft',
       'create_scheme_proposal',
+      'list_wordbooks',
       'get_wordbook_summary',
       'get_content_statistics',
+      'list_tasks',
       'get_task_summary',
     ])
   })

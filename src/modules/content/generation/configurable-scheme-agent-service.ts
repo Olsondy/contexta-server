@@ -22,8 +22,14 @@ import type {
   WordbookReference,
   WordReference,
 } from './agent-configuration-contracts'
-import { agentClarificationQuestionSetSchema } from './agent-contracts'
+import { agentClarificationQuestionSetSchema, publicAgentActivityKeys } from './agent-contracts'
 import { appendAgentMessage, listAgentConversationMessages } from './agent-facts'
+import {
+  agentStepTitles,
+  requirementPoint,
+  stepPoint,
+  toolStepOutcome,
+} from './agent-process-steps'
 import { buildAgentQueryResult } from './agent-query-result'
 import {
   clarificationTurnPresentation,
@@ -54,6 +60,8 @@ import {
   getContentStatisticsTool,
   getTaskSummaryTool,
   getWordbookSummaryTool,
+  listTasksTool,
+  listWordbooksTool,
 } from './content-operations-tools'
 import { shortTrainingV2Manifest } from './content-standards/short-training-v2'
 import { conversationRecipe, readObjectiveConfiguration } from './conversation-configuration'
@@ -80,6 +88,19 @@ import {
   recommendedWords,
   wordRecommendationSchema,
 } from './word-recommendation'
+
+const queryToolNames = [
+  'list_wordbooks',
+  'get_wordbook_summary',
+  'get_content_statistics',
+  'list_tasks',
+  'get_task_summary',
+] as const
+type QueryToolName = (typeof queryToolNames)[number]
+
+function isQueryTool(name: string): name is QueryToolName {
+  return (queryToolNames as readonly string[]).includes(name)
+}
 
 const prepareTurnSchema = z.strictObject({
   conversationId: z.uuid(),
@@ -493,23 +514,35 @@ function questionSetFor(
   })
 }
 
+/**
+ * Query intents and the tools that answer them. When the model declares a query without calling
+ * any of its tools, the service runs the fallback itself and answers from that result alone.
+ */
 const queryIntentConfiguration = {
   wordbook_inspect: {
     intentKey: WORDBOOK_INSPECT_INTENT_KEY,
-    tool: 'get_wordbook_summary',
-    activitySummary: '查询词本',
+    tools: ['list_wordbooks', 'get_wordbook_summary'],
+    fallback: 'list_wordbooks',
   },
   content_stats: {
     intentKey: CONTENT_STATS_INTENT_KEY,
-    tool: 'get_content_statistics',
-    activitySummary: '统计内容状态',
+    tools: ['get_content_statistics', 'list_wordbooks'],
+    fallback: 'get_content_statistics',
   },
   task_inspect: {
     intentKey: TASK_INSPECT_INTENT_KEY,
-    tool: 'get_task_summary',
-    activitySummary: '查询任务进度',
+    tools: ['list_tasks', 'get_task_summary'],
+    fallback: 'list_tasks',
   },
-} as const
+} as const satisfies Record<
+  string,
+  { intentKey: string; tools: readonly QueryToolName[]; fallback: QueryToolName }
+>
+
+const understandInputSchema = z.strictObject({
+  summary: z.string().trim().min(1).max(300),
+  points: z.array(z.string().trim().min(1).max(120)).max(8),
+})
 
 /**
  * The clarification answer a follow-up Turn continues from. It must be the latest operator input
@@ -732,11 +765,21 @@ export async function prepareConfigurableSchemeAgentTurn(
     ),
     userMessage: parsed.data.text,
   })
+  const turnStartedAt = Date.now()
   const toolResults = new Map<string, Record<string, unknown>>()
+  /** Query tools in the order they ran; the latest one feeds the query result card. */
+  const executedQueryTools: QueryToolName[] = []
   const toolExecutor = {
     async execute(name: string, input: unknown): Promise<Record<string, unknown>> {
       signal?.throwIfAborted()
       let result: Record<string, unknown>
+      if (name === 'understand_request') {
+        const understanding = understandInputSchema.safeParse(input)
+        if (!understanding.success) {
+          throw new ContentServiceError('理解摘要格式不正确', 'VALIDATION_FAILED')
+        }
+        return understanding.data
+      }
       if (name === 'get_content_standard') return { standard: shortTrainingV2Manifest }
       if (name === 'list_content_capabilities') {
         return { capabilities: Object.values(contentModuleRegistry) }
@@ -756,10 +799,14 @@ export async function prepareConfigurableSchemeAgentTurn(
           registeredLearningPurposes: registeredPurposes.map((purpose) => purpose.name),
         }
       }
-      if (name === 'get_wordbook_summary') {
+      if (name === 'list_wordbooks') {
+        result = await listWordbooksTool(input, actor)
+      } else if (name === 'get_wordbook_summary') {
         result = await getWordbookSummaryTool(input, actor)
       } else if (name === 'get_content_statistics') {
         result = await getContentStatisticsTool(input, actor)
+      } else if (name === 'list_tasks') {
+        result = await listTasksTool(input, actor)
       } else if (name === 'get_task_summary') {
         result = await getTaskSummaryTool(input, actor)
       } else {
@@ -771,8 +818,30 @@ export async function prepareConfigurableSchemeAgentTurn(
       }
       signal?.throwIfAborted()
       toolResults.set(name, result)
+      if (isQueryTool(name)) executedQueryTools.push(name)
       return result
     },
+  }
+  // Background reads stay in the Turn trace; operators see the steps that tell what was done.
+  const publishActivity = async (activity: SchemeAgentToolActivity) => {
+    if (publicAgentActivityKeys.has(activity.tool)) await onActivity?.(activity)
+  }
+  let serviceStepSequence = 1_000
+  const publishServiceStep = async (
+    tool: 'record_requirements' | 'next_step',
+    outcome: { result: string; points?: string[] },
+  ) => {
+    const sequence = ++serviceStepSequence
+    await onActivity?.({
+      callId: `service:${tool}:${parsed.data.messageId}`,
+      sequence,
+      tool,
+      status: 'completed',
+      summary: agentStepTitles[tool],
+      result: outcome.result,
+      ...(outcome.points?.length ? { points: outcome.points } : {}),
+      offsetMs: Date.now() - turnStartedAt,
+    })
   }
   const providerResult = await provider.analyze(
     {
@@ -782,7 +851,7 @@ export async function prepareConfigurableSchemeAgentTurn(
     },
     toolExecutor,
     signal,
-    onActivity,
+    publishActivity,
   )
   signal?.throwIfAborted()
   const activityIdempotencyPrefix = `activity:${parsed.data.messageId}:%`
@@ -828,47 +897,54 @@ export async function prepareConfigurableSchemeAgentTurn(
         )
     }
     const queryActivities = [...providerResult.activities]
-    let toolResult = toolResults.get(queryConfiguration.tool)
+    const answeredTools = executedQueryTools.filter((tool) =>
+      (queryConfiguration.tools as readonly string[]).includes(tool),
+    )
+    // Only an answer written after a real lookup may reach the operator as is.
+    const modelAnswered = answeredTools.length > 0
+    let cardTool: QueryToolName = answeredTools.at(-1) ?? queryConfiguration.fallback
+    let toolResult = toolResults.get(cardTool)
     if (!toolResult) {
-      const callId = `service:${queryConfiguration.tool}:${parsed.data.messageId}`
+      cardTool = queryConfiguration.fallback
+      const callId = `service:${cardTool}:${parsed.data.messageId}`
       const startedAt = Date.now()
       const sequence = Math.max(0, ...queryActivities.map((activity) => activity.sequence ?? 0)) + 1
       const startedActivity: SchemeAgentToolActivity = {
         callId,
         sequence,
-        tool: queryConfiguration.tool,
+        tool: cardTool,
         status: 'started',
-        summary: queryConfiguration.activitySummary,
-        offsetMs: 0,
+        summary: agentStepTitles[cardTool],
+        offsetMs: startedAt - turnStartedAt,
       }
       queryActivities.push(startedActivity)
       await onActivity?.(startedActivity)
-      toolResult = await toolExecutor.execute(queryConfiguration.tool, { query: parsed.data.text })
-      const responseText = directAnswerFromToolResult(queryConfiguration.tool, toolResult)
+      toolResult = await toolExecutor.execute(cardTool, {})
+      const outcome = toolStepOutcome(cardTool, toolResult)
       const completedActivity: SchemeAgentToolActivity = {
         callId,
         sequence: sequence + 1,
-        tool: queryConfiguration.tool,
+        tool: cardTool,
         status: 'completed',
-        summary: queryConfiguration.activitySummary,
-        result: responseText.slice(0, 500),
-        offsetMs: Date.now() - startedAt,
+        summary: agentStepTitles[cardTool],
+        ...(outcome.result ? { result: outcome.result } : {}),
+        ...(outcome.points?.length ? { points: outcome.points } : {}),
+        offsetMs: Date.now() - turnStartedAt,
         durationMs: Date.now() - startedAt,
       }
       queryActivities.push(completedActivity)
       await onActivity?.(completedActivity)
     }
-    const responseText = directAnswerFromToolResult(queryConfiguration.tool, toolResult)
+    const directAnswer = directAnswerFromToolResult(cardTool, toolResult)
+    const responseText = modelAnswered ? providerResult.analysis.responseText : directAnswer
     const queryResult = buildAgentQueryResult({
-      tool: queryConfiguration.tool,
+      tool: cardTool,
       result: toolResult,
-      summary: responseText,
+      summary: directAnswer,
       sourceActivityCallIds: [
         ...new Set(
           queryActivities.flatMap((activity) =>
-            activity.tool === queryConfiguration.tool &&
-            activity.status === 'completed' &&
-            activity.callId
+            activity.tool === cardTool && activity.status === 'completed' && activity.callId
               ? [activity.callId]
               : [],
           ),
@@ -1030,6 +1106,50 @@ export async function prepareConfigurableSchemeAgentTurn(
   const factState = await getConversationFactState(parsed.data.conversationId, actor)
   const { evaluation } = factState
   const turnResponseText = [providerResult.analysis.responseText, ...wordbookNotices].join('\n\n')
+  const factLabel = (factId: string) =>
+    components.strategy.factDefinitions.find((definition) => definition.factId === factId)
+      ?.displayName
+  const confirmedPoints = extractedFacts
+    .filter((fact) => fact.value !== undefined && !ignoredFacts.includes(fact.factId))
+    .map((fact) =>
+      requirementPoint({
+        kind: 'confirmed',
+        factId: fact.factId,
+        label: factLabel(fact.factId),
+        purpose: fact.purpose,
+        value: fact.value,
+      }),
+    )
+  const suggestedPoints = (providerResult.agentTurnOutput?.factObservations ?? [])
+    .filter((observation) => observation.kind === 'suggestion')
+    .map((observation) =>
+      requirementPoint({
+        kind: 'suggested',
+        factId: observation.factId,
+        label: factLabel(observation.factId),
+        purpose: observation.purpose,
+        value: observation.value,
+        reason: observation.sourceText,
+      }),
+    )
+  if (confirmedPoints.length || suggestedPoints.length) {
+    await publishServiceStep('record_requirements', {
+      result: [
+        confirmedPoints.length ? `确认 ${confirmedPoints.length} 项` : undefined,
+        suggestedPoints.length ? `建议 ${suggestedPoints.length} 项` : undefined,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      points: [...confirmedPoints, ...suggestedPoints].slice(0, 12),
+    })
+  }
+  const missingPoints = evaluation.missingFacts
+    .slice(0, 8)
+    .map((fact) =>
+      stepPoint(
+        `还缺 · ${fact.purposeName ? `${fact.purposeName} · ` : ''}${factLabel(fact.factId) ?? fact.factId}`,
+      ),
+    )
   const priorRecommendations = history.messages.flatMap((message) => {
     if (message.objectiveId !== objective.id || message.role !== 'assistant') return []
     const recommendation = wordRecommendationSchema.safeParse(message.structuredContent)
@@ -1093,6 +1213,12 @@ export async function prepareConfigurableSchemeAgentTurn(
       )
     }
     const listed = pendingRecommendations.filter((pending) => pending.words.length > 0)
+    await publishServiceStep('next_step', {
+      result: listed.length > 0 ? '推荐词表待你确认' : '需要完整的推荐词表',
+      points: listed.map((pending) =>
+        stepPoint(`${pending.purpose}：${pending.words.length} 个词`),
+      ),
+    })
     return {
       responseText: [
         turnResponseText,
@@ -1141,6 +1267,7 @@ export async function prepareConfigurableSchemeAgentTurn(
       },
       actor,
     )
+    await publishServiceStep('next_step', { result: '要求已齐全，方案待你确认' })
     return {
       responseText: `${turnResponseText}\n\n内容要求已补齐。请核对方案名称和词条范围后确认。`,
       activitySummary: '方案已经整理完成。',
@@ -1263,6 +1390,16 @@ export async function prepareConfigurableSchemeAgentTurn(
       }
     }
   }
+  await publishServiceStep('next_step', {
+    result: stepLabel
+      ? `请确认${nextStep?.purposeName ? `“${nextStep.purposeName}”的` : ''}${stepLabel}`
+      : wordbookNotices.length
+        ? '请确认词本去向'
+        : missingPoints.length
+          ? `还缺 ${evaluation.missingFacts.length} 项要求`
+          : '等你继续说明',
+    points: missingPoints,
+  })
   const unresolvedGroup =
     nextStep?.kind === 'alternative'
       ? components.strategy.requirementGroups.find((group) => group.groupId === nextStep.groupId)

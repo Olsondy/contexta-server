@@ -158,7 +158,7 @@ Nginx + Certbot 管理以下入口，证书自动续期后 reload Nginx。`editi
 
 | 域名 | 目标 |
 | --- | --- |
-| `mycontexta.com` | `/`、`/studio/` 与其资源直接读取 `contexta-site` 的独立静态目录；`/product` 308 到 `/`；不转发 Next.js |
+| `mycontexta.com` | `/`、`/learn/`、`/studio/` 与其资源直接读取 `contexta-site` 的独立静态目录；`/product` 308 到 `/`；不转发 Next.js |
 | `www.mycontexta.com` | HTTPS 308 到根域名，保留路径和查询参数 |
 | `admin.mycontexta.com` | production Admin/Web，入口 `/dashboard`，登录 `/login` |
 | `api.mycontexta.com` | production Client API |
@@ -174,7 +174,7 @@ production 维护期间，官网与管理端的页面请求由 Nginx 返回独�
 
 管理端源码使用 `/dashboard`，登录页为 `/login`，Better Auth 继续挂载在同域 `/api/auth`；Server 的 `/` 只重定向到 `/dashboard`，不提供对外介绍页。
 
-官网（`/` 与 `/studio/`）是 `contexta-site` 的静态文件，由 Nginx 直接提供，不属于 Application Release，也不受应用维护标记影响，见 [ADR 0089](../decisions/0089-migrate-contexta-site-into-server-web.md)；静态目录、上传与回退步骤见私有仓库的[官网独立部署](https://github.com/Olsondy/contexta-resources/blob/main/ops/server/runbooks/product-site-deployment.md)。
+官网（`/`、`/learn/` 与 `/studio/`）是 `contexta-site` 的静态文件，由 Nginx 直接提供，不属于 Application Release，也不受应用维护标记影响，见 [ADR 0089](../decisions/0089-migrate-contexta-site-into-server-web.md)；静态目录、上传与回退步骤见私有仓库的[官网独立部署](https://github.com/Olsondy/contexta-resources/blob/main/ops/server/runbooks/product-site-deployment.md)。
 
 入口 access log 使用 `$uri` 而不是 `$request_uri`，不得记录 query string、Cookie、Authorization、请求体、微信凭据、QQ code/state、Contexta handoff code 或 Presigned URL 的签名参数。原生 Nginx error log 无法自定义移除请求参数，因此 Contexta virtual host 只保留 `crit` 级错误；常规 upstream 排查以脱敏后的应用/容器日志为主，临时调高 error level 前必须先处理 query 脱敏问题。
 
@@ -329,7 +329,7 @@ Certbot renew timer 使用已安装的 deploy hook 先测试再 reload Nginx。�
 
 之后修改 `deploy/nginx/contexta.conf` 时，先备份服务器上的当前站点文件，再用仓库版本替换并执行 `sudo nginx -t && sudo systemctl reload nginx`。服务器站点文件必须与仓库保持一致，不在服务器上单独改动。
 
-预设头像与公开字体由独立入口 `assets.mycontexta.com` 交付：以 `contexta` 用户运行 `scripts/deploy/bootstrap-public-assets.sh`，创建 `public-assets` 桶和只对该桶读写的独立 Key，凭据写入 `/etc/contexta/infra/garage/keys/public-assets.txt`。Garage `s3_web` 只映射到 `127.0.0.1:3902`，Nginx 固定 Host 为 `public-assets.assets.internal`，资源路径不能选择其他 Bucket。站点先安装 `deploy/nginx/contexta-assets-bootstrap.conf`，签发证书后替换为 `deploy/nginx/contexta-assets.conf`，`nginx -t` 通过后 reload；它只公开 `/avatars/` 与 `/fonts/` 的 GET、HEAD、OPTIONS，不承载业务媒体。`/fonts/` 的跨域许可只给两个管理端、本地管理端 `http://127.0.0.1:3100` 和微信小程序（`https://servicewechat.com`），并带 `Vary: Origin`；其他网站不能引用这些字体（ADR 0119）。预设头像用 `scripts/deploy/publish-avatar-presets.py <源目录>` 上传，拒绝覆盖同版本对象。
+预设头像与公开字体由独立入口 `assets.mycontexta.com` 交付：以 `contexta` 用户运行 `scripts/deploy/bootstrap-public-assets.sh`，创建 `public-assets` 桶和只对该桶读写的独立 Key，凭据写入 `/etc/contexta/infra/garage/keys/public-assets.txt`。Garage `s3_web` 只映射到 `127.0.0.1:3902`，Nginx 固定 Host 为 `public-assets.assets.internal`，资源路径不能选择其他 Bucket。站点先安装 `deploy/nginx/contexta-assets-bootstrap.conf`，签发证书后替换为 `deploy/nginx/contexta-assets.conf`，`nginx -t` 通过后 reload；它只公开 `/avatars/` 与 `/fonts/` 的 GET、HEAD、OPTIONS，不承载业务媒体。`/fonts/` 的跨域许可只给两个管理端、官网 `mycontexta.com`（含 `www`）、本地管理端 `http://127.0.0.1:3100`、本地官网 `http://127.0.0.1:5173` 和微信小程序（`https://servicewechat.com`），并带 `Vary: Origin`；其他网站不能引用这些字体（ADR 0119）。预设头像用 `scripts/deploy/publish-avatar-presets.py <源目录>` 上传，拒绝覆盖同版本对象。
 
 首个应用环境部署成功、`release.env` 已存在后，在 `sudo -iu contexta` shell 中先 `export XDG_RUNTIME_DIR=/run/user/$(id -u)`，再执行：
 

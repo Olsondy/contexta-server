@@ -36,6 +36,7 @@ import { type ContentActor, ContentServiceError } from '@/modules/content/servic
 import type { BatchAudioOptions } from '@/modules/content/tts/batch-audio-selection'
 import { loadBatchAudioOptions } from '@/modules/content/tts/governance-service'
 import type { ConversationTaskSummary } from './conversation-task-contracts'
+import { chosenConversationTitle, conversationDisplayTitle } from './conversation-title'
 import { listSelectableContentModels, type SelectableContentModel } from './execution-model-service'
 import { listProductionCandidates, type ProductionCandidateDto } from './production-query'
 import type { ExplicitSchemeTurnModelSelection } from './scheme-turn-model-contracts'
@@ -74,6 +75,8 @@ export type SchemeWorkbenchApprovedSchemeDto = {
 export type SchemeWorkbenchConversationDto = {
   id: string
   title: string
+  /** The title the operator chose; null while the conversation is named after its first message. */
+  customTitle: string | null
   targetId: string | null
   configurationHash: string
   updatedAt: string
@@ -466,10 +469,31 @@ export async function getSchemeWorkbench(
         .orderBy(desc(agentMessages.createdAt))
         .limit(1),
     ])
+    const untitledIds = conversationRows.flatMap((conversation) =>
+      chosenConversationTitle(conversation.title) ? [] : [conversation.id],
+    )
+    const firstMessageRows = untitledIds.length
+      ? await tx
+          .selectDistinctOn([agentMessages.conversationId], {
+            conversationId: agentMessages.conversationId,
+            content: agentMessages.content,
+          })
+          .from(agentMessages)
+          .where(
+            and(
+              inArray(agentMessages.conversationId, untitledIds),
+              eq(agentMessages.role, 'user'),
+              eq(agentMessages.kind, 'text'),
+            ),
+          )
+          .orderBy(agentMessages.conversationId, asc(agentMessages.sequence))
+      : []
+    const firstMessages = new Map(firstMessageRows.map((row) => [row.conversationId, row.content]))
     const allConversations = conversationRows.map(
       (conversation): SchemeWorkbenchConversationDto => ({
         id: conversation.id,
-        title: conversation.title ?? '未命名方案会话',
+        title: conversationDisplayTitle(conversation.title, firstMessages.get(conversation.id)),
+        customTitle: chosenConversationTitle(conversation.title),
         targetId: conversation.targetId,
         configurationHash: conversation.agentConfigurationHash,
         updatedAt: conversation.updatedAt.toISOString(),

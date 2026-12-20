@@ -1848,7 +1848,24 @@ describe('configurable Agent persistence', () => {
       { conversationId, schemeId: approvedSchemeId },
       actor(),
     )
-    expect(workbench.conversations.some((item) => item.id === conversationId)).toBe(true)
+    expect(workbench.conversations.find((item) => item.id === conversationId)).toMatchObject({
+      title: '先生成 10 个词，后来改为 20 个雅思写作方向词汇。',
+      customTitle: null,
+    })
+    await agentFacts.renameAgentConversation({ conversationId, title: '  雅思写作  ' }, actor())
+    const renamed = await getSchemeWorkbench({ conversationId }, actor())
+    expect(renamed.selectedConversation).toMatchObject({
+      title: '雅思写作',
+      customTitle: '雅思写作',
+      updatedAt: workbench.selectedConversation?.updatedAt,
+    })
+    await agentFacts.renameAgentConversation({ conversationId, title: '' }, actor())
+    expect(
+      (await getSchemeWorkbench({ conversationId }, actor())).selectedConversation,
+    ).toMatchObject({
+      title: '先生成 10 个词，后来改为 20 个雅思写作方向词汇。',
+      customTitle: null,
+    })
     expect(workbench.schemes).toContainEqual(
       expect.objectContaining({ id: approvedSchemeId, conversationId, proposalId }),
     )

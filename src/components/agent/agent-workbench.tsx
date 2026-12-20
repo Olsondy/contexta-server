@@ -41,6 +41,7 @@ import { AgentWordRecommendation } from '@/components/agent/agent-word-recommend
 import { AssistantAvatar } from '@/components/agent/assistant-avatar'
 import { assistantAvatarForTurn } from '@/components/agent/avatar/state'
 import { ConversationArtifactPanel } from '@/components/agent/conversation-artifact-panel'
+import { ConversationListItem } from '@/components/agent/conversation-list-item'
 import { conversationModelLabel } from '@/components/agent/conversation-model-label'
 import {
   type ConversationTurnNavigationItem,
@@ -63,7 +64,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { randomUuid } from '@/lib/client-uuid'
-import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { adminFetch } from '@/modules/auth/admin-fetch'
 import { agentClarificationQuestionSetSchema } from '@/modules/content/generation/agent-contracts'
@@ -924,42 +924,16 @@ export function AgentWorkbench({
             </div>
           ) : null}
           {data.conversations.map((conversation) => (
-            <button
+            <ConversationListItem
               key={conversation.id}
-              type="button"
-              aria-current={conversation.id === conversationId ? 'page' : undefined}
-              className={cn(
-                'group/conversation w-full rounded-md px-2.5 py-3 text-left outline-none transition-colors hover:bg-accent-muted hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
-                conversation.id === conversationId &&
-                  'bg-accent-muted text-accent-muted-foreground',
-              )}
-              onClick={() => {
+              conversation={conversation}
+              current={conversation.id === conversationId}
+              canRename={data.canWrite}
+              onOpen={() => {
                 setMobileConversationsOpen(false)
                 router.push(hrefFor({ conversationId: conversation.id }))
               }}
-            >
-              <span
-                className={cn(
-                  'block truncate text-sm font-medium',
-                  conversation.id === conversationId && 'font-semibold',
-                )}
-              >
-                {conversation.title}
-              </span>
-              <span
-                className={cn(
-                  'mt-1 block truncate text-sm group-hover/conversation:text-accent-muted-foreground/80 group-active/conversation:text-accent-muted-foreground/80',
-                  conversation.id === conversationId
-                    ? 'text-accent-muted-foreground/80'
-                    : 'text-muted-foreground',
-                )}
-              >
-                更新于{' '}
-                <time className="tabular-nums" dateTime={conversation.updatedAt}>
-                  {formatDateTime(conversation.updatedAt)}
-                </time>
-              </span>
-            </button>
+            />
           ))}
         </nav>
       </div>

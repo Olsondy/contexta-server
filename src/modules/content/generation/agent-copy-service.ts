@@ -27,6 +27,8 @@ import {
   contentOperationsPromptOperationLabels,
 } from './content-operations-keys'
 import { resolveCurrentAgentConfiguration } from './conversation-configuration'
+import { assignCreationCard, renderCreationCard } from './creation-card'
+import { operatorNoteBlock } from './execution-prompt-renderer'
 import { stableGenerationHash } from './stable-hash'
 
 const HISTORY_PAGE_SIZE = 20
@@ -89,12 +91,38 @@ export type AgentCopyScopeDto = {
   } | null
 }
 
+const previewCreationCard = renderCreationCard(
+  assignCreationCard({
+    wordId: 'preview-word',
+    contentLine: 'preview',
+    selectionWordIds: ['preview-word'],
+    scenes: ['校园生活'],
+    questionDistribution: {
+      readingSingleChoice: 2,
+      vocabularySingleChoice: 2,
+      readingTrueFalse: 1,
+      vocabularyTrueFalse: 1,
+    },
+  }),
+)
+
+/** Mirrors the execution renderer: code-owned text blocks stay text, everything else is JSON. */
+function promptPreviewSamples(): Record<string, string> {
+  const samples: Record<string, string> = {}
+  for (const [key, value] of Object.entries(promptVariablePreviewSamples)) {
+    samples[key] = key === 'operatorNote' ? operatorNoteBlock(value) : JSON.stringify(value ?? null)
+  }
+  samples.creationCard = previewCreationCard
+  return samples
+}
+
 export type AgentCopyWorkbenchDto = {
   canWrite: boolean
   scopes: AgentCopyScopeDto[]
   promptPreview: {
     policy: string
-    samples: Record<string, unknown>
+    /** Variable values already rendered the way the real prompt renders them. */
+    samples: Record<string, string>
   }
   technical: {
     definitionVersion: string
@@ -439,7 +467,7 @@ export async function getAgentCopyWorkbench(actor: ContentActor): Promise<AgentC
         `内容领域策略（${configuration.policy.domainPolicy.version}）`,
         CONTENT_DOMAIN_POLICY,
       ].join('\n'),
-      samples: structuredClone(promptVariablePreviewSamples) as Record<string, unknown>,
+      samples: promptPreviewSamples(),
     },
     technical: {
       definitionVersion: CONTENT_OPERATIONS_DEFINITION_VERSION,

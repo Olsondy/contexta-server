@@ -121,7 +121,7 @@ function assertApprovedSchemeHash(scheme: z.infer<typeof approvedGenerationSchem
  * The operator note section is code-owned: it disappears without a note and always carries
  * the rule that it may only refine the frozen scheme.
  */
-function operatorNoteBlock(note: unknown): string {
+export function operatorNoteBlock(note: unknown): string {
   if (typeof note !== 'string' || !note.trim()) return ''
   return `运营补充说明（只能在冻结方案范围内细化；与方案冲突时以方案为准）：${JSON.stringify(note)}`
 }

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, max, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, max, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db/client'
 import {
@@ -12,13 +12,15 @@ import { hasAdminPermission } from '@/modules/auth/roles'
 import { type ContentActor, ContentServiceError } from '@/modules/content/service'
 import type { AgentConfigurationResolution } from './agent-configuration-resolver'
 import {
+  agentActivityShape,
   agentClarificationAnswerSetSchema,
   agentClarificationQuestionSetSchema,
   agentProposalKinds,
   agentProposalKindsByMode,
-  agentToolNames,
+  agentServiceStepKeys,
   agentToolNamesByMode,
 } from './agent-contracts'
+import { CONVERSATION_TITLE_MAX_LENGTH } from './conversation-title'
 import { schemeAgentTraceSchema, schemeAgentTurnTraceSchema } from './scheme-chat-contracts'
 import { explicitSchemeTurnModelSelectionSchema } from './scheme-turn-model-contracts'
 import { stableGenerationHash } from './stable-hash'
@@ -83,16 +85,7 @@ const appendMessageSchema = z.preprocess(
       role: z.literal('tool'),
       kind: z.literal('activity'),
       content: z.string().trim().min(1).max(40_000).optional(),
-      structuredContent: z.strictObject({
-        tool: z.enum(agentToolNames),
-        status: z.enum(['started', 'completed', 'failed']),
-        summary: z.string().trim().min(1).max(500),
-        result: z.string().trim().min(1).max(500).optional(),
-        callId: z.string().trim().min(1).max(160).optional(),
-        sequence: z.number().int().positive().optional(),
-        offsetMs: z.number().int().nonnegative().optional(),
-        durationMs: z.number().int().nonnegative().optional(),
-      }),
+      structuredContent: z.strictObject(agentActivityShape),
     }),
     z.discriminatedUnion('role', [
       z.strictObject({
@@ -226,7 +219,8 @@ async function assertMessageScope(
     message.kind === 'activity' &&
     !(agentToolNamesByMode[conversation.mode] as readonly string[]).includes(
       message.structuredContent.tool,
-    )
+    ) &&
+    !(agentServiceStepKeys as readonly string[]).includes(message.structuredContent.tool)
   ) {
     throw new ContentServiceError('Agent 工具摘要与工作模式不一致', 'VALIDATION_FAILED')
   }
@@ -403,6 +397,45 @@ export async function setAgentConversationArchived(
         action: archived ? 'agent_conversation.archived' : 'agent_conversation.restored',
         targetType: 'agent_conversation',
         targetId: conversation.id,
+      },
+      tx,
+    )
+    return conversation
+  })
+}
+
+const renameConversationSchema = z.strictObject({
+  conversationId: z.uuid(),
+  /** Blank clears the chosen title so the conversation is named after its first message again. */
+  title: z.string().trim().max(CONVERSATION_TITLE_MAX_LENGTH),
+})
+
+export async function renameAgentConversation(rawInput: unknown, actor: ContentActor) {
+  assertWritePermission(actor)
+  const parsed = renameConversationSchema.safeParse(rawInput)
+  if (!parsed.success) throw validationError(parsed.error)
+  const title = parsed.data.title || null
+  return db.transaction(async (tx) => {
+    // Renaming does not touch updatedAt: the list stays ordered by conversation activity.
+    const [conversation] = await tx
+      .update(agentConversations)
+      .set({ title })
+      .where(
+        and(
+          eq(agentConversations.id, parsed.data.conversationId),
+          isNull(agentConversations.archivedAt),
+        ),
+      )
+      .returning()
+    if (!conversation) throw new ContentServiceError('Agent 会话不存在或已归档', 'NOT_FOUND')
+    assertTargetScope(actor, conversation)
+    await appendAuditLog(
+      actor,
+      {
+        action: 'agent_conversation.renamed',
+        targetType: 'agent_conversation',
+        targetId: conversation.id,
+        metadata: { titled: Boolean(title) },
       },
       tx,
     )

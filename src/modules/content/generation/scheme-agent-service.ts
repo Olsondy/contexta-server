@@ -41,14 +41,7 @@ export async function createSchemeAgentConversation(rawInput: unknown, actor: Co
     throw new ContentServiceError('新建方案会话的参数不正确', 'VALIDATION_FAILED')
   }
   const agentConfiguration = await resolveCurrentAgentConfiguration()
-  return createAgentConversation(
-    {
-      mode: 'content_operations',
-      title: '内容运营会话',
-    },
-    actor,
-    { agentConfiguration },
-  )
+  return createAgentConversation({ mode: 'content_operations' }, actor, { agentConfiguration })
 }
 
 export async function prepareIntelligentSchemeAgentTurn(

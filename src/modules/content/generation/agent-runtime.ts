@@ -1,11 +1,14 @@
 import { createUIMessageStream, tool, type UIMessage } from 'ai'
 import { z } from 'zod'
 import {
+  type AgentActivity,
   type AgentProposalKind,
   type AgentToolName,
   type AgentWorkMode,
+  agentActivityShape,
   agentProposalKinds,
   agentProposalKindsByMode,
+  agentServiceStepKeys,
   agentToolNames,
   agentToolNamesByMode,
   agentWorkModes,
@@ -29,17 +32,7 @@ export const agentRuntimeEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text_delta'), text: z.string() }),
   z.strictObject({ type: z.literal('stage'), stage: agentTurnStageSchema }),
   z.strictObject({ type: z.literal('query_result'), result: agentQueryResultSchema }),
-  z.strictObject({
-    type: z.literal('activity'),
-    tool: z.enum(agentToolNames),
-    status: z.enum(['started', 'completed', 'failed']),
-    summary: z.string().trim().min(1).max(500),
-    result: z.string().trim().min(1).max(500).optional(),
-    callId: z.string().trim().min(1).max(160).optional(),
-    sequence: z.number().int().positive().optional(),
-    offsetMs: z.number().int().nonnegative().optional(),
-    durationMs: z.number().int().nonnegative().optional(),
-  }),
+  z.strictObject({ type: z.literal('activity'), ...agentActivityShape }),
   z.strictObject({
     type: z.literal('proposal'),
     proposalId: z.uuid(),
@@ -133,16 +126,7 @@ export type ContextaAgentUIMessage = UIMessage<
     interrupted: boolean
   },
   {
-    activity: {
-      tool: AgentToolName
-      status: 'started' | 'completed' | 'failed'
-      summary: string
-      result?: string
-      callId?: string
-      sequence?: number
-      offsetMs?: number
-      durationMs?: number
-    }
+    activity: AgentActivity
     stage: z.infer<typeof agentTurnStageSchema>
     queryResult: AgentQueryResult
     proposal: {
@@ -199,16 +183,19 @@ export function createAgentUIStream(
           } else if (event.type === 'query_result') {
             writer.write({ type: 'data-queryResult', data: event.result })
           } else if (event.type === 'activity') {
-            const allowedTool = assertAllowedAgentTool(request.mode, event.tool)
+            if (!(agentServiceStepKeys as readonly string[]).includes(event.tool)) {
+              assertAllowedAgentTool(request.mode, event.tool)
+            }
             await hooks.onActivity?.(event)
             signal?.throwIfAborted()
             writer.write({
               type: 'data-activity',
               data: {
-                tool: allowedTool,
+                tool: event.tool,
                 status: event.status,
                 summary: event.summary,
                 ...(event.result ? { result: event.result } : {}),
+                ...(event.points?.length ? { points: event.points } : {}),
                 ...(event.callId ? { callId: event.callId } : {}),
                 ...(event.sequence ? { sequence: event.sequence } : {}),
                 ...(event.offsetMs !== undefined ? { offsetMs: event.offsetMs } : {}),

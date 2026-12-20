@@ -39,6 +39,24 @@ export const agentQueryResultSchema = z.discriminatedUnion('variant', [
   }),
   z.strictObject({
     ...queryResultBaseShape,
+    variant: z.literal('entity_list'),
+    entityType: z.enum(['wordbook', 'generation_batch']),
+    scope: z.string().trim().min(1).max(500),
+    total: z.number().int().nonnegative(),
+    metrics: z.array(queryResultFactSchema).max(6),
+    items: z
+      .array(
+        z.strictObject({
+          id: z.uuid(),
+          name: z.string().trim().min(1).max(160),
+          detail: z.string().trim().min(1).max(300),
+          status: z.string().trim().min(1).max(80).optional(),
+        }),
+      )
+      .max(30),
+  }),
+  z.strictObject({
+    ...queryResultBaseShape,
     variant: z.literal('status_summary'),
     status: z.strictObject({
       value: z.string().trim().min(1).max(80),
@@ -82,13 +100,122 @@ function taskStatusPresentation(value: unknown) {
   return { value: status, ...(presentations[status] ?? { label: status, tone: 'neutral' }) }
 }
 
+function records(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    const entry = record(item)
+    return entry ? [entry] : []
+  })
+}
+
 export function buildAgentQueryResult(input: {
-  tool: 'get_wordbook_summary' | 'get_content_statistics' | 'get_task_summary'
+  tool:
+    | 'list_wordbooks'
+    | 'get_wordbook_summary'
+    | 'get_content_statistics'
+    | 'list_tasks'
+    | 'get_task_summary'
   result: Record<string, unknown>
   summary: string
   sourceActivityCallIds: string[]
 }): AgentQueryResult | undefined {
   if (input.result.status !== 'found' || input.sourceActivityCallIds.length === 0) return undefined
+
+  if (input.tool === 'list_wordbooks') {
+    const wordbooks = records(input.result.wordbooks)
+    const total = count(input.result.total)
+    return agentQueryResultSchema.parse({
+      schemaVersion: 'agent-query-result.v1',
+      variant: 'entity_list',
+      entityType: 'wordbook',
+      title: '词本',
+      summary: input.summary,
+      sourceActivityCallIds: input.sourceActivityCallIds,
+      scope: total > wordbooks.length ? `显示前 ${wordbooks.length} 本` : '全部匹配的词本',
+      total,
+      metrics: [
+        { key: 'total', label: '词本', value: total },
+        { key: 'published', label: '已发布', value: count(input.result.published) },
+        ...records(input.result.byPurpose)
+          .slice(0, 4)
+          .flatMap((entry) =>
+            text(entry.purpose)
+              ? [
+                  {
+                    key: `purpose:${text(entry.purpose)}`.slice(0, 80),
+                    label: (text(entry.purpose) as string).slice(0, 80),
+                    value: count(entry.wordbooks),
+                  },
+                ]
+              : [],
+          ),
+      ],
+      items: wordbooks.flatMap((wordbook) => {
+        const id = text(wordbook.id)
+        const name = text(wordbook.name)
+        if (!id || !name) return []
+        const status = record(wordbook.contentStatus)
+        const version =
+          typeof wordbook.publishedVersion === 'number' ? wordbook.publishedVersion : null
+        return [
+          {
+            id,
+            name: name.slice(0, 160),
+            detail: [
+              text(wordbook.category),
+              `${count(wordbook.memberCount)} 词`,
+              status ? `已审核 ${count(status.approved)}` : undefined,
+              status && count(status.inReview) ? `待审核 ${count(status.inReview)}` : undefined,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+              .slice(0, 300),
+            status:
+              wordbook.archived === true
+                ? '已归档'
+                : version === null
+                  ? '未发布'
+                  : `线上 v${version}`,
+          },
+        ]
+      }),
+    })
+  }
+
+  if (input.tool === 'list_tasks') {
+    const tasks = records(input.result.tasks)
+    const total = count(input.result.total)
+    return agentQueryResultSchema.parse({
+      schemaVersion: 'agent-query-result.v1',
+      variant: 'entity_list',
+      entityType: 'generation_batch',
+      title: '生成任务',
+      summary: input.summary,
+      sourceActivityCallIds: input.sourceActivityCallIds,
+      scope: total > tasks.length ? `显示最近 ${tasks.length} 个` : '全部匹配的批次',
+      total,
+      metrics: [{ key: 'total', label: '批次', value: total }],
+      items: tasks.flatMap((task) => {
+        const id = text(task.id)
+        const name = text(task.name)
+        if (!id || !name) return []
+        return [
+          {
+            id,
+            name: name.slice(0, 160),
+            detail: [
+              `完成 ${count(task.succeeded)}/${count(task.total)}`,
+              count(task.failed) ? `未完成 ${count(task.failed)}` : undefined,
+              count(task.running) ? `生成中 ${count(task.running)}` : undefined,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            status: taskStatusPresentation(task.status).label,
+          },
+        ]
+      }),
+    })
+  }
 
   if (input.tool === 'get_wordbook_summary') {
     const wordbook = record(input.result.wordbook)

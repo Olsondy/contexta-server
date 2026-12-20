@@ -65,6 +65,7 @@ it.each([null, 'ready', 'streaming', 'new-turn'] as const)(
       selectedConversation: {
         id: 'conversation',
         title: '雅思词本',
+        customTitle: null,
         targetId: null,
         configurationHash: 'hash',
         updatedAt: createdAt,

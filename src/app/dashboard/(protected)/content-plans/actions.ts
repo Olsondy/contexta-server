@@ -6,6 +6,7 @@ import { getServerEnvironment } from '@/config/env'
 import { createRequestId } from '@/lib/request-id'
 import { requireAdminPermission } from '@/modules/auth/service'
 import {
+  renameAgentConversation,
   resolveAgentProposal,
   setAgentConversationArchived,
 } from '@/modules/content/generation/agent-facts'
@@ -178,6 +179,19 @@ export async function archiveSchemeConversationAction(
     await setAgentConversationArchived(conversationId, true, await actor())
     refreshContentPlans()
     return { success: '会话已归档', clearConversation: true }
+  } catch (error) {
+    return actionError(error)
+  }
+}
+
+export async function renameSchemeConversationAction(input: {
+  conversationId: string
+  title: string
+}): Promise<ContentPlanActionState> {
+  try {
+    await renameAgentConversation(input, await actor())
+    revalidatePath('/dashboard/content-plans')
+    return { conversationId: input.conversationId }
   } catch (error) {
     return actionError(error)
   }

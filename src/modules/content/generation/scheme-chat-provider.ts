@@ -1,13 +1,14 @@
 import { type ModelMessage, stepCountIs, streamText, tool } from 'ai'
 import { z } from 'zod'
-import { agentTurnModelOutputSchema } from '@/modules/content/generation/agent-turn-prompt'
+import { agentStepTitles, toolStepOutcome } from '@/modules/content/generation/agent-process-steps'
+import {
+  type AgentTurnModelOutput,
+  agentTurnModelOutputSchema,
+} from '@/modules/content/generation/agent-turn-prompt'
 import { createGovernedLanguageModel } from '@/modules/content/generation/llm-model'
+import { presentContentOperationsFact } from '@/modules/content/generation/operator-presentation'
 import {
-  contentOperationsFactLabel,
-  presentContentOperationsFact,
-  presentGenerationTaskStatus,
-} from '@/modules/content/generation/operator-presentation'
-import {
+  type SchemeAgentAnalysis,
   type SchemeAgentToolActivity,
   type SchemeAgentToolExecutor,
   type SchemeAgentToolName,
@@ -147,20 +148,45 @@ const queryToolInputSchema = z.strictObject({
   query: z.string().trim().min(1).max(500).optional(),
   targetId: z.uuid().optional(),
 })
+const understandToolInputSchema = z.strictObject({
+  summary: z.string().trim().min(1).max(300),
+  points: z.array(z.string().trim().min(1).max(120)).max(8),
+})
+const listWordbooksToolInputSchema = z.strictObject({
+  query: z.string().trim().min(1).max(100).optional(),
+  purpose: z.string().trim().min(1).max(80).optional(),
+  archived: z.enum(['active', 'archived', 'all']).optional(),
+  access: z.enum(['free', 'paid']).optional(),
+  published: z.boolean().optional(),
+})
+const listTasksToolInputSchema = z.strictObject({
+  status: z.enum(['attention', 'pending', 'running', 'succeeded']).optional(),
+  query: z.string().trim().min(1).max(100).optional(),
+})
 
 const toolDescriptions: Record<SchemeAgentToolName, string> = {
+  understand_request:
+    '用一两句话复述你对运营人员这条消息的理解（summary），并列出要点（points）。不读写任何数据，只向运营人员展示你的理解。',
+  list_wordbooks:
+    '列出词本并给出总数、已发布数和按用途的汇总，可按名称关键词、学习用途、归档状态（默认未归档）、免费/付费、是否已发布筛选。回答“有几个词本”“有哪些词本”“哪些没发布”等问题时使用。',
+  list_tasks:
+    '列出最近的生成批次及总数，可按状态筛选（attention 为失败、部分完成或已取消）或按方案名称搜索。',
   get_content_standard: '读取当前可用内容标准及其必需和可选内容模块。',
   list_content_capabilities: '列出当前代码中已注册、可由方案启用的内容能力。',
   get_scheme_context: '读取当前方案及会话中已经确认的业务事实；新建方案时可能为空。',
   validate_scheme_draft: '按固定 Schema 和业务规则校验方案事实，不写数据库。',
   create_scheme_proposal:
     '仅在事实完整且校验通过后创建等待人工确认的方案 Proposal；不会批准或激活。',
-  get_wordbook_summary: '按名称、编码或 ID 查询一个词本的受控摘要。',
+  get_wordbook_summary:
+    '按名称、编码或 ID 查询一个词本的详细状态：词数、各内容状态数量、线上版本、免费/付费。',
   get_content_statistics: '按当前授权范围统计词条与 Revision 状态数量。',
   get_task_summary: '按名称、ID 或自然语言引用查询生成任务状态摘要。',
 }
 
 const toolInputSchemas: Record<SchemeAgentToolName, z.ZodType> = {
+  understand_request: understandToolInputSchema,
+  list_wordbooks: listWordbooksToolInputSchema,
+  list_tasks: listTasksToolInputSchema,
   get_content_standard: emptyToolInputSchema,
   list_content_capabilities: emptyToolInputSchema,
   get_scheme_context: emptyToolInputSchema,
@@ -271,6 +297,22 @@ function parseJsonContent(content: string): unknown {
   )
 }
 
+/** The model declares a Turn's intent; a missing intent is the original generation turn. */
+function analysisIntentFor(intent: AgentTurnModelOutput['intent']): SchemeAgentAnalysis['intent'] {
+  switch (intent) {
+    case 'wordbook.inspect':
+      return 'wordbook_inspect'
+    case 'content.stats':
+      return 'content_stats'
+    case 'task.inspect':
+      return 'task_inspect'
+    case 'other':
+      return 'capability_help'
+    default:
+      return 'content_generate'
+  }
+}
+
 function configuredAnalysis(content: string, input: SchemeDesignAgentProviderInput) {
   const raw = parseJsonContent(content)
   if (!input.compiledRequest) return schemeAgentAnalysisSchema.parse(raw)
@@ -318,7 +360,7 @@ function configuredAnalysis(content: string, input: SchemeDesignAgentProviderInp
     })
   }
   return schemeAgentAnalysisSchema.parse({
-    intent: 'content_generate',
+    intent: analysisIntentFor(output.intent),
     responseText: output.responseText,
     facts,
     suggestions,
@@ -327,103 +369,14 @@ function configuredAnalysis(content: string, input: SchemeDesignAgentProviderInp
 }
 
 function toolSummary(name: SchemeAgentToolName): string {
-  const labels: Record<SchemeAgentToolName, string> = {
-    get_content_standard: '核对内容要求',
-    list_content_capabilities: '确认可处理的内容类型',
-    get_scheme_context: '读取已确认的信息',
-    validate_scheme_draft: '检查方案是否完整',
-    create_scheme_proposal: '整理待确认方案',
-    get_wordbook_summary: '查询词本',
-    get_content_statistics: '统计内容状态',
-    get_task_summary: '查询任务进度',
-  }
-  return labels[name]
-}
-
-function factsSummary(facts: Record<string, unknown> | undefined): string {
-  const keys = Object.keys(facts ?? {}).filter((key) => facts?.[key] != null)
-  if (keys.length === 0) return '暂无已确认信息'
-  return keys.flatMap((key) => contentOperationsFactLabel(key) ?? []).join('、')
+  return agentStepTitles[name]
 }
 
 function publicToolResult(
   name: SchemeAgentToolName,
   result: Record<string, unknown>,
 ): string | undefined {
-  if (name === 'get_content_standard') {
-    const standard = result.standard as
-      | { standardKey?: string; titleZh?: string; descriptionZh?: string }
-      | undefined
-    if (!standard) return '暂时无法读取这类内容的具体要求。'
-    return `${standard.titleZh ?? '内容要求'}：${standard.descriptionZh ?? '已核对当前要求。'}`
-  }
-  if (name === 'list_content_capabilities') {
-    const capabilities = Array.isArray(result.capabilities)
-      ? (result.capabilities as Array<{ titleZh?: string; schemaVersion?: string }>)
-      : []
-    const titles = capabilities
-      .map((capability) => capability.titleZh)
-      .filter((value): value is string => Boolean(value))
-    return `当前可以处理：${titles.join('、') || '暂无可用内容类型'}`
-  }
-  if (name === 'get_scheme_context') {
-    const scheme = result.scheme as
-      | {
-          name?: string
-          latestVersion?: number | null
-          facts?: Record<string, unknown>
-        }
-      | null
-      | undefined
-    if (!scheme) return '当前还没有已确认的方案，将从本次需求开始整理。'
-    return `当前方案：${scheme.name ?? '未命名'}；已确认：${factsSummary(scheme.facts)}`
-  }
-  if (name === 'validate_scheme_draft') {
-    if (result.valid === true) return '内容要求已经完整，可以整理方案。'
-    const missing = Array.isArray(result.missing)
-      ? (result.missing as string[])
-          .flatMap((factId) => contentOperationsFactLabel(factId) ?? [])
-          .join('、')
-      : '必要字段不完整'
-    const issues = Array.isArray(result.issues)
-      ? (result.issues as Array<{ path?: string; message?: string }>)
-          .map((issue) => issue.message)
-          .filter(Boolean)
-          .join('、')
-      : ''
-    return `还需要补充：${missing}${issues ? `；${issues}` : ''}`
-  }
-  if (name === 'create_scheme_proposal') {
-    return '方案已经整理完成，等待你确认。'
-  }
-  if (name === 'get_wordbook_summary') {
-    if (result.status === 'ambiguous') return '匹配到多个词本，需要补充更准确的名称或编码。'
-    if (result.status === 'not_found') return '没有找到匹配的词本。'
-    const wordbook = result.wordbook as
-      | { name?: string; code?: string; memberCount?: number; archived?: boolean }
-      | undefined
-    return wordbook
-      ? `${wordbook.name ?? wordbook.code ?? '词本'}：${wordbook.memberCount ?? 0} 个成员${wordbook.archived ? '，已归档' : ''}`
-      : '已查询词本摘要。'
-  }
-  if (name === 'get_content_statistics') {
-    const stats = result.statistics as
-      | { words?: number; draft?: number; inReview?: number; approved?: number }
-      | undefined
-    return stats
-      ? `词条 ${stats.words ?? 0}；草稿 ${stats.draft ?? 0}；待审核 ${stats.inReview ?? 0}；已审核 ${stats.approved ?? 0}`
-      : '已查询内容统计。'
-  }
-  if (name === 'get_task_summary') {
-    if (result.status === 'not_found') return '没有找到匹配的生成任务。'
-    const task = result.task as
-      | { name?: string; status?: string; total?: number; succeeded?: number; failed?: number }
-      | undefined
-    return task
-      ? `${task.name ?? '生成任务'}：${presentGenerationTaskStatus(task.status)}，共 ${task.total ?? 0} 项，已完成 ${task.succeeded ?? 0} 项，未完成 ${task.failed ?? 0} 项`
-      : '已查询任务状态。'
-  }
-  return undefined
+  return toolStepOutcome(name, result).result
 }
 
 function aiSdkTools(
@@ -466,7 +419,7 @@ function aiSdkTools(
       try {
         const result = await executor.execute(name, input)
         const completedAt = Date.now()
-        const resultSummary = publicToolResult(name, result)
+        const outcome = toolStepOutcome(name, result)
         await publish({
           callId,
           sequence: ++eventSequence,
@@ -475,7 +428,8 @@ function aiSdkTools(
           summary,
           offsetMs: completedAt - startedAt,
           durationMs: completedAt - callStartedAt,
-          ...(resultSummary ? { result: resultSummary } : {}),
+          ...(outcome.result ? { result: outcome.result } : {}),
+          ...(outcome.points?.length ? { points: outcome.points } : {}),
         })
         await trace?.completed({ callId, toolName: name, output: result, failed: false })
         return result
@@ -502,6 +456,21 @@ function aiSdkTools(
     }
 
   const registered = {
+    understand_request: tool({
+      description: toolDescriptions.understand_request,
+      inputSchema: understandToolInputSchema,
+      execute: execute('understand_request'),
+    }),
+    list_wordbooks: tool({
+      description: toolDescriptions.list_wordbooks,
+      inputSchema: listWordbooksToolInputSchema,
+      execute: execute('list_wordbooks'),
+    }),
+    list_tasks: tool({
+      description: toolDescriptions.list_tasks,
+      inputSchema: listTasksToolInputSchema,
+      execute: execute('list_tasks'),
+    }),
     get_content_standard: tool({
       description: toolDescriptions.get_content_standard,
       inputSchema: emptyToolInputSchema,

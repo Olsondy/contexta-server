@@ -253,6 +253,85 @@ describe('AI SDK scheme Chat Agent Provider', () => {
     expect(JSON.stringify(options)).not.toContain('anthropic-server-secret')
   })
 
+  it('reads the declared query intent and shows the understanding and lookup as steps', async () => {
+    streamTextMock.mockImplementation((rawOptions: unknown) => {
+      const options = rawOptions as StreamOptions
+      const execution = (async () => {
+        await options.tools?.understand_request?.execute?.({
+          summary: '想知道现在一共有几本词本',
+          points: ['统计全部未归档词本'],
+        })
+        await options.tools?.list_wordbooks?.execute?.({})
+      })()
+      const result = sdkResult({
+        text: JSON.stringify({
+          schemaVersion: 'agent-turn-output.v1',
+          intent: 'wordbook.inspect',
+          responseText: '现在共有 2 本词本，其中 1 本已发布。',
+          factObservations: [],
+          unsupportedRequests: [],
+        }),
+      })
+      return { ...result, steps: execution.then(() => result.steps) }
+    })
+    const execute = vi.fn(async (name: string, input: unknown) =>
+      name === 'understand_request'
+        ? (input as Record<string, unknown>)
+        : {
+            status: 'found',
+            filters: { archived: 'active' },
+            total: 2,
+            published: 1,
+            wordbooks: [
+              { name: '雅思写作', category: '雅思', memberCount: 20, publishedVersion: 2 },
+              { name: '日常口语', category: '日常英语', memberCount: 30, publishedVersion: null },
+            ],
+          },
+    )
+    const onActivity = vi.fn()
+
+    const result = await anthropicProvider().analyze(
+      {
+        ...providerInput('现在有几个词本了?'),
+        compiledRequest: {
+          ...providerInput('现在有几个词本了?').compiledRequest,
+          allowedTools: ['understand_request', 'list_wordbooks', ...allTools],
+        },
+      },
+      { execute },
+      undefined,
+      onActivity,
+    )
+
+    expect(result.analysis.intent).toBe('wordbook_inspect')
+    expect(onActivity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'understand_request',
+        status: 'completed',
+        summary: '理解要求',
+        result: '想知道现在一共有几本词本',
+        points: ['统计全部未归档词本'],
+      }),
+    )
+    expect(onActivity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'list_wordbooks',
+        status: 'completed',
+        summary: '查询词本',
+        result: '共 2 本，已发布 1 本',
+        points: ['雅思写作 · 雅思 · 20 词 · 线上 v2', '日常口语 · 日常英语 · 30 词 · 未发布'],
+      }),
+    )
+  })
+
+  it('keeps an output without a declared intent on the generation path', async () => {
+    streamTextMock.mockReturnValue(sdkResult({ text: analysis() }))
+    const result = await anthropicProvider().analyze(providerInput('做一个校园短训练'), {
+      execute: vi.fn(async () => ({})),
+    })
+    expect(result.analysis.intent).toBe('content_generate')
+  })
+
   it('publishes a safe public result when a bounded tool fails', async () => {
     streamTextMock.mockImplementation((rawOptions: unknown) => {
       const options = rawOptions as StreamOptions

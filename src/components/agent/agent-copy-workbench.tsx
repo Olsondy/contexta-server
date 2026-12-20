@@ -355,7 +355,7 @@ function PromptPreview({
   template: string
   variables: string[]
   policy: string
-  samples: Record<string, unknown>
+  samples: Record<string, string>
 }) {
   return (
     <section aria-label="渲染预览" className="grid gap-2">
@@ -379,9 +379,7 @@ function PromptPreview({
                     : 'bg-destructive/10 text-destructive',
                 )}
               >
-                {segment.allowed
-                  ? JSON.stringify(samples[segment.name] ?? null)
-                  : `{{${segment.name}}} 不可用`}
+                {segment.allowed ? (samples[segment.name] ?? 'null') : `{{${segment.name}}} 不可用`}
               </mark>
             ),
           )}

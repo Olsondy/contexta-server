@@ -10,6 +10,7 @@ import {
 import { resolveLearningPurpose } from '@/modules/content/generation/learning-purpose-resolver'
 import type { ClaimedGenerationRun } from '@/modules/content/generation/repository'
 import type {
+  SchemeAgentToolActivity,
   SchemeDesignAgentProvider,
   SchemeDesignAgentProviderInput,
 } from '@/modules/content/generation/scheme-chat-contracts'
@@ -1196,6 +1197,186 @@ describe('configurable Agent persistence', () => {
     )
   })
 
+  it('answers declared queries from real lookups and reports each turn as business steps', async () => {
+    const conversation = await schemeAgent.createSchemeAgentConversation({}, actor())
+    const { providerCode, providerVersionId, modelVersionId } = await createSchemeModel()
+    const { listWordbooksTool } = await import(
+      '@/modules/content/generation/content-operations-tools'
+    )
+    const modelSelection = {
+      schemaVersion: 'scheme-turn-model-selection.v2',
+      environment: 'test',
+      providerVersionId,
+      modelVersionId,
+      agentConfigurationHash: conversation.agentConfigurationHash,
+      provider: providerCode,
+      model: 'configurable-agent-test',
+      protocol: 'mock',
+      temperatureBasisPoints: 2000,
+      timeoutMs: 30_000,
+      maxOutputTokens: 4096,
+      maxRequests: 5,
+    }
+    const reply = (
+      input: SchemeDesignAgentProviderInput,
+      output: {
+        intent?: 'content.generate' | 'wordbook.inspect'
+        responseText: string
+        factObservations?: Array<Record<string, unknown>>
+      },
+    ) => ({
+      analysis: {
+        intent:
+          output.intent === 'wordbook.inspect'
+            ? ('wordbook_inspect' as const)
+            : ('content_generate' as const),
+        responseText: output.responseText,
+        facts: {},
+        suggestions: [],
+        unsupportedRequests: [],
+      },
+      agentTurnOutput: {
+        schemaVersion: 'agent-turn-output.v1' as const,
+        ...(output.intent ? { intent: output.intent } : {}),
+        responseText: output.responseText,
+        factObservations: (output.factObservations ?? []) as never,
+        unsupportedRequests: [],
+      },
+      activities: [],
+      provider: 'integration-provider',
+      model: 'configurable-agent-test',
+      requestIds: [],
+      usage: { inputTokens: 10, outputTokens: 10, costMicros: 0 },
+      trace: {
+        schemaVersion: 'scheme-agent-trace.v1' as const,
+        provider: 'integration-provider',
+        model: 'configurable-agent-test',
+        requestIds: [],
+        systemPolicyVersion: 'platform-core-policy.v1',
+        taskPromptVersion: 'content-agent-interaction.v1',
+        outputSchemaVersion: 'agent-turn-output.v1',
+        inputHash: 'a'.repeat(64),
+        renderedPromptHash: input.compiledRequest?.renderedPromptHash ?? 'b'.repeat(64),
+        inputTokens: 10,
+        outputTokens: 10,
+        costMicros: 0,
+        latencyMs: 1,
+      },
+    })
+    const turn = async (
+      text: string,
+      analyze: SchemeDesignAgentProvider['analyze'],
+    ): Promise<{
+      result: Awaited<ReturnType<SchemeAgent['prepareIntelligentSchemeAgentTurn']>>
+      steps: SchemeAgentToolActivity[]
+    }> => {
+      const turnId = randomUUID()
+      const steps: SchemeAgentToolActivity[] = []
+      const result = await schemeAgent.prepareIntelligentSchemeAgentTurn(
+        {
+          conversationId: conversation.id,
+          messageId: turnId,
+          idempotencyKey: turnId,
+          text,
+          modelSelection,
+        },
+        actor(),
+        { kind: 'provider', supportsConfigurableFacts: true, analyze },
+        undefined,
+        (activity) => {
+          steps.push(activity)
+        },
+      )
+      return { result, steps }
+    }
+    await withCleanup(
+      async () => {
+        const generation = await turn(
+          '做一本雅思写作词本',
+          async (input, _tools, _signal, onActivity) => {
+            await onActivity?.({
+              callId: 'get_scheme_context:1',
+              tool: 'get_scheme_context',
+              status: 'completed',
+              summary: '读取已确认的信息',
+            })
+            return reply(input, {
+              intent: 'content.generate',
+              responseText: '先确认这本词本的用途要求。',
+              factObservations: [
+                {
+                  factId: 'learningPurposes',
+                  kind: 'explicit',
+                  value: [writingPurposeName],
+                  confidence: 1,
+                  sourceText: '雅思写作词本',
+                },
+              ],
+            })
+          },
+        )
+        expect(generation.steps.map((step) => step.tool)).toEqual([
+          'record_requirements',
+          'next_step',
+        ])
+        expect(generation.steps[0]).toMatchObject({
+          summary: '记录要求',
+          result: '确认 1 项',
+          points: [expect.stringContaining(writingPurposeName)],
+        })
+        expect(generation.steps[1]?.result).toMatch(/^请确认/u)
+
+        const expected = await listWordbooksTool({}, actor())
+        const lookedUp = await turn('现在有几个词本了?', async (input, tools) => {
+          await tools.execute('list_wordbooks', {})
+          return {
+            ...reply(input, { intent: 'wordbook.inspect', responseText: '模型依据查询结果的回答' }),
+            activities: [
+              {
+                callId: 'list_wordbooks:1',
+                sequence: 2,
+                tool: 'list_wordbooks' as const,
+                status: 'completed' as const,
+                summary: '查询词本',
+              },
+            ],
+          }
+        })
+        expect(lookedUp.result.responseText).toBe('模型依据查询结果的回答')
+        expect(lookedUp.result.questionSetId).toBeUndefined()
+        expect(lookedUp.result.trace?.queryResult).toMatchObject({
+          variant: 'entity_list',
+          entityType: 'wordbook',
+          total: expected.total,
+        })
+        expect(lookedUp.result.objectiveId).not.toBe(generation.result.objectiveId)
+
+        const unanswered = await turn('列一下词本', async (input) =>
+          reply(input, { intent: 'wordbook.inspect', responseText: '没有查询就给出的回答' }),
+        )
+        expect(unanswered.result.responseText).not.toContain('没有查询就给出的回答')
+        expect(unanswered.result.responseText).toContain(`共 ${expected.total} 本`)
+        expect(unanswered.steps.map((step) => [step.tool, step.status])).toEqual([
+          ['list_wordbooks', 'started'],
+          ['list_wordbooks', 'completed'],
+        ])
+
+        const paused = await sql<Array<{ status: string }>>`
+          select status from agent_conversation_objectives where id = ${generation.result.objectiveId}
+        `
+        expect(paused[0]?.status).toBe('paused')
+      },
+      async () => {
+        await deleteConversationTraceFacts(conversation.id)
+        await sql`delete from agent_proposals where conversation_id = ${conversation.id}`
+        await sql`delete from agent_conversation_facts where conversation_id = ${conversation.id}`
+        await sql`delete from agent_messages where conversation_id = ${conversation.id}`
+        await sql`delete from agent_conversation_objectives where conversation_id = ${conversation.id}`
+        await sql`delete from agent_conversations where id = ${conversation.id}`
+      },
+    )
+  })
+
   it('uses the frozen layered prompt and emits one config-driven Fact card', async () => {
     const conversation = await schemeAgent.createSchemeAgentConversation({}, actor())
     const { providerCode, providerVersionId, modelVersionId } = await createSchemeModel()
@@ -1848,7 +2029,24 @@ describe('configurable Agent persistence', () => {
       { conversationId, schemeId: approvedSchemeId },
       actor(),
     )
-    expect(workbench.conversations.some((item) => item.id === conversationId)).toBe(true)
+    expect(workbench.conversations.find((item) => item.id === conversationId)).toMatchObject({
+      title: '先生成 10 个词，后来改为 20 个雅思写作方向词汇。',
+      customTitle: null,
+    })
+    await agentFacts.renameAgentConversation({ conversationId, title: '  雅思写作  ' }, actor())
+    const renamed = await getSchemeWorkbench({ conversationId }, actor())
+    expect(renamed.selectedConversation).toMatchObject({
+      title: '雅思写作',
+      customTitle: '雅思写作',
+      updatedAt: workbench.selectedConversation?.updatedAt,
+    })
+    await agentFacts.renameAgentConversation({ conversationId, title: '' }, actor())
+    expect(
+      (await getSchemeWorkbench({ conversationId }, actor())).selectedConversation,
+    ).toMatchObject({
+      title: '先生成 10 个词，后来改为 20 个雅思写作方向词汇。',
+      customTitle: null,
+    })
     expect(workbench.schemes).toContainEqual(
       expect.objectContaining({ id: approvedSchemeId, conversationId, proposalId }),
     )

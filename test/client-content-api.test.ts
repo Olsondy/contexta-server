@@ -305,6 +305,30 @@ describe('Client content assembler', () => {
     expect(() => assembleReleaseItemContent(source)).toThrow(TypeError)
   })
 
+  it('serves reading paragraphs without a declared occurrence as plain text', () => {
+    const source = releaseItem()
+    const { reading } = source.snapshot.card
+    reading.paragraphs.unshift({
+      position: 0,
+      textEn: 'Weekly sales charts showed a decline.',
+      translationZh: '每周销售图表显示下降。',
+    })
+
+    const content = assembleReleaseItemContent(source)
+
+    expect(content.cardReading.paragraphs.map((paragraph) => paragraph.segments)).toEqual([
+      [{ type: 'text', text: 'Weekly sales charts showed a decline.' }],
+      [
+        { type: 'text', text: 'Digital tools are ' },
+        { type: 'target', text: 'ubiquitous' },
+        { type: 'text', text: ' in study.' },
+      ],
+    ])
+    // A declared occurrence missing from its paragraph is still corrupt frozen content.
+    reading.targetOccurrences.push({ paragraph: 0, text: 'ubiquitous' })
+    expect(() => assembleReleaseItemContent(source)).toThrow(TypeError)
+  })
+
   it('highlights whole words regardless of case, as they are written', () => {
     const source = releaseItem()
     const [vocabulary] = source.snapshot.questions

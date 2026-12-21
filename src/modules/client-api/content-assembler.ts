@@ -193,15 +193,18 @@ export function assembleReleaseItemContent(source: ClientReleaseItemSource): Rel
     cardReading: {
       title: snapshot.card.reading.title,
       ...(snapshotHasAudio(snapshot) ? { audioAssetId: snapshot.card.reading.audioAssetId } : {}),
-      paragraphs: snapshot.card.reading.paragraphs.map((paragraph) => ({
-        segments: highlightedSegments(
-          paragraph.textEn,
-          snapshot.card.reading.targetOccurrences
-            .filter((occurrence) => occurrence.paragraph === paragraph.position)
-            .map((occurrence) => occurrence.text),
-        ),
-        translationZh: paragraph.translationZh,
-      })),
+      paragraphs: snapshot.card.reading.paragraphs.map((paragraph) => {
+        // Occurrences name only the paragraphs that contain the target; the others are plain text.
+        const targets = snapshot.card.reading.targetOccurrences
+          .filter((occurrence) => occurrence.paragraph === paragraph.position)
+          .map((occurrence) => occurrence.text)
+        return {
+          segments: targets.length
+            ? highlightedSegments(paragraph.textEn, targets)
+            : [{ type: 'text' as const, text: paragraph.textEn }],
+          translationZh: paragraph.translationZh,
+        }
+      }),
     },
     questions: snapshot.questions.map(assembleQuestionContent),
   })

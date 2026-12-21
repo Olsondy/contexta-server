@@ -12,6 +12,7 @@ import {
   LearnerSessionActions,
   LearnerSessions,
   learnerDisplayName,
+  runtimeLabel,
 } from '@/components/learner-detail-content'
 import { LearnerEntitlements } from '@/components/learner-entitlements'
 import { LearnerManagement } from '@/components/learner-management'
@@ -30,10 +31,16 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { businessDateRange, calendarDateParam } from '@/lib/business-calendar'
-import { formatDateTime } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { requireAdminPermission } from '@/modules/auth/service'
-import type { LearnerAccountStatus } from '@/modules/learner-identity/contracts'
+import { wechatSceneNames } from '@/modules/learner-identity/acquisition'
+import type {
+  AdminLearnerAcquisition,
+  LearnerAccountStatus,
+  LearnerActivityFilter,
+} from '@/modules/learner-identity/contracts'
+import { formatNetworkRegion } from '@/modules/learner-identity/network-region'
 import { createProductionLearnerIdentityService } from '@/modules/learner-identity/production'
 import {
   createWordbookEntitlementService,
@@ -48,18 +55,32 @@ function parseParams(raw: Record<string, string | string[] | undefined>) {
   const rawStatus = typeof raw.status === 'string' ? raw.status : ''
   const statuses: LearnerAccountStatus[] = ['active', 'suspended', 'closurePending', 'closed']
   const page = Number(raw.page)
+  const rawActivity = typeof raw.activity === 'string' ? raw.activity : ''
+  const activities: LearnerActivityFilter[] = ['active7d', 'inactive30d', 'never']
   return {
     query,
     status: statuses.includes(rawStatus as LearnerAccountStatus)
       ? (rawStatus as LearnerAccountStatus)
+      : undefined,
+    activity: activities.includes(rawActivity as LearnerActivityFilter)
+      ? (rawActivity as LearnerActivityFilter)
       : undefined,
     from: calendarDateParam(raw.from),
     to: calendarDateParam(raw.to),
     page: Number.isFinite(page) && page > 0 ? Math.trunc(page) : 1,
   }
 }
-function providerLabel(provider: 'wechat' | 'qq') {
-  return provider === 'wechat' ? '微信' : 'QQ'
+const activityLabels: Record<LearnerActivityFilter, string> = {
+  active7d: '7 天内学习过',
+  inactive30d: '30 天未学习',
+  never: '从未学习',
+}
+function acquisitionLabel(acquisition: AdminLearnerAcquisition | null | undefined) {
+  if (!acquisition) return null
+  if (acquisition.fromShareChallenge) return '分享挑战'
+  if (acquisition.channel) return acquisition.channel
+  if (acquisition.scene === null) return null
+  return wechatSceneNames[acquisition.scene] ?? `场景 ${acquisition.scene}`
 }
 
 export default async function LearnersPage({ searchParams }: { searchParams: SearchParams }) {
@@ -76,6 +97,7 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
       {
         query: params.query,
         status: params.status,
+        activity: params.activity,
         ...businessDateRange(params.from, params.to),
         page: params.page,
       },
@@ -85,10 +107,15 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
     validAccount ? entitlementService.listAccountEntitlements(actor, accountId) : [],
     validAccount ? listEntitlementWordbooks() : [],
   ])
+  const entitlementSummaries = await entitlementService.summarizeAccountEntitlements(
+    actor,
+    result.items.map((item) => item.accountId),
+  )
   const canManage = hasAdminPermission(session.user.role, { learner: ['manage'] })
   const filterParams: Record<string, string> = {}
   if (params.query) filterParams.q = params.query
   if (params.status) filterParams.status = params.status
+  if (params.activity) filterParams.activity = params.activity
   if (params.from) filterParams.from = params.from
   if (params.to) filterParams.to = params.to
   const listParams = new URLSearchParams(filterParams)
@@ -99,7 +126,9 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
     next.set('account', id)
     return `/dashboard/learners?${next}`
   }
-  const filtered = Boolean(params.query || params.status || params.from || params.to)
+  const filtered = Boolean(
+    params.query || params.status || params.activity || params.from || params.to,
+  )
   return (
     <LearnerManagement
       accountId={accountId}
@@ -168,6 +197,17 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
               { value: 'closed', label: '已关闭' },
             ]}
           />
+          <FilterSelect
+            name="activity"
+            value={params.activity ?? ''}
+            allLabel="全部学习情况"
+            ariaLabel="学习情况"
+            className="w-full md:w-36"
+            options={(Object.keys(activityLabels) as LearnerActivityFilter[]).map((value) => ({
+              value,
+              label: activityLabels[value],
+            }))}
+          />
           <DateRangeFilter
             key={`${params.from ?? ''}|${params.to ?? ''}`}
             legend="注册时间"
@@ -188,6 +228,11 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
               label: `账户状态：${params.status === 'active' ? '正常' : params.status === 'suspended' ? '已停用' : params.status === 'closurePending' ? '待关闭' : '已关闭'}`,
             },
             {
+              name: 'activity',
+              value: params.activity ?? '',
+              label: `学习情况：${params.activity ? activityLabels[params.activity] : ''}`,
+            },
+            {
               name: ['from', 'to'],
               value: `${params.from ?? ''}${params.to ?? ''}`,
               label: `注册时间：${params.from ?? '最早'} 至 ${params.to ?? '今天'}`,
@@ -200,67 +245,126 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
               <TableRow>
                 <TableHead>学员</TableHead>
                 <TableHead>状态</TableHead>
-                <TableHead>登录渠道</TableHead>
-                <TableHead>手机号</TableHead>
-                <TableHead>活动会话</TableHead>
+                <TableHead>会员与权益</TableHead>
+                <TableHead>最近学习</TableHead>
+                <TableHead>最近登录设备</TableHead>
+                <TableHead>来源</TableHead>
                 <TableHead>注册时间</TableHead>
-                <TableHead>最近认证</TableHead>
                 <TableHead className="text-right">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {result.items.map((item) => (
-                <TableRow key={item.accountId}>
-                  <TableCell>
-                    <div className="flex min-w-48 max-w-72 flex-col whitespace-normal wrap-anywhere">
-                      <Link
-                        href={detailHref(item.accountId)}
-                        prefetch={false}
-                        scroll={false}
-                        data-learner-detail
-                        className="font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                      >
-                        {learnerDisplayName(item)}
-                      </Link>
-                      <span className="mt-1 font-mono text-xs text-muted-foreground">
-                        {item.accountId}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <LearnerAccountStatusBadge status={item.status} />
-                  </TableCell>
-                  <TableCell>
-                    {item.loginProviders.map(providerLabel).join('、') || '无有效渠道'}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {item.maskedPhone ?? '未绑定'}
-                  </TableCell>
-                  <TableCell className="tabular-nums">{item.activeSessionCount}</TableCell>
-                  <TableCell className="text-muted-foreground tabular-nums">
-                    {formatDateTime(item.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground tabular-nums">
-                    {item.lastAuthenticatedAt ? formatDateTime(item.lastAuthenticatedAt) : '无记录'}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      render={
+              {result.items.map((item) => {
+                const access = entitlementSummaries.get(item.accountId)
+                const device = item.latestDevice
+                const region = device ? formatNetworkRegion(device.networkRegion) : null
+                const source = acquisitionLabel(item.acquisition)
+                return (
+                  <TableRow key={item.accountId}>
+                    <TableCell>
+                      <div className="flex min-w-48 max-w-72 flex-col whitespace-normal wrap-anywhere">
                         <Link
                           href={detailHref(item.accountId)}
                           prefetch={false}
                           scroll={false}
                           data-learner-detail
-                        />
-                      }
-                    >
-                      查看详情
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
+                          className="font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          {learnerDisplayName(item)}
+                        </Link>
+                        <span className="mt-1 font-mono text-xs text-muted-foreground">
+                          {item.accountId}
+                        </span>
+                        {item.maskedPhone && (
+                          <span className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                            {item.maskedPhone}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <LearnerAccountStatusBadge status={item.status} />
+                    </TableCell>
+                    <TableCell>
+                      {access?.membershipExpiresAt || access?.wordbookCount ? (
+                        <div className="flex flex-col">
+                          {access.membershipExpiresAt && (
+                            <span className="tabular-nums">
+                              会员 · {formatDate(access.membershipExpiresAt)} 到期
+                            </span>
+                          )}
+                          {access.wordbookCount > 0 && (
+                            <span
+                              className={
+                                access.membershipExpiresAt ? 'text-xs text-muted-foreground' : ''
+                              }
+                            >
+                              单本 × {access.wordbookCount}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">免费</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex max-w-48 flex-col whitespace-normal">
+                        {item.activitySummary?.lastLearnedAt ? (
+                          <span className="tabular-nums">
+                            {formatDateTime(item.activitySummary.lastLearnedAt)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">未学习</span>
+                        )}
+                        {item.activitySummary?.currentWordbook && (
+                          <span className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {item.activitySummary.currentWordbook.name}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {device ? (
+                        <div className="flex min-w-40 flex-col whitespace-normal">
+                          <span>
+                            {device.client
+                              ? `${runtimeLabel(device.client)} · ${device.client.appVersion}`
+                              : '未记录设备'}
+                          </span>
+                          <span className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                            {region ? `${region} · ` : ''}
+                            {formatDateTime(device.lastUsedAt)}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">无记录</span>
+                      )}
+                    </TableCell>
+                    <TableCell className={source ? '' : 'text-muted-foreground'}>
+                      {source ?? '未记录'}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground tabular-nums">
+                      {formatDateTime(item.createdAt)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        render={
+                          <Link
+                            href={detailHref(item.accountId)}
+                            prefetch={false}
+                            scroll={false}
+                            data-learner-detail
+                          />
+                        }
+                      >
+                        查看详情
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
               {!result.items.length && (
                 <TableRow>
                   <TableCell colSpan={8} className="py-12 text-center whitespace-normal">

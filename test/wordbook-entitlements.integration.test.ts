@@ -490,4 +490,41 @@ describe('yearly membership medals across redemption codes and operator grants',
       expect(await badgeFacts(accountId)).toHaveLength(1)
     },
   )
+  it('summarizes current membership chains and unlocked wordbooks for the learner list', async () => {
+    const member = await createAccount()
+    const bookOnly = await createAccount()
+    const revoked = await createAccount()
+    const none = await createAccount()
+    const grant = (
+      accountId: string,
+      scope: { type: 'allPaid' } | { type: 'wordbook'; wordbookId: string },
+      durationDays: number | null,
+    ) =>
+      service().grantEntitlement(admin(), {
+        accountId,
+        scope,
+        durationDays,
+        reason: '列表汇总测试',
+      })
+    await grant(member, { type: 'allPaid' }, 90)
+    // A renewal starts at the current end and extends the chain without being current itself.
+    await grant(member, { type: 'allPaid' }, 90)
+    await grant(bookOnly, { type: 'wordbook', wordbookId: fixture.wordbookId }, null)
+    const revokedId = await grant(revoked, { type: 'allPaid' }, 365)
+    await service().revokeEntitlement(admin(), { entitlementId: revokedId, reason: '列表汇总测试' })
+
+    const summary = await service().summarizeAccountEntitlements(admin(), [
+      member,
+      bookOnly,
+      revoked,
+      none,
+    ])
+    expect(summary.get(member)).toEqual({
+      membershipExpiresAt: new Date(clock.getTime() + 180 * day),
+      wordbookCount: 0,
+    })
+    expect(summary.get(bookOnly)).toEqual({ membershipExpiresAt: null, wordbookCount: 1 })
+    expect(summary.get(revoked)).toEqual({ membershipExpiresAt: null, wordbookCount: 0 })
+    expect(summary.get(none)).toEqual({ membershipExpiresAt: null, wordbookCount: 0 })
+  })
 })

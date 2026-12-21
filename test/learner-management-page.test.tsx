@@ -32,7 +32,10 @@ vi.mock('@/modules/learner-identity/production', () => ({
   }),
 }))
 vi.mock('@/modules/wordbook-entitlements/service', () => ({
-  createWordbookEntitlementService: () => ({ listAccountEntitlements: async () => [] }),
+  createWordbookEntitlementService: () => ({
+    listAccountEntitlements: async () => [],
+    summarizeAccountEntitlements: async () => new Map(),
+  }),
   listEntitlementWordbooks: async () => [],
 }))
 vi.mock('@/app/dashboard/actions/entitlements', () => ({

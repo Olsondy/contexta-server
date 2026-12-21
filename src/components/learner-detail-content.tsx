@@ -46,7 +46,7 @@ const platformLabels: Record<ClientContext['platform'], string> = {
 function channelLabel(channel: 'wechat' | 'qq') {
   return channel === 'wechat' ? '微信小程序' : 'QQ H5'
 }
-function runtimeLabel(client: ClientContext) {
+export function runtimeLabel(client: ClientContext) {
   return client.runtime === 'devtools'
     ? `微信开发者工具 · ${platformLabels[client.platform]}`
     : `${platformLabels[client.platform]} 真机`

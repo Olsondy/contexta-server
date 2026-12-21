@@ -566,6 +566,44 @@ describe('learner identity PostgreSQL invariants', () => {
     expect(activeCount?.count).toBe(1)
   })
 
+  it('lists the latest device, first-touch source and learning recency filter', async () => {
+    const repository = createIsolatedLearnerRepository(appSql)
+    const service = learner.createLearnerIdentityService({
+      repository,
+      subjectDigestKey,
+      wechatAdapter: {
+        async resolveIdentity() {
+          return {
+            provider: 'wechat',
+            providerAppId: 'list-app',
+            providerSubject: `list-${randomUUID()}`,
+          }
+        },
+      },
+    })
+    const login = await service.loginWithWechat('list-code', 'login', undefined, undefined, {
+      scene: 1047,
+      channel: 'xhs-1221',
+      shareToken: null,
+    })
+    if (login.purpose !== 'login') throw new Error('Expected WeChat login result')
+    const accountId = track(login.account.id)
+    const list = (activity?: 'active7d' | 'inactive30d' | 'never') =>
+      service.listLearners({ query: accountId, activity }, adminActor())
+
+    const [item] = (await list()).items
+    expect(item?.acquisition).toEqual({
+      scene: 1047,
+      channel: 'xhs-1221',
+      fromShareChallenge: false,
+    })
+    expect(item?.latestDevice?.lastUsedAt).toBeInstanceOf(Date)
+    // No answered, revealed or skipped question yet.
+    expect((await list('never')).items.map((row) => row.accountId)).toEqual([accountId])
+    expect((await list('active7d')).items).toEqual([])
+    expect((await list('inactive30d')).items).toEqual([])
+  })
+
   it('counts only unexpired sessions and keeps learner events append-only for the app role', async () => {
     const repository = createIsolatedLearnerRepository(appSql)
     const service = learner.createLearnerIdentityService({

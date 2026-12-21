@@ -31,10 +31,12 @@ import {
   learnerProfiles,
   learnerRefreshTokenHistory,
 } from '@/db/schema/learner-identity'
+import { learningEvents } from '@/db/schema/learning-facts'
 import { shareChallenges } from '@/db/schema/share-challenges'
 import type { AcquisitionSource } from '@/modules/learner-identity/acquisition'
 import type {
   AdminLearnerDetail,
+  AdminLearnerDevice,
   AdminLearnerEvent,
   AdminLearnerListItem,
   ClientChannel,
@@ -42,6 +44,7 @@ import type {
   ClientSessionSummary,
   LearnerAccount,
   LearnerAccountStatus,
+  LearnerActivityFilter,
   LearnerClosureRequest,
   LoginIdentityProvider,
   QqOAuthPurpose,
@@ -339,6 +342,7 @@ export interface LearnerAccountRepository {
     status?: LearnerAccountStatus
     createdFrom?: Date
     createdBefore?: Date
+    activity?: LearnerActivityFilter
     page: number
     pageSize: number
   }): Promise<AdminLearnerPageRows>
@@ -428,6 +432,43 @@ async function selectIdentitySummary(accountId: string): Promise<LearnerIdentity
       .filter((provider): provider is LoginIdentityProvider => provider !== 'phone'),
     maskedPhone: rows.find((row) => row.provider === 'phone')?.subjectHint ?? null,
   }
+}
+
+function sessionNetworkRegion(
+  session: typeof learnerClientSessions.$inferSelect,
+): NetworkRegion | null {
+  return session.networkCountry || session.networkProvince || session.networkCity
+    ? {
+        country: session.networkCountry,
+        province: session.networkProvince,
+        city: session.networkCity,
+      }
+    : null
+}
+
+function latestDevice(
+  session: typeof learnerClientSessions.$inferSelect | undefined,
+): AdminLearnerDevice | null {
+  if (!session) return null
+  return {
+    client: mapClientSession(session).client,
+    networkRegion: sessionNetworkRegion(session),
+    lastUsedAt: session.lastUsedAt,
+  }
+}
+
+/** Mirrors the activity summary: answered, revealed or skipped questions count as learning. */
+function learningActivityCondition(activity: LearnerActivityFilter) {
+  const learnedSince = (interval: string | null) => sql`exists (
+    select 1 from ${learningEvents}
+    where ${learningEvents.accountId} = ${learnerAccounts.id}
+      and ${learningEvents.type} in ('answer', 'reveal', 'skip')
+      ${interval ? sql`and ${learningEvents.occurredAt} >= now() - ${interval}::interval` : sql``}
+  )`
+  if (activity === 'active7d') return learnedSince('7 days')
+  if (activity === 'inactive30d')
+    return and(learnedSince(null), sql`not ${learnedSince('30 days')}`)
+  return sql`not ${learnedSince(null)}`
 }
 
 function mapClientSession(
@@ -1228,6 +1269,7 @@ export function createDrizzleLearnerAccountRepository(): LearnerAccountRepositor
           : undefined,
         input.createdFrom ? gte(learnerAccounts.createdAt, input.createdFrom) : undefined,
         input.createdBefore ? lt(learnerAccounts.createdAt, input.createdBefore) : undefined,
+        input.activity ? learningActivityCondition(input.activity) : undefined,
       ]
       const [rows, totalRows] = await Promise.all([
         db
@@ -1245,9 +1287,9 @@ export function createDrizzleLearnerAccountRepository(): LearnerAccountRepositor
           .where(and(...conditions)),
       ])
       const accountIds = rows.map((row) => row.account.id)
-      const [identityRows, sessionCountRows] =
+      const [identityRows, sessionCountRows, latestSessionRows] =
         accountIds.length === 0
-          ? [[], []]
+          ? [[], [], []]
           : await Promise.all([
               db
                 .select({
@@ -1281,7 +1323,13 @@ export function createDrizzleLearnerAccountRepository(): LearnerAccountRepositor
                   ),
                 )
                 .groupBy(learnerClientSessions.accountId),
+              db
+                .selectDistinctOn([learnerClientSessions.accountId])
+                .from(learnerClientSessions)
+                .where(inArray(learnerClientSessions.accountId, accountIds))
+                .orderBy(learnerClientSessions.accountId, desc(learnerClientSessions.lastUsedAt)),
             ])
+      const latestSessions = new Map(latestSessionRows.map((row) => [row.accountId, row]))
       const identitiesByAccount = new Map<string, LearnerIdentitySummary>()
       for (const identity of identityRows) {
         const summary = identitiesByAccount.get(identity.accountId) ?? {
@@ -1308,6 +1356,17 @@ export function createDrizzleLearnerAccountRepository(): LearnerAccountRepositor
             activeSessionCount: sessionCounts.get(account.id) ?? 0,
             lastAuthenticatedAt: account.lastAuthenticatedAt,
             createdAt: account.createdAt,
+            latestDevice: latestDevice(latestSessions.get(account.id)),
+            acquisition:
+              row.account.acquisitionScene !== null ||
+              row.account.acquisitionChannel !== null ||
+              row.account.acquisitionShareChallengeId !== null
+                ? {
+                    scene: row.account.acquisitionScene,
+                    channel: row.account.acquisitionChannel,
+                    fromShareChallenge: row.account.acquisitionShareChallengeId !== null,
+                  }
+                : null,
           }
         }),
         total: totalRows[0]?.total ?? 0,
@@ -1375,14 +1434,7 @@ export function createDrizzleLearnerAccountRepository(): LearnerAccountRepositor
         sessions: sessions.map((session) => ({
           ...mapClientSession(session),
           active: !session.revokedAt && activeSessionIds.has(session.id),
-          networkRegion:
-            session.networkCountry || session.networkProvince || session.networkCity
-              ? {
-                  country: session.networkCountry,
-                  province: session.networkProvince,
-                  city: session.networkCity,
-                }
-              : null,
+          networkRegion: sessionNetworkRegion(session),
         })),
         events: eventRows satisfies AdminLearnerEvent[],
       }

@@ -992,6 +992,7 @@ export function createLearnerIdentityService(
         status: input.status,
         createdFrom: input.createdFrom,
         createdBefore: input.createdBefore,
+        activity: input.activity,
         page,
         pageSize,
       })

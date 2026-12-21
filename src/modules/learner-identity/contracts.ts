@@ -156,7 +156,26 @@ export type AdminLearnerListItem = {
   lastAuthenticatedAt: Date | null
   createdAt: Date
   activitySummary?: LearnerActivitySummary
+  /** The most recently used client session; listed accounts only. */
+  latestDevice?: AdminLearnerDevice | null
+  /** First-touch source (ADR 0103); listed accounts only. */
+  acquisition?: AdminLearnerAcquisition | null
 }
+
+export type AdminLearnerDevice = {
+  client: ClientContext | null
+  networkRegion: NetworkRegion | null
+  lastUsedAt: Date
+}
+
+export type AdminLearnerAcquisition = {
+  scene: number | null
+  channel: string | null
+  fromShareChallenge: boolean
+}
+
+/** Learning recency over answered, revealed or skipped questions. */
+export type LearnerActivityFilter = 'active7d' | 'inactive30d' | 'never'
 
 export type AdminLearnerSession = ClientSessionSummary & {
   active: boolean
@@ -269,6 +288,7 @@ export interface LearnerIdentityService {
       /** Inclusive start and exclusive end of the registration time range. */
       createdFrom?: Date
       createdBefore?: Date
+      activity?: LearnerActivityFilter
       page?: number
       pageSize?: number
     },

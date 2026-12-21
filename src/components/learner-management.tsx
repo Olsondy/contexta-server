@@ -1,7 +1,8 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import { type ReactNode, useRef, useTransition } from 'react'
+import { type ReactNode, useRef, useState, useTransition } from 'react'
+import { PendingPanelSkeleton } from '@/components/pending-navigation'
 import { SheetActions } from '@/components/sheet-layout'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,8 +42,17 @@ export function LearnerManagement({
   const [navigating, startNavigation] = useTransition()
   const triggerRef = useRef<HTMLElement | null>(null)
   const fallbackRef = useRef<HTMLDivElement | null>(null)
+  // The detail arrives with the next server render; open the sheet on click instead of after it.
+  const [opening, setOpening] = useState<{ accountId: string; name: string } | null>(null)
+  if (opening && opening.accountId === accountId) setOpening(null)
+  // Likewise close at once; the account stays in props until the list renders without it.
+  const [closingFor, setClosingFor] = useState<string | null>(null)
+  if (closingFor !== null && closingFor !== accountId) setClosingFor(null)
+  const loading = Boolean(opening)
   const tab = params.get('tab') === 'events' ? 'events' : 'sessions'
   function close() {
+    setOpening(null)
+    setClosingFor(accountId)
     startNavigation(() => router.replace(closeHref, { scroll: false }))
   }
   return (
@@ -55,12 +65,19 @@ export function LearnerManagement({
         const target = event.target
         if (!(target instanceof Element)) return
         const trigger = target.closest<HTMLElement>('[data-learner-detail]')
-        if (trigger) triggerRef.current = trigger
+        if (!trigger) return
+        triggerRef.current = trigger
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          return
+        const href = trigger.closest('a')?.getAttribute('href')
+        const next = href ? new URL(href, window.location.href).searchParams.get('account') : null
+        if (next && next === accountId) setClosingFor(null)
+        else if (next) setOpening({ accountId: next, name: trigger.dataset.learnerName ?? '' })
       }}
     >
       {children}
       <Sheet
-        open={Boolean(accountId)}
+        open={loading || (Boolean(accountId) && closingFor !== accountId)}
         onOpenChange={(open) => {
           if (!open) close()
         }}
@@ -73,19 +90,21 @@ export function LearnerManagement({
         >
           <SheetHeader>
             <div className="flex flex-wrap items-center gap-3">
-              <SheetTitle variant="object">{name}</SheetTitle>
-              {status}
+              <SheetTitle variant="object">{opening ? opening.name : name}</SheetTitle>
+              {!opening && status}
             </div>
             <SheetDescription>
-              <span className="font-mono text-xs wrap-anywhere">账户 ID · {accountId}</span>
+              <span className="font-mono text-xs wrap-anywhere">
+                账户 ID · {opening ? opening.accountId : accountId}
+              </span>
             </SheetDescription>
           </SheetHeader>
           <div
             className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 pb-4"
-            aria-busy={navigating}
+            aria-busy={navigating || loading}
           >
-            {summary}
-            {sessions && events && (
+            {opening ? <PendingPanelSkeleton rows={8} /> : summary}
+            {!opening && sessions && events && (
               <Tabs
                 className="min-w-0 overflow-x-clip"
                 value={tab}
@@ -113,8 +132,8 @@ export function LearnerManagement({
             <Button variant="outline" onClick={close} disabled={navigating}>
               关闭详情
             </Button>
-            {actions}
-            {tab === 'sessions' ? sessionActions : null}
+            {!opening && actions}
+            {!opening && tab === 'sessions' ? sessionActions : null}
           </SheetActions>
         </SheetContent>
       </Sheet>

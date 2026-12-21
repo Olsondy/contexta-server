@@ -48,6 +48,11 @@ export const redemptionFailureLimitPerHour = 10
 
 export type AdminActor = { adminUserId: string; role: AdminRole; requestId?: string }
 
+export type AccountEntitlementSummary = {
+  membershipExpiresAt: Date | null
+  wordbookCount: number
+}
+
 export type EntitlementView = {
   entitlementId: string
   scope: EntitlementScope
@@ -536,6 +541,52 @@ export function createWordbookEntitlementService(
       if (outcome.countsAsFailure)
         await db.insert(redemptionFailures).values({ accountId: input.accountId, failedAt: at })
       throw outcome.error
+    },
+
+    /**
+     * Current access per account for the learner list: the end of an active membership chain
+     * (renewals included) and the number of wordbooks unlocked on their own.
+     */
+    async summarizeAccountEntitlements(
+      actor: AdminActor,
+      accountIds: readonly string[],
+    ): Promise<Map<string, AccountEntitlementSummary>> {
+      authorizeRead(actor)
+      const result = new Map<string, AccountEntitlementSummary>()
+      if (!accountIds.length) return result
+      const at = now()
+      const rows = await db
+        .select({
+          accountId: wordbookEntitlements.accountId,
+          scopeType: wordbookEntitlements.scopeType,
+          startsAt: wordbookEntitlements.startsAt,
+          expiresAt: wordbookEntitlements.expiresAt,
+        })
+        .from(wordbookEntitlements)
+        .where(
+          and(
+            inArray(wordbookEntitlements.accountId, [...accountIds]),
+            isNull(wordbookEntitlements.revokedAt),
+            or(isNull(wordbookEntitlements.expiresAt), gt(wordbookEntitlements.expiresAt, at)),
+          ),
+        )
+      for (const accountId of accountIds) {
+        const own = rows.filter((row) => row.accountId === accountId)
+        const membership = own.filter((row) => row.scopeType === 'allPaid')
+        const current = membership.some((row) => row.startsAt <= at)
+        result.set(accountId, {
+          membershipExpiresAt: current
+            ? membership.reduce<Date | null>(
+                (end, row) =>
+                  row.expiresAt && (!end || row.expiresAt > end) ? row.expiresAt : end,
+                null,
+              )
+            : null,
+          wordbookCount: own.filter((row) => row.scopeType === 'wordbook' && row.startsAt <= at)
+            .length,
+        })
+      }
+      return result
     },
 
     async listAccountEntitlements(

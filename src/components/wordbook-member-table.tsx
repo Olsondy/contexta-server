@@ -39,6 +39,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useRefreshWhileActive } from '@/components/use-refresh-while-active'
+import { WordPronunciationPlayer } from '@/components/word-pronunciation-player'
 import { WordbookGenerationButton } from '@/components/wordbook-generation-button'
 import { formatDateTime } from '@/lib/format'
 import {
@@ -54,7 +55,10 @@ import {
 } from '@/modules/content/generation/wordbook-generation-handoff'
 import type { WordbookMemberDto } from '@/modules/content/generation/wordbook-service'
 import type { MemberAudioStatus } from '@/modules/content/release/publish-plan'
-import type { ActiveTtsExecutionPreview } from '@/modules/content/tts/contracts'
+import type {
+  ActiveTtsExecutionPreview,
+  WordPronunciationAudio,
+} from '@/modules/content/tts/contracts'
 
 export type WordbookMemberSegment = 'all' | 'unready' | 'review' | 'pending' | 'published' | 'audio'
 
@@ -71,6 +75,7 @@ export type WordbookMemberRow = WordbookMemberDto & {
   /** Kinds of audio the latest revision needs; any of them can be replaced. */
   audioSlots: TtsAudioSlot[]
   publish: WordbookMemberPublish | null
+  pronunciation?: WordPronunciationAudio[]
 }
 
 const reviewBlockLabels: Record<
@@ -679,6 +684,7 @@ export function WordbookMemberTable({
                       </TableHead>
                     ) : null}
                     <TableHead>单词</TableHead>
+                    <TableHead>发音</TableHead>
                     <TableHead>内容状态</TableHead>
                     <TableHead>发布</TableHead>
                     <TableHead>音频</TableHead>
@@ -719,6 +725,12 @@ export function WordbookMemberTable({
                           ) : (
                             member.lemma
                           )}
+                        </TableCell>
+                        <TableCell>
+                          <WordPronunciationPlayer
+                            lemma={member.lemma}
+                            audio={member.pronunciation}
+                          />
                         </TableCell>
                         <TableCell>{contentStatus(member)}</TableCell>
                         <TableCell>{publishStatus(member)}</TableCell>

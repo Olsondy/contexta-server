@@ -134,6 +134,9 @@ vi.mock('@/modules/content/release/wordbook-publishing', () => ({
   listWordbookReleaseHistory: serviceMocks.listWordbookReleaseHistory,
   getWordbookPublishSummaries: async () => new Map(),
 }))
+vi.mock('@/modules/content/tts/admin-query', () => ({
+  listWordPronunciationAudio: async () => ({}),
+}))
 vi.mock('@/modules/content/tts/governance-service', () => ({
   getActiveTtsExecutionPreview: async () => ({ mode: 'unavailable' }),
 }))

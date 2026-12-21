@@ -268,6 +268,7 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
                           prefetch={false}
                           scroll={false}
                           data-learner-detail
+                          data-learner-name={learnerDisplayName(item)}
                           className="font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                         >
                           {learnerDisplayName(item)}
@@ -356,6 +357,7 @@ export default async function LearnersPage({ searchParams }: { searchParams: Sea
                             prefetch={false}
                             scroll={false}
                             data-learner-detail
+                            data-learner-name={learnerDisplayName(item)}
                           />
                         }
                       >

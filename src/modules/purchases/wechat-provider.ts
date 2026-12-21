@@ -11,13 +11,16 @@ import {
 
 const baseResponse = z.object({ errcode: z.number().optional() })
 // query_order links the official common table: order not found / order not exists.
-const orderNotExistsCodes = new Set([53100, 930563])
+// 268490002 ("数据不存在") is what the sandbox returns for an order the learner never
+// reached the payment sheet for (observed 2026-12-21).
+const orderNotExistsCodes = new Set([53100, 930563, 268490002])
 const orderResponse = baseResponse.extend({
   order: z.object({
     order_id: z.string().min(1),
     status: z.number().int().min(0).max(10),
     order_fee: z.number().int().nonnegative(),
-    paid_fee: z.number().int().nonnegative(),
+    // Unpaid and closed orders omit paid_fee (observed in sandbox 2026-12-21).
+    paid_fee: z.number().int().nonnegative().optional(),
     env_type: z.number().int(),
     order_type: z.number().int(),
     wx_order_id: z.string().min(1),

@@ -124,6 +124,40 @@ describe('WeChat virtual-payment Provider protocol', () => {
     expect(mockFetch).toHaveBeenCalledTimes(3)
   })
 
+  it('reads a cancelled order without paid_fee as closed instead of failing the query', async () => {
+    // Shape returned by the sandbox for a payment sheet the learner cancelled (2026-12-21).
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: 'server-token', expires_in: 7200 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          errcode: 0,
+          errmsg: 'OK',
+          order: {
+            order_id: signData.outTradeNo,
+            create_time: 1797835704,
+            update_time: 1797835720,
+            status: 6,
+            biz_type: 2,
+            order_fee: 6900,
+            order_type: 0,
+            ext: {},
+            env_type: 2,
+            wx_order_id: 'wx-order-fixture',
+            sett_time: 0,
+            sett_state: 0,
+          },
+        }),
+      )
+    const provider = createWechatVirtualPaymentProvider(
+      { appId: 'app', appSecret: 'secret', appKey: 'sandbox' },
+      { fetch: mockFetch },
+    )
+    const order = await provider.query('subject', signData.outTradeNo)
+    expect(order?.status).toBe(6)
+    expect(order?.paid_fee).toBeUndefined()
+  })
+
   it('replaces credential-bearing transport and invalid-provider errors with stable safe errors', async () => {
     const provider = createWechatVirtualPaymentProvider(
       { appId: 'app', appSecret: 'never-log', appKey: 'never-log-appkey' },
@@ -145,7 +179,7 @@ describe('WeChat virtual-payment Provider protocol', () => {
     }
   })
 
-  it.each([53100, 930563])(
+  it.each([53100, 930563, 268490002])(
     'maps official missing-order code %i and preserves other failures',
     async (missingCode) => {
       const mockFetch = vi

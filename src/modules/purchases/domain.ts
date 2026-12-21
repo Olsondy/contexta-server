@@ -192,7 +192,7 @@ export type ProviderOrder = {
   order_id: string
   status: number
   order_fee: number
-  paid_fee: number
+  paid_fee?: number
   env_type: number
   order_type: number
   wx_order_id: string

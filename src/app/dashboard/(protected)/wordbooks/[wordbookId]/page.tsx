@@ -36,6 +36,7 @@ import {
   type WordbookPublishPlan,
 } from '@/modules/content/release/wordbook-publishing'
 import { ContentServiceError } from '@/modules/content/service-contracts'
+import { listWordPronunciationAudio } from '@/modules/content/tts/admin-query'
 import { getActiveTtsExecutionPreview } from '@/modules/content/tts/governance-service'
 import { getWordbookStoreDetails } from '@/modules/purchases/store-settings'
 
@@ -156,10 +157,13 @@ export default async function WordbookDetailPage({ params, searchParams }: PageP
     ),
     generationPromise,
   ])
-  const store = await getWordbookStoreDetails(actor, wordbookId)
-  const ttsExecution = canManageMembers
-    ? await getActiveTtsExecutionPreview(environment.APP_ENV, actor)
-    : ({ mode: 'unavailable' } as const)
+  const [store, ttsExecution, pronunciationByWord] = await Promise.all([
+    getWordbookStoreDetails(actor, wordbookId),
+    canManageMembers
+      ? getActiveTtsExecutionPreview(environment.APP_ENV, actor)
+      : ({ mode: 'unavailable' } as const),
+    listWordPronunciationAudio(wordbook?.members.map((member) => member.wordId) ?? [], actor),
+  ])
   // What "替换整本音频" covers: the latest revision of every member that is not archived.
   const wordbookAudioKinds = summarizeAudioKinds(
     plan.entries
@@ -312,6 +316,7 @@ export default async function WordbookDetailPage({ params, searchParams }: PageP
             audioGapAccents: entry?.audioGapAccents ?? [],
             audioSlots: entry?.audioSlots ?? [],
             publish: memberPublish(entry),
+            pronunciation: pronunciationByWord[member.wordId],
           }
         })}
         memberPage={wordbook.memberPage}

@@ -35,7 +35,7 @@ function entitlementState(entitlement: AdminEntitlementView, now: Date) {
   if (entitlement.revokedAt) return { tone: 'neutral' as const, label: '已撤销' }
   if (entitlement.expiresAt && entitlement.expiresAt <= now)
     return { tone: 'neutral' as const, label: '已到期' }
-  if (entitlement.startsAt > now) return { tone: 'warning' as const, label: '待生效' }
+  if (entitlement.startsAt > now) return { tone: 'accent' as const, label: '未开始' }
   return { tone: 'success' as const, label: '有效' }
 }
 

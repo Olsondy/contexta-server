@@ -47,7 +47,7 @@ lexical
 
 ### 3. Worker 使用受控并发而不是批量 Prompt
 
-Worker 通过 `WORKER_CONCURRENCY` 配置同一进程可同时领取的 Job 数，默认 4、最大 32；每个槽位仍使用 PostgreSQL 原子领取和独立锁。Provider 级与 Approved Scheme 级的并发、Token、超时和调用次数上限继续由冻结 Execution Policy 与数据库调用事实强制执行。
+Worker 通过 `WORKER_CONCURRENCY` 配置同一进程可同时领取的 Job 数，默认 4、最大 32；每个槽位仍使用 PostgreSQL 原子领取和独立锁。Provider 级与 Approved Scheme 级的并发、Token、超时和调用次数上限继续由冻结 Execution Policy 与数据库调用事实强制执行。（2026-12-22 修订：Provider 级并发改为实时读取模型服务的“最大并发”，见[内容生命周期](../architecture/content-lifecycle-and-agent.md)。）
 
 不把多个词条合并为一次大 Prompt。逐词 Job 保留精确失败隔离、取消、重试、计量、Draft 追溯和后续横向扩展能力；吞吐通过多个独立调用并发获得。只有真实压测证明 Provider 批处理能显著改善成本且不损害结构化成功率时，才另行设计批处理协议。
 

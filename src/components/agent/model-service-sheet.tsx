@@ -37,10 +37,12 @@ import {
 } from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import type {
-  ApiProviderProtocol,
-  ProviderModelTestResult,
-  ProviderProtocolCheckResult,
+import {
+  type ApiProviderProtocol,
+  DEFAULT_PROVIDER_CONCURRENT_CALLS,
+  MAX_PROVIDER_CONCURRENT_CALLS,
+  type ProviderModelTestResult,
+  type ProviderProtocolCheckResult,
 } from '@/modules/content/generation/governance-contracts'
 import type { ProviderGovernanceWorkbenchDto } from '@/modules/content/generation/governance-service'
 import {
@@ -311,6 +313,9 @@ export function ModelServiceSheet({
   const [environments, setEnvironments] = useState<string[]>(
     provider?.allowedEnvironments ?? [environment],
   )
+  const [maxConcurrentCalls, setMaxConcurrentCalls] = useState(
+    String(provider?.maxConcurrentCalls ?? DEFAULT_PROVIDER_CONCURRENT_CALLS),
+  )
   const [trialModel, setTrialModel] = useState('')
   const [modelDraft, setModelDraft] = useState('')
   const [models, setModels] = useState<ChipModel[]>(() =>
@@ -546,6 +551,7 @@ export function ModelServiceSheet({
       protocol,
       baseUrl: baseUrl.trim(),
       allowedEnvironments: environments,
+      maxConcurrentCalls: Number(maxConcurrentCalls),
     }
     run(
       () =>
@@ -863,6 +869,21 @@ export function ModelServiceSheet({
                   {modelMessage.text}
                 </p>
               ) : null}
+            </Row>
+
+            <Row label="最大并发" htmlFor="model-service-concurrency">
+              <Input
+                id="model-service-concurrency"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_PROVIDER_CONCURRENT_CALLS}
+                step={1}
+                value={maxConcurrentCalls}
+                onChange={(event) => setMaxConcurrentCalls(event.target.value)}
+                required
+                className="w-24 tabular-nums"
+              />
             </Row>
 
             <Row label="可用环境">

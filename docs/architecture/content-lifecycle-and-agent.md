@@ -180,6 +180,7 @@
 - 基础设施错误按 Job 策略有限重试；结果不明的调用保留 `unknown`，不自动重复。
 - 请求没有到达模型服务、且本次尝试还没有任何已应答的调用时，推迟 Run，不消耗尝试次数：等待 30 秒起，每次连续不可达翻倍，最长 5 分钟，不设次数上限。Run 的 `lastError` 为 `PROVIDER_UNREACHABLE`，审计 `generation_run.deferred`；调用标记 `providerUnreachable`，不计入 Token 与未应答调用上限（[ADR 0116](../decisions/0116-reach-client-only-models-through-a-cli-bridge.md) §9）。服务已应答的 5xx、限流和超时按原重试规则处理。
 - 供应商错误以外的意外异常直接记为失败（`UNEXPECTED_ERROR`），不自动重试。
+- 供应商并发上限读取该模型服务当前的“最大并发”，修改后对排队中的任务同样生效；同一方案的并发上限随 Run 冻结。`WORKER_CONCURRENCY` 是整个 Worker 的总并发，不区分供应商。
 - 供应商或同一方案的并发名额已满时，Worker 在当前租约内每秒重新核对，期间不占用事务和锁、不调用模型，也不消耗尝试。Repair 使用同一准入路径，等待时保留原候选。
 - 校验失败保留全部校验项及字段路径。调用元数据记录候选的类型、长度、SHA-256 与语法修补（`candidateSyntaxRepairCount`、`candidateSyntaxRepairs`），不保存正文。
 - 未通过校验或经过修补的调用，另把公开响应文本和校验错误保存到 `generation_provider_call_diagnostics`，不含隐藏推理、密钥和完整 Prompt，拥有 `generationConfig.read` 的角色可查看（[ADR 0063](../decisions/0063-keep-model-answers-for-rejected-or-repaired-content-calls.md)）。

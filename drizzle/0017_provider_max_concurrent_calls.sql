@@ -1,0 +1,2 @@
+ALTER TABLE "generation_provider_versions" ADD COLUMN "max_concurrent_calls" integer DEFAULT 4 NOT NULL;--> statement-breakpoint
+ALTER TABLE "generation_provider_versions" ADD CONSTRAINT "generation_provider_versions_max_concurrent_calls" CHECK ("generation_provider_versions"."max_concurrent_calls" between 1 and 32);

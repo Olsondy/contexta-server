@@ -226,6 +226,7 @@ function assertCliBridgeCapabilities(
 
 async function insertProviderVersion(
   input: Omit<typeof providerVersionInputSchema._output, 'apiKey'> & {
+    maxConcurrentCalls?: number
     encryptedApiKey: string
     apiKeyHint: string
     apiKeyEncryptionVersion: number
@@ -436,6 +437,7 @@ export async function createModelService(
         protocol: parsed.data.protocol,
         baseUrl,
         allowedEnvironments: parsed.data.allowedEnvironments,
+        maxConcurrentCalls: parsed.data.maxConcurrentCalls,
         capabilities:
           parsed.data.protocol === 'cli-bridge'
             ? cliBridgeCapabilities()
@@ -574,6 +576,7 @@ async function replaceProviderSettings(
       protocol: input.protocol,
       baseUrl,
       allowedEnvironments: input.allowedEnvironments,
+      maxConcurrentCalls: provider.maxConcurrentCalls,
       capabilities: {
         ...provider.capabilities,
         operations: provider.capabilities.operations as Array<'scheme_chat' | 'content_generation'>,
@@ -806,6 +809,8 @@ export async function updateProviderModelThinking(rawInput: unknown, actor: Cont
  * Saves the edit drawer in one transaction: a new provider version for the connection, key,
  * environments and removed models when any of them changed, then the added models. A subscription
  * address or token is checked against its Bridge first, and added models must be on its list.
+ * The concurrency limit is an operating setting the Worker reads live, so it changes in place and
+ * leaves the version, its models and their checks alone.
  */
 export async function updateModelService(
   rawInput: unknown,
@@ -832,7 +837,13 @@ export async function updateModelService(
     connectionChanged ||
     input.displayName !== stored.displayName ||
     [...input.allowedEnvironments].sort().join() !== [...stored.allowedEnvironments].sort().join()
-  if (!settingsChanged && !addIds.length && !input.removeModelVersionIds.length)
+  const nextLimit = input.maxConcurrentCalls
+  if (
+    !settingsChanged &&
+    !addIds.length &&
+    !input.removeModelVersionIds.length &&
+    (nextLimit === undefined || nextLimit === stored.maxConcurrentCalls)
+  )
     throw validationError('没有需要保存的变更')
 
   let bridgeMetadata: CliBridgeMetadata | undefined
@@ -852,6 +863,28 @@ export async function updateModelService(
     let provider = await currentProviderForManagement(input.providerVersionId, tx)
     if (provider.encryptedApiKey !== stored.encryptedApiKey)
       throw new ContentServiceError('模型供应商已经更新，请刷新后重试', 'INVALID_STATE')
+    if (nextLimit !== undefined && nextLimit !== provider.maxConcurrentCalls) {
+      const previousLimit = provider.maxConcurrentCalls
+      await tx
+        .update(generationProviderVersions)
+        .set({ maxConcurrentCalls: nextLimit })
+        .where(eq(generationProviderVersions.id, provider.id))
+      provider = { ...provider, maxConcurrentCalls: nextLimit }
+      await appendAuditLog(
+        auditActor(actor),
+        {
+          action: 'generation.provider.concurrency_updated',
+          targetType: 'generation_provider_version',
+          targetId: provider.id,
+          metadata: {
+            previousMaxConcurrentCalls: previousLimit,
+            maxConcurrentCalls: nextLimit,
+            result: 'succeeded',
+          },
+        },
+        tx,
+      )
+    }
     const previousProviderVersionId = provider.id
     const removed = input.removeModelVersionIds.length
       ? await tx

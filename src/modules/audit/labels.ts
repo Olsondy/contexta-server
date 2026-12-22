@@ -91,6 +91,7 @@ const actionLabels: Record<string, string> = {
   // Model service
   'generation.provider_version.created': '创建模型供应商',
   'generation.provider.updated': '更新模型供应商',
+  'generation.provider.concurrency_updated': '更改模型供应商最大并发',
   'generation.provider.enabled': '启用模型供应商',
   'generation.provider.disabled': '停用模型供应商',
   'generation.provider.archived': '删除模型供应商',

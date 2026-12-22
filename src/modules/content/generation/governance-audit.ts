@@ -28,6 +28,8 @@ export function collapseModelRemovalChanges<T extends ConfigurationChange>(
   )
   return changes.filter((change) => {
     if (!change.requestId) return true
+    // Not a consequence of the model change: the operator set it in the same save.
+    if (change.action === 'generation.provider.concurrency_updated') return true
     if (syncs.has(change.requestId)) return change.action === 'generation.provider_models.synced'
     return !removals.has(change.requestId) || !modelRemovalCopies.has(change.action)
   })

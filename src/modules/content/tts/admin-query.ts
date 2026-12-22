@@ -167,11 +167,14 @@ async function loadTtsJobWords(
   return byJob
 }
 
-/** Every audio item of one job, failures first, then in the job's own order. */
+/**
+ * Every audio item of one job, failures first, then in the job's own order. `targetIds` keeps the
+ * items of one task: its content version, its word's pronunciation, or both.
+ */
 async function getTtsExecutionDetail(
   actor: ContentActor,
   jobId: string,
-  revisionId?: string,
+  targetIds?: string[],
 ): Promise<TtsJobDetail | null> {
   assertRead(actor)
   const summary = await getTtsJobSummary(jobId)
@@ -203,8 +206,11 @@ async function getTtsExecutionDetail(
       .where(
         and(
           eq(ttsJobItems.ttsJobId, jobId),
-          revisionId
-            ? or(eq(ttsJobItems.wordRevisionId, revisionId), eq(ttsJobItems.wordId, revisionId))
+          targetIds
+            ? or(
+                inArray(ttsJobItems.wordRevisionId, targetIds),
+                inArray(ttsJobItems.wordId, targetIds),
+              )
             : undefined,
         ),
       )
@@ -216,7 +222,7 @@ async function getTtsExecutionDetail(
   return {
     job: {
       ...summary,
-      words: revisionId
+      words: targetIds
         ? items.length
           ? [
               ...new Map(
@@ -234,12 +240,12 @@ async function getTtsExecutionDetail(
                 ]),
               ).values(),
             ]
-          : (jobWords.get(jobId)?.words ?? []).filter(
-              (word) => (word.revisionId ?? word.wordId) === revisionId,
+          : (jobWords.get(jobId)?.words ?? []).filter((word) =>
+              targetIds.includes(word.revisionId ?? word.wordId),
             )
         : (jobWords.get(jobId)?.words ?? []),
-      wordCount: revisionId ? 1 : (jobWords.get(jobId)?.wordCount ?? 0),
-      ...(revisionId
+      wordCount: targetIds ? 1 : (jobWords.get(jobId)?.wordCount ?? 0),
+      ...(targetIds
         ? {
             itemCount: items.length,
             succeededCount: items.filter((item) => item.status === 'succeeded').length,
@@ -304,34 +310,42 @@ export async function getTtsJobDetail(
   const group = groups[0]
   if (!group) return null
   const attempts: TtsJobDetail[] = []
+  const taskWords = (await loadAudioTaskWords([group])).get(group.key) ?? []
+  const taskWordId = group.wordId ?? taskWords[0]?.wordId
   // Keep database fan-out bounded; a drawer reads only the selected content version.
   for (const id of group.jobIds) {
-    const detail = await getTtsExecutionDetail(
-      actor,
-      id,
-      group.revisionId ?? group.wordId ?? undefined,
-    )
+    const targetIds = [
+      ...(group.revisionId ? [group.revisionId] : []),
+      ...(taskWordId && group.pronunciationJobIds.includes(id) ? [taskWordId] : []),
+    ]
+    const detail = await getTtsExecutionDetail(actor, id, targetIds.length ? targetIds : undefined)
     if (detail) attempts.push(detail)
   }
   const latest = attempts[0]
   if (!latest) return null
-  const taskWords = (await loadAudioTaskWords([group])).get(group.key) ?? []
   return { job: audioTaskSummary(group, latest.job, taskWords), items: latest.items, attempts }
 }
 
-/** The task keys a job belongs to, as `loadAudioTaskGroups` derives them. */
+/**
+ * Every task key a job may belong to: its word pronunciation can be part of any content version of
+ * that word, and replacements are separate tasks. Callers keep the groups that contain the job.
+ */
 async function taskKeysOfJob(jobId: string): Promise<string[]> {
   const rows = await db.execute<{ task_key: string }>(sql`
     select distinct case when item.word_id is not null then 'word:' || item.word_id::text
       else 'revision:' || item.word_revision_id::text end as task_key
     from tts_job_items item where item.tts_job_id = ${jobId}
     union
+    select 'revision:' || revision.id::text
+    from tts_job_items item join word_revisions revision on revision.word_id = item.word_id
+    where item.tts_job_id = ${jobId}
+    union
     select case when job.target_revision_id is not null then 'revision:' || job.target_revision_id::text
       else 'task:' || coalesce(job.root_generation_run_id, job.source_generation_run_id, job.id)::text end
     from tts_jobs job
     where job.id = ${jobId} and not exists (select 1 from tts_job_items item where item.tts_job_id = job.id)
   `)
-  return rows.map((row) => row.task_key)
+  return rows.flatMap((row) => [row.task_key, `${row.task_key}:replace`])
 }
 
 export async function listRecentTtsJobs(

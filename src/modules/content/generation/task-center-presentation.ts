@@ -3,10 +3,16 @@ import type {
   GenerationTaskBatchDto,
   GenerationTaskRunDto,
 } from '@/modules/content/generation/task-center-service'
+import {
+  MAX_WORD_SEARCH_LENGTH,
+  matchesWordSearch,
+  splitLemmaList,
+} from '@/modules/content/word-rules'
 
 /** Word tasks a collapsed Batch row previews; the full list ships only for the open Batch. */
 export const BATCH_TASK_PREVIEW = 10
 
+const wordSearch = z.string().trim().max(MAX_WORD_SEARCH_LENGTH).catch('')
 const positivePage = z.coerce.number().int().positive().max(1_000_000).catch(1)
 export const taskCenterQuerySchema = z.object({
   tab: z.enum(['text', 'audio']).catch('text'),
@@ -18,15 +24,15 @@ export const taskCenterQuerySchema = z.object({
   /** An open bulk audio operation (#273) and the filters of its word list. */
   ttsBatch: z.uuid().optional().catch(undefined),
   ttsBatchPage: positivePage,
-  ttsBatchSearch: z.string().trim().max(200).catch(''),
+  ttsBatchSearch: wordSearch,
   /** `attention`: words of the batch that still have failed audio. */
   ttsBatchView: z.enum(['all', 'attention']).catch('all'),
   audioPage: positivePage,
-  audioSearch: z.string().trim().max(200).catch(''),
+  audioSearch: wordSearch,
   /** Like the text tab's `status`: `attention` is failed or cancelled audio tasks. */
   audioStatus: z.enum(['all', 'attention', 'running', 'pending', 'succeeded']).catch('all'),
   audioTrigger: z.enum(['all', 'automatic', 'manual', 'external_import']).catch('all'),
-  q: z.string().trim().max(200).catch(''),
+  q: wordSearch,
   search: z.string().trim().max(200).catch(''),
   status: z.enum(['all', 'attention', 'running', 'succeeded', 'pending']).catch('all'),
   runPage: positivePage,
@@ -260,11 +266,11 @@ export function taskRunList(
                 ? !['failed', 'cancelled'].includes(run.status)
                 : true,
           )
-  const search = query.q.toLocaleLowerCase('en')
+  const lemmas = splitLemmaList(query.q)
   const matching = scope
     .filter(
       (run) =>
-        run.lemma.toLocaleLowerCase('en').includes(search) &&
+        matchesWordSearch(run.lemma, lemmas) &&
         (query.runStatus === 'all' ||
           (query.runStatus === 'attention'
             ? ['failed', 'cancelled'].includes(run.status)

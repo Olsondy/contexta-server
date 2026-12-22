@@ -28,6 +28,15 @@ export function splitLemmaList(raw: string): string[] {
   ]
 }
 
+/**
+ * The same search over words already in memory: one entry matches every lemma containing it,
+ * several entries match exactly those words.
+ */
+export function matchesWordSearch(lemma: string, lemmas: readonly string[]): boolean {
+  const normalized = normalizeLemma(lemma)
+  return lemmas.length > 1 ? lemmas.includes(normalized) : normalized.includes(lemmas[0] ?? '')
+}
+
 /** 转义 LIKE 通配符，配合 PostgreSQL 默认反斜杠转义使用。 */
 export function escapeLike(value: string): string {
   return value.replace(/[%_\\]/g, (character) => `\\${character}`)

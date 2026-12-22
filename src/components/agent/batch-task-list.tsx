@@ -102,6 +102,7 @@ import type {
   GenerationTaskRunDto,
   GenerationTaskWordTaskDto,
 } from '@/modules/content/generation/task-center-service'
+import { MAX_WORD_SEARCH_LENGTH } from '@/modules/content/word-rules'
 
 const EMPTY_RUN_IDS: readonly string[] = []
 
@@ -1264,8 +1265,8 @@ export function BatchTaskDetails({
                   aria-label="搜索本批单词"
                   name="q"
                   defaultValue={query.q}
-                  maxLength={200}
-                  placeholder="搜索单词，按回车查找"
+                  maxLength={MAX_WORD_SEARCH_LENGTH}
+                  placeholder="搜索单词，多个用逗号分隔"
                 />
               </InputGroup>
             </Field>

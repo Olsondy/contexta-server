@@ -277,6 +277,12 @@ describe('task center recovery and presentation', () => {
       retry,
     ])
     expect(taskRunList(data, { ...query, view: 'all', q: 'FLUC' }).items).toEqual([retry])
+    // Several entries list exactly those words, so a part of one no longer matches.
+    const both = `${retry.lemma.toUpperCase()}，${other.lemma}`
+    expect(taskRunList(data, { ...query, view: 'all', q: both }).items).toEqual([retry, other])
+    expect(taskRunList(data, { ...query, view: 'all', q: `fluc、${other.lemma}` }).items).toEqual([
+      other,
+    ])
   })
 
   it('keeps reader details free of mutation and technical controls', () => {

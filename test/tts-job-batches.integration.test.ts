@@ -177,7 +177,7 @@ describe('bulk audio batches in the task center', () => {
     expect(batch?.attempts).toHaveLength(2)
 
     // The first word's own job stays a per-version task beside the batch.
-    const [own] = await loadAudioTaskGroups(undefined, { taskKeys: [`revision:${first}`] })
+    const [own] = await loadAudioTaskGroups(undefined, { taskKeys: [`revision:${first}:replace`] })
     expect(own).toMatchObject({ batchId: null, jobIds: [ownJobId], itemCount: 1, failedCount: 1 })
 
     const row = await getTtsBatch(actor(), batchId)
@@ -202,6 +202,19 @@ describe('bulk audio batches in the task center', () => {
       search: lemmas[2] ?? '',
     })
     expect(found).toEqual([`batch:${batchId}`])
+    // Several entries match whole words only, in the list and inside the batch.
+    const several = `${lemmas[1]?.toUpperCase()}，${lemmas[2]}、batchalpha`
+    expect(await loadAudioTaskIndex({ status: 'all', trigger: 'all', search: several })).toEqual([
+      `batch:${batchId}`,
+    ])
+    const inside = await listTtsBatchVersions(actor(), batchId, {
+      page: 1,
+      search: several,
+      status: 'all',
+    })
+    expect(inside.items.flatMap((item) => item.words.map((word) => word.lemma)).sort()).toEqual(
+      [lemmas[1], lemmas[2]].sort(),
+    )
     // The first word's own failed job is filtered out; the running batch is found by its words.
     const running = await loadAudioTaskIndex({ status: 'running', trigger: 'all', search: tag })
     expect(running).toEqual([`batch:${batchId}`])
@@ -333,6 +346,55 @@ describe('bulk audio batches in the task center', () => {
       retryJobIds: [],
       wordCounts: { total: 1, succeeded: 1, failed: 0 },
     })
+  })
+
+  it('settles an old pronunciation replacement once the word is voiced again', async () => {
+    const source = inputs.find((input) => input.slotKey === 'word.pronunciation.us')
+    if (!source) throw new Error('Missing pronunciation fixture')
+    const wordId = wordIds[2] ?? ''
+    const oldBatch = randomUUID()
+    const oldJob = randomUUID()
+    const newJob = randomUUID()
+    await sql`insert into tts_job_batches (id,scope,mode,slot_keys,revision_count,requested_by_admin_user_id)
+      values (${oldBatch},'selection','replace',${[source.slotKey]},1,${adminId})`
+    await insertJob(oldJob, 'failed', oldBatch)
+    await insertJob(newJob, 'succeeded', null)
+    const assets: string[] = []
+    // Pronunciation items named a revision before ADR 0117; now they name the word.
+    const insertPronunciation = async (jobId: string, wordLevel: boolean) => {
+      const [item] = await sql<Array<{ id: string }>>`insert into tts_job_items
+        (tts_job_id,word_revision_id,word_id,position,slot_key,slot_instance_key,source_text,
+          source_text_hash,capability_hash,capability_snapshot,language,accent,binding_mode,status,created_at)
+        values (${jobId},${wordLevel ? null : third},${wordLevel ? wordId : null},1,${source.slotKey},
+          ${source.slotInstanceKey},${source.sourceText},${source.sourceTextHash},${'a'.repeat(64)},
+          ${sql.json(capability)},${source.language},${source.accent},'replace',
+          ${wordLevel ? 'succeeded' : 'failed'},now() - ${wordLevel ? '1 hour' : '1 day'}::interval) returning id`
+      return item?.id ?? ''
+    }
+    const bind = async (itemId: string, version: number, age: string) => {
+      const assetId = randomUUID()
+      assets.push(assetId)
+      await sql`insert into audio_assets(id,storage_backend,bucket_role,object_key,sha256,mime_type,byte_size,duration_ms,source_type,source_ref_id)
+        values (${assetId},'fake','media',${`audio/batch/${assetId}.mp3`},${assetId.replaceAll('-', '').padEnd(64, '0')},'audio/mpeg',1,800,'tts_generation',${newJob})`
+      await sql`update word_pronunciation_bindings set status = 'superseded' where word_id = ${wordId}`
+      await sql`insert into word_pronunciation_bindings(word_id,accent,source_text_hash,audio_asset_id,bound_by_tts_job_item_id,binding_version,created_at)
+        values (${wordId},'american',${source.sourceTextHash},${assetId},${itemId},${version},now() - ${age}::interval)`
+    }
+    const load = async () =>
+      (await loadAudioTaskGroups(undefined, { taskKeys: [`batch:${oldBatch}`] }))[0]
+    await insertPronunciation(oldJob, false)
+    const newItem = await insertPronunciation(newJob, true)
+
+    // The audio it was meant to replace does not settle it; audio voiced afterwards does.
+    await bind(newItem, 1, '2 days')
+    expect(await load()).toMatchObject({ status: 'failed', failedCount: 1 })
+    await bind(newItem, 2, '1 hour')
+    expect(await load()).toMatchObject({ status: 'succeeded', failedCount: 0, retryJobIds: [] })
+
+    await sql`delete from word_pronunciation_bindings where word_id = ${wordId}`
+    await sql`delete from audio_assets where id in ${sql(assets)}`
+    await sql`delete from tts_job_items where tts_job_id = ${newJob}`
+    await sql`delete from tts_jobs where id = ${newJob}`
   })
 
   it('creates one batch per bulk operation and none when nothing was created', async () => {

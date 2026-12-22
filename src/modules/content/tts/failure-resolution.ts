@@ -8,12 +8,19 @@ import { TTS_ACCENT_VOICE_UNAVAILABLE } from './governance-service'
 /**
  * Whether the slot has usable audio for this text. Given a job item, only audio that item could
  * have produced counts: a failed replacement is not settled by the audio it was meant to replace.
+ * Pronunciation items from before ADR 0117 name a revision, while newer audio is bound to the word,
+ * so they also look there. Binding versions differ between the two, so time tells what is newer.
  */
 export function activeAudioForSlot(
   revisionId: SQLWrapper,
   slot: SQLWrapper,
   textHash: SQLWrapper,
-  item?: { bindingMode: SQLWrapper; expectedBindingVersion: SQLWrapper; wordId?: SQLWrapper },
+  item?: {
+    bindingMode: SQLWrapper
+    expectedBindingVersion: SQLWrapper
+    wordId: SQLWrapper
+    createdAt: SQLWrapper
+  },
 ): SQL<boolean> {
   const replaced = item
     ? sql`and (${item.bindingMode} <> 'replace' or binding.binding_version > ${item.expectedBindingVersion})`
@@ -27,16 +34,24 @@ export function activeAudioForSlot(
       and binding.status = 'active' and asset.object_deleted_at is null
       ${replaced}
   )`
-  if (!item?.wordId) return revision
-  return sql<boolean>`case when ${item.wordId} is null then ${revision} else exists (
+  if (!item) return revision
+  const wordAudio = (wordId: SQLWrapper, newer: SQL) => sql`exists (
     select 1 from word_pronunciation_bindings binding
     join audio_assets asset on asset.id = binding.audio_asset_id
-    where binding.word_id = ${item.wordId}
+    left join revision_audio_bindings origin on origin.id = binding.backfilled_from_revision_binding_id
+    where binding.word_id = ${wordId}
       and binding.accent = case when ${slot} = 'word.pronunciation.us' then 'american' else 'british' end
       and binding.source_text_hash = ${textHash}
       and binding.status = 'active' and asset.object_deleted_at is null
-      ${replaced}
-  ) end`
+      ${newer}
+  )`
+  return sql<boolean>`case when ${item.wordId} is not null then ${wordAudio(item.wordId, replaced)}
+    else ${revision} or (${slot} in ('word.pronunciation.us', 'word.pronunciation.uk')
+      and ${wordAudio(
+        sql`(select word_id from word_revisions where id = ${revisionId})`,
+        sql`and (${item.bindingMode} <> 'replace'
+          or coalesce(origin.created_at, binding.created_at) > ${item.createdAt})`,
+      )}) end`
 }
 
 /**
@@ -89,6 +104,7 @@ export function resolvedFailedItems(jobId: SQLWrapper): SQL<boolean> {
             bindingMode: sql`failed.binding_mode`,
             expectedBindingVersion: sql`failed.expected_binding_version`,
             wordId: sql`failed.word_id`,
+            createdAt: sql`failed.created_at`,
           },
         )}
     )

@@ -49,6 +49,8 @@
 
 Release 按 Wordbook 发布，每个 `(environment, wordbook)` 最多一个 Open Draft 和一个 Active Release，可以只发布已准备成员子集。激活使用预期 Active ID、幂等键与词本级事务锁原子替换版本。管理端按 [ADR 0056](../decisions/0056-publish-wordbooks-from-their-detail-page-without-member-selection.md) 在词本详情一步发布：`getWordbookPublishPlan` 把每个成员归为新增、更新、保留、移除或暂不能发布，`publishWordbook` 在同一事务内重新计算同一计划并创建（或复用遗留的 Open Draft）并激活 Release，发布集合是全部最新内容已批准且通过内容检查的成员，顺序沿用成员顺序。查看词本时用 `getWordbookPublishOverview`（#173）：形状相同，但不加载内容包、把已批准成员视为通过内容检查、用 `loadTtsDeliveryOverview` 只读音频文本计算音频状态，生产 mock 检查也只在完整计划中执行；因此概况可能多算可发布成员，内容包有效时音频结论与完整计划一致。发布确认单和发布事务始终使用完整计划。缺失或过期音频按 ADR 0057 冻结为 `null`；当前有效绑定的文件完整性异常阻断整次发布。同一 Revision 的音频引用新增、替换或移除也算更新。发布者确认的成员集合与服务端重新计算不一致时按冲突拒绝。发布会让任何已发布成员离开时，激活必须带上与服务端重新计算一致的 `confirmedRemovedWordIds`，缺少确认会被拒绝，确认与实际差异不符按冲突处理，审计记录移除词条和前后公开数。`getReleaseDraftBaseline` 与草稿编排函数保留为内部与历史兼容，管理端不再提供逐词挑选；历史 Release 只有在成员仍引用同 Word／用途／主题范围内当前最新 Approved Revision 且未被吊销时才能回滚。Learning Facts activation participant 在同一事务内 supersede Revision 已变化的进行中 Session；仅音频变化保留旧 Session 的冻结内容。紧急吊销仅允许 admin 执行，不可逆且不自动回退旧版；revocation participant 同事务 revoke 相关 Session 并清理可操作复习投影。内容模块的 `ClientReleaseReader` 提供目录、吊销 metadata、绑定 Release 的分页和冻结 Item 查询 seam；`src/modules/client-api` 只通过公开字段白名单映射这些事实。
 
+词本成员顺序在收录时确定并保持不变：确认方案新建词本时整本随机排序，向已有词本加词时只在新词之间随机排序后接到末尾，已有成员和恢复的成员保持原位置；内容迁移导入沿用内容包中的位置。Release 冻结该顺序，付费词本的试学词取其前若干个。
+
 Learning Facts 通过内容模块的 `LearningReleaseReader` 解析指定 Release Item，并在创建训练 Session 时冻结 Release、Revision、Snapshot Hash、purpose 与题目顺序；学习模块不直接连接内容 Repository。普通同 Revision 换版不改写已开始会话，Revision 变化与紧急吊销分别通过上述 participant 在发布事务内形成确定终态。吊销后训练内容继续不可用，但有学习历史的账户可以从已校验的冻结快照读取 Word、基础发音与 Sense 白名单投影；边界见 ADR 0029。`LearningFactsService.getTrainingSession` 与 `getLearningState` 分别提供服务端会话恢复源和冷启动聚合，协议层不得绕过它们拼接 Repository 数据。
 
 ## 2. Agent 当前流程

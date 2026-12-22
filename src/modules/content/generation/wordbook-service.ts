@@ -66,6 +66,7 @@ import {
   listLearningPurposes,
   lockLearningPurposeForNewUse,
 } from './learning-purpose-service'
+import { shuffleMemberWordIds } from './member-order'
 
 export type WordbookArchivedFilter = 'active' | 'archived' | 'all'
 export type MemberArchivedFilter = 'active' | 'archived' | 'all'
@@ -1082,8 +1083,8 @@ export async function addWordbookMembers(
 }
 
 /**
- * Adds words to a wordbook inside the caller's transaction: new members go to the end, removed
- * members come back (ADR 0056), current members are left as they are.
+ * Adds words to a wordbook inside the caller's transaction: new members go to the end in
+ * random order, removed members come back (ADR 0056), current members are left as they are.
  */
 export async function addWordbookMembersWithTransaction(
   tx: DbTransaction,
@@ -1128,7 +1129,7 @@ export async function addWordbookMembersWithTransaction(
     }
   }
   const existingByWord = new Map(existing.map((membership) => [membership.wordId, membership]))
-  const newWordIds = wordIds.filter((wordId) => !existingByWord.has(wordId))
+  const newWordIds = shuffleMemberWordIds(wordIds.filter((wordId) => !existingByWord.has(wordId)))
   const [lastPosition] = await tx
     .select({ value: sql<number>`coalesce(max(${wordbookWords.position}), 0)::int` })
     .from(wordbookWords)

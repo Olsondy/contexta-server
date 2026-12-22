@@ -103,6 +103,7 @@
 | 运行单元、目录、依赖方向、路由职责、API 基线 | [server.md](docs/architecture/server.md) |
 | 数据库表 | [database-tables.md](docs/architecture/database-tables.md) |
 | 内容生命周期、Agent 流程与护栏 | [content-lifecycle-and-agent.md](docs/architecture/content-lifecycle-and-agent.md) |
+| 音频归属、生成、导入导出、播放与语音服务 | [speech-audio.md](docs/architecture/speech-audio.md) |
 | 管理端页面、视觉与组件 | [docs/design/](docs/design/README.md) |
 | API 路径、DTO、错误码、鉴权、幂等、OpenAPI | `docs/api/`，并同步 Client 侧协议边界 |
 | 全局视觉令牌、字体 | `src/styles/globals.css` 与 [server.md §7](docs/architecture/server.md#7-样式与可访问性) |

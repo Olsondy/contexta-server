@@ -1,6 +1,6 @@
 # contexta-server 架构
 
-> 用途：服务端运行单元、目录与依赖边界；Agent 当前实现统一见[内容生命周期与 Agent 边界](content-lifecycle-and-agent.md)，阶段状态见[路线图](../roadmap/stage-b2-content-generation-agent.md)。
+> 用途：服务端运行单元、目录与依赖边界；Agent 当前实现统一见[内容生命周期与 Agent 边界](content-lifecycle-and-agent.md)，音频与语音服务见[语音与音频](speech-audio.md)，阶段状态见[路线图](../roadmap/stage-b2-content-generation-agent.md)。
 > 更新日期：2026-11-21
 
 ## 1. 职责
@@ -138,7 +138,7 @@ AI SDK UI message 和 Tool Part 只能存在于交互适配层。领域 Service�
 - `public/buddy-assets/` 是随 Web 版本部署的九套基础形态，以及斑点狗、小牛各三套进阶形态素材包，源包与制作记录在 `resources/buddies/`。发布脚本校验内容并生成不可变公开路径与服务端注册索引；公开清单接口由服务端解析完整图层 URL，长期缓存图层文件，不使用 Garage 或签名 URL。协议见[伙伴素材包 Client API 契约](../api/buddy-assets-contract.md)。
 - `ClientReleaseReader` 是正式 Client API 的内容查询 seam，读取 available 目录、已知吊销 metadata、绑定 Release 的成员分页和完整冻结 Item；分页读取与激活/吊销共享词本事务锁，避免单页混合版本。它返回供服务端 Assembler 使用的已校验快照源，不是可直接序列化的公开 DTO。
 - `MediaPlaybackService` 是正式 Client 音频签发 seam：Route Handler 只认证 Learner Access Token 和解析代理确认的网络来源；Service 验证当前 Active Release 或该账户仍有效的冻结 Training Session、对象元数据与短期签名，并按账户、Client Session、网络来源持久限速。响应只交付 `audioAssetId`、五分钟 `playbackUrl` 与 `expiresAt`，不代理音频字节；计数和异常安全事件不保存原始 IP、身份或签名 URL。
-- Agent、Provider 治理、执行与追溯的模块职责统一从[当前代码入口](content-lifecycle-and-agent.md#3-当前代码与测试入口)定位。
+- Agent、Provider 治理、执行与追溯的模块职责统一从[当前代码入口](content-lifecycle-and-agent.md#7-代码与测试入口)定位。
 
 学习者身份领域（`src/modules/learner-identity`）当前约定：
 

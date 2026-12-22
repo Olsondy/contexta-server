@@ -443,7 +443,7 @@ export function WordRevisionQuestions({
               </div>
             </details>
           </QualityEvidence>
-          <footer className="mt-8 flex items-center justify-between gap-3 border-t pt-5">
+          <footer className="ctxa-sticky-actions sticky bottom-0 z-10 mt-10 flex items-center justify-between gap-3 py-3">
             {previousQuestion ? (
               <Button
                 variant="outline"

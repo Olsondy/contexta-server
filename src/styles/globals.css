@@ -386,6 +386,25 @@
   font-family: var(--font-display);
 }
 
+/* 吸底操作栏：正文滚到栏后逐渐模糊淡出。渐变高出操作栏 2.5rem，与栏上方留白相等，滚到底时不遮正文。 */
+.ctxa-sticky-actions::before {
+  content: "";
+  position: absolute;
+  inset: -2.5rem 0 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--card) 35%,
+    color-mix(in oklab, var(--card) 70%, transparent) 65%,
+    transparent
+  );
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to top, #000 55%, transparent);
+  mask-image: linear-gradient(to top, #000 55%, transparent);
+}
+
 /* 阅读中的目标词：与小程序同款的荧光笔下沿标记。 */
 .ctxa-text-highlight {
   color: var(--accent-strong);

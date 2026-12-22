@@ -1,6 +1,6 @@
 # contexta-server 架构
 
-> 用途：服务端运行单元、目录与依赖边界；Agent 当前实现统一见[内容生命周期与 Agent 边界](content-lifecycle-and-agent.md)，阶段状态见[路线图](../roadmap/stage-b2-content-generation-agent.md)。
+> 用途：服务端运行单元、目录与依赖边界；Agent 当前实现统一见[内容生命周期与 Agent 边界](content-lifecycle-and-agent.md)，音频与语音服务见[语音与音频](speech-audio.md)，阶段状态见[路线图](../roadmap/stage-b2-content-generation-agent.md)。
 > 更新日期：2026-11-21
 
 ## 1. 职责
@@ -126,7 +126,7 @@ AI SDK UI message 和 Tool Part 只能存在于交互适配层。领域 Service�
 
 内容领域当前约定（当前代码入口与生命周期见 [内容生命周期与 Agent 边界](content-lifecycle-and-agent.md)）：
 
-- `content/service.ts` 提供基础词条、内容来源 CRUD 与审核服务；独立 `/dashboard/word-library` 通过同一模块的 `listBaseWords` 只读取基础 Word 与登记人，维护复用已有命令与审计（ADR 0095）；`theme-service.ts` 管理来源下的主题、追加场景范围修订与可用性门禁，`revision-content-service.ts` 管理人工录入及草稿编辑。基础 Word 全局唯一且不绑定来源，内容来源经确切主题追溯。页面只消费 DTO，不复制领域规则；
+- `content/service.ts` 提供基础词条、内容来源 CRUD 与审核服务；独立 `/dashboard/word-library` 通过同一模块的 `listBaseWords` 只读取基础 Word 与登记人，维护复用已有命令与审计（ADR 0095）；`theme-service.ts` 管理独立于来源的主题、追加场景范围修订与可用性门禁，`revision-content-service.ts` 管理人工录入及草稿编辑。基础 Word 全局唯一，词条与主题都不绑定来源（ADR 0113）。页面只消费 DTO，不复制领域规则；
 - 权限在 Service 层再次校验（`hasAdminPermission`），不依赖页面隐藏按钮；
 - 所有变更写 append-only 审计；Revision 状态变更与审计写入处于同一数据库事务（`appendAuditLog` 支持事务句柄），状态条件更新（`where status = 期望值`）防并发覆盖；
 - 词条 lemma 归一化与 LIKE 转义等纯规则在 `word-rules.ts` 独立成模块，可直接单测。
@@ -137,8 +137,8 @@ AI SDK UI message 和 Tool Part 只能存在于交互适配层。领域 Service�
 - `public/avatars/v1/` 保存 20 张预设头像的发布源文件，副本发布到 Garage 独立 `public-assets` 桶。首次注册由服务端随机选择并保存头像 ID，正式 DTO 与管理端使用服务端 `/avatars/v1/<presetId>.webp` 地址；`beforeFiles` rewrite 优先交给读取路由，服务端按 `avatar_preset` 用途覆盖或全局默认读取本地文件或公开桶的 HTTPS 入口，再返回图片字节。成功响应一年不可变缓存，错误不缓存，不静默回退。fixture 可直接使用 `https://assets.mycontexta.com/avatars/v1/`，不与正式 DTO 共用 Origin。替换图片升级目录版本；见 [ADR 0088](../decisions/0088-serve-preset-avatars-through-server-storage-routing.md)。工作区与本地参数已验证，远端应用未部署。
 - `public/buddy-assets/` 是随 Web 版本部署的九套基础形态，以及斑点狗、小牛各三套进阶形态素材包，源包与制作记录在 `resources/buddies/`。发布脚本校验内容并生成不可变公开路径与服务端注册索引；公开清单接口由服务端解析完整图层 URL，长期缓存图层文件，不使用 Garage 或签名 URL。协议见[伙伴素材包 Client API 契约](../api/buddy-assets-contract.md)。
 - `ClientReleaseReader` 是正式 Client API 的内容查询 seam，读取 available 目录、已知吊销 metadata、绑定 Release 的成员分页和完整冻结 Item；分页读取与激活/吊销共享词本事务锁，避免单页混合版本。它返回供服务端 Assembler 使用的已校验快照源，不是可直接序列化的公开 DTO。
-- `MediaPlaybackService` 是正式 Client 音频签发 seam：Route Handler 只认证 Learner Access Token 和解析代理确认的网络来源；Service 验证当前 Active Release 或该账户仍有效的冻结 Training Session、对象元数据与短期签名，并按账户、Client Session、网络来源持久限速。响应只交付 `audioAssetId`、五分钟 `playbackUrl` 与 `expiresAt`，不代理音频字节；计数和异常安全事件不保存原始 IP、身份或签名 URL。
-- Agent、Provider 治理、执行与追溯的模块职责统一从[当前代码入口](content-lifecycle-and-agent.md#3-当前代码与测试入口)定位。
+- `MediaPlaybackService` 是正式 Client 音频签发 seam；授权、限速与失败语义见[语音与音频](speech-audio.md#6-client-播放)。
+- Agent、Provider 治理、执行与追溯的模块职责统一从[当前代码入口](content-lifecycle-and-agent.md#7-代码与测试入口)定位。
 
 学习者身份领域（`src/modules/learner-identity`）当前约定：
 
@@ -309,7 +309,7 @@ Garage 通过统一 S3-compatible Object Storage Provider Adapter 接入，当�
 | `/dashboard/redemption-codes` | admin-only 兑换码批次的生成、兑换进度与 CSV 导出（ADR 0104）；导出写审计 | — |
 | `/dashboard/content-plans` | 内容运营助手，产物面板展示选中方案详情与对应批次 | [内容生命周期与 Agent 边界](content-lifecycle-and-agent.md) |
 | `/dashboard/tasks` | 任务中心：批次表格与 Run／Job 执行明细，含取消、重试与带说明重新生成 | [任务中心](../design/UI_DESIGN.md#任务中心) |
-| `/dashboard/settings/agent` | 助手配置：Agent 身份、Recipe 澄清文案、Prompt 模板与音频要求的文案编辑 | [助手配置](../design/UI_DESIGN.md#助手配置)；ADR 0046、ADR 0066 |
+| `/dashboard/settings/agent` | 助手配置：Agent 身份、Recipe 澄清文案、Prompt 模板的文案编辑 | [助手配置](../design/UI_DESIGN.md#助手配置)；ADR 0046、ADR 0066 |
 | `/dashboard/settings/generation` | 模型厂商：模型产出、用量与费用、音频统计；管理文生模型（模型供应商）、语音模型（TTS 服务与音色）、调用与配置记录。同一时间只启用一个语音服务，新音频任务按系统参数「口音音色」选择音色 | [模型厂商](../design/UI_DESIGN.md#模型厂商)；ADR 0014、ADR 0118 |
 | `/dashboard/settings/parameters` | admin-only 业务配置：奖励规则、每日目标、伙伴定义、勋章定义。旧 `/dashboard/settings/rewards`、`/dashboard/settings/buddies` 跳转到对应分区 | [业务配置](../design/UI_DESIGN.md#业务配置)；ADR 0047、ADR 0067、ADR 0071 |
 | `/dashboard/settings/audit` | publisher 与 admin 可读的全局只读审计日志，详情展示脱敏元数据 | [审计日志](../design/UI_DESIGN.md#审计日志) |

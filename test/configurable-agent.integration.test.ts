@@ -7252,6 +7252,37 @@ describe('configurable Agent persistence', () => {
     )
   }, 60_000)
 
+  it('creates a wordbook whose members are not in the supplied order', async () => {
+    const wordIds = await createWords(20)
+    const { proposeScheme, approveScheme, batchWordbook, cleanup } = schemeScenario()
+    const purposeName = `雅思乱序${randomUUID().slice(0, 6)}`
+    const words = await sql<Array<{ id: string; lemma: string; normalizedLemma: string }>>`
+      select id, lemma, normalized_lemma as "normalizedLemma" from words
+      where id in ${sql(wordIds)} order by lemma
+    `
+    await withCleanup(
+      async () => {
+        const execution = await approveScheme(
+          await proposeScheme(purposeName, ['学术讨论'], words),
+          { createPurpose: true },
+        )
+        const { wordbookId } = await batchWordbook(execution.batch.id)
+        const members = await sql<Array<{ wordId: string; position: number }>>`
+          select word_id as "wordId", position from wordbook_words
+          where wordbook_id = ${wordbookId} order by position
+        `
+        const suppliedOrder = words.map((word) => word.id)
+        const memberOrder = members.map((member) => member.wordId)
+        expect(members.map((member) => member.position)).toEqual(words.map((_, index) => index + 1))
+        expect(memberOrder).not.toEqual(suppliedOrder)
+        expect(new Set(memberOrder)).toEqual(new Set(suppliedOrder))
+      },
+      async () => {
+        await cleanup([purposeName])
+      },
+    )
+  }, 60_000)
+
   it('joins the existing wordbook the operator named, restoring and adding members', async () => {
     const executionWordIds = await createWords(6)
     const { resolveNamedWordbook } = await import(

@@ -442,7 +442,34 @@ describe('wordbook review preparation', () => {
       actor(),
     )
     createdWordbookIds.push(createdWordbook.wordbookId)
-    await wordbooks.addWordbookMembers(createdWordbook.wordbookId, { wordIds }, actor())
+    const firstWordIds = wordIds.slice(0, 20)
+    const laterWordIds = wordIds.slice(20)
+    const memberOrder = async () => {
+      const rows = await admin<Array<{ wordId: string; position: number }>>`
+        select word_id as "wordId", position from wordbook_words
+        where wordbook_id = ${createdWordbook.wordbookId} order by position
+      `
+      expect(rows.map((row) => row.position)).toEqual(rows.map((_, index) => index + 1))
+      return rows.map((row) => row.wordId)
+    }
+    await wordbooks.addWordbookMembers(
+      createdWordbook.wordbookId,
+      { wordIds: firstWordIds },
+      actor(),
+    )
+    const firstOrder = await memberOrder()
+    expect(firstOrder).not.toEqual(firstWordIds)
+    expect(new Set(firstOrder)).toEqual(new Set(firstWordIds))
+    // Later words are shuffled among themselves and never move current members.
+    await wordbooks.addWordbookMembers(
+      createdWordbook.wordbookId,
+      { wordIds: laterWordIds },
+      actor(),
+    )
+    const fullOrder = await memberOrder()
+    expect(fullOrder.slice(0, 20)).toEqual(firstOrder)
+    expect(fullOrder.slice(20)).not.toEqual(laterWordIds)
+    expect(new Set(fullOrder.slice(20))).toEqual(new Set(laterWordIds))
 
     const firstPage = await wordbooks.getWordbookDetail(
       createdWordbook.wordbookId,

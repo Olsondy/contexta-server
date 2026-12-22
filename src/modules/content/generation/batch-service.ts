@@ -55,6 +55,7 @@ import {
 import { pickRandomWordbookCoverPresetKey } from '@/modules/content/wordbook-cover-presets'
 import type { ApprovedGenerationScheme, ApprovedSchemePurpose } from './approved-scheme-contracts'
 import { ensureLearningPurpose, findReusableWordIds } from './learning-purpose-service'
+import { shuffleMemberWordIds } from './member-order'
 import { containsForbiddenOfficialExamMaterial } from './official-content-policy'
 import { addWordbookMembersWithTransaction } from './wordbook-service'
 
@@ -350,7 +351,7 @@ async function createPurposeWordbook(
     .returning({ id: wordbooks.id })
   if (!wordbook) throw new ContentServiceError('自动创建词本失败', 'INVALID_STATE')
   await tx.insert(wordbookWords).values(
-    plan.wordIds.map((wordId, index) => ({
+    shuffleMemberWordIds(plan.wordIds).map((wordId, index) => ({
       wordbookId: wordbook.id,
       wordId,
       position: index + 1,

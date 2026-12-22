@@ -7,6 +7,7 @@ import {
 } from './agent-policy'
 import { approvedGenerationSchemeSchema } from './approved-scheme'
 import { assignCreationCard, renderCreationCard } from './creation-card'
+import { renderDifficultyGuide } from './difficulty-guide'
 import { explicitContentModelSelectionSchema } from './execution-model-contracts'
 import { sourceFreePromptArtifact } from './source-free-prompt'
 import { stableGenerationHash } from './stable-hash'
@@ -134,11 +135,12 @@ function renderTemplate(template: string, values: Record<string, unknown>): stri
     'purpose',
     'operatorNote',
     'creationCard',
+    'difficultyGuide',
   ])
   return template.replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9.]*)\s*\}\}/gu, (_match, key: string) => {
     if (!allowed.has(key)) throw new Error(`Content Prompt 使用了未注册变量：${key}`)
     if (key === 'operatorNote') return operatorNoteBlock(values.operatorNote)
-    if (key === 'creationCard') return String(values.creationCard)
+    if (key === 'creationCard' || key === 'difficultyGuide') return String(values[key])
     return JSON.stringify(values[key] ?? null)
   })
 }
@@ -198,6 +200,7 @@ export function renderContentGenerationExecution(
     // Goal, difficulty and contexts render once through the frozen scheme rules.
     purpose: { name: purpose.name, guidance: purpose.guidance },
     operatorNote: operatorNote?.text ?? null,
+    difficultyGuide: renderDifficultyGuide(purpose.difficulty),
     creationCard: renderCreationCard(
       assignCreationCard({
         wordId: word.wordId,
@@ -220,7 +223,10 @@ export function renderContentGenerationExecution(
         ...commonValues,
         word,
       }),
-      // Schemes frozen before the card existed carry no placeholder; the card is appended there.
+      // Schemes frozen before these blocks existed carry no placeholder; they are appended there.
+      ...(/\{\{\s*difficultyGuide\s*\}\}/u.test(artifact.taskPromptTemplate)
+        ? []
+        : [commonValues.difficultyGuide]),
       ...(/\{\{\s*creationCard\s*\}\}/u.test(artifact.taskPromptTemplate)
         ? []
         : [commonValues.creationCard]),

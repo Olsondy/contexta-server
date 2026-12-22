@@ -204,6 +204,9 @@ describe('governed content generation Provider', () => {
     expect(invocations[0]?.system).toContain('"const":"lexical-output.v1"')
     expect(invocations[0]?.system).toContain('实际英文正文写到 120–140 个')
     expect(invocations[0]?.system).toContain('不要生成或评估学习优先级')
+    // Validation rejects this wording without a repair, so the prompt has to name it (ADR 0121).
+    expect(invocations[0]?.system).toContain('不要对草稿、修订版本、内容或 Release')
+    expect(invocations[0]?.system).not.toContain('不得提及 prompt')
     expect(invocations[0]?.system).not.toContain('targetPurposes=["toefl"]')
     expect(invocations[0]?.prompt).toBe('Frozen configured task prompt for lemma ubiquitous.')
     expect(invocations[0]?.prompt).not.toContain('contentInput')

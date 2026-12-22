@@ -1114,6 +1114,7 @@ function promptIssues(input: {
       'purpose',
       'operatorNote',
       'creationCard',
+      'difficultyGuide',
     ],
   }
   const registeredTaskVariables = new Set(taskVariableRegistry[input.operation] ?? [])

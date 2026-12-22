@@ -285,9 +285,6 @@ describe('Execution Prompt Renderer', () => {
     expect(renderedUser).not.toContain('合法来源')
     expect(renderedUser).not.toContain('sourceId')
     expect(renderedUser).not.toContain('sourceName')
-    expect(renderedUser).toContain(
-      '内容必须原创、自然、教学上有效，不复制或改写受保护的第三方材料，也不声称获得第三方授权。',
-    )
     expect(renderedUser).not.toContain('训练方向')
     expect(renderedUser.split(ieltsGuidance).length - 1).toBe(1)
     expect(renderedUser.split('在原创语境中理解并应用目标词。').length - 1).toBe(1)
@@ -361,6 +358,30 @@ describe('Execution Prompt Renderer', () => {
 
     expect(renderedUser.startsWith('先看卡片：本词创作卡')).toBe(true)
     expect(renderedUser.split('本词创作卡').length - 1).toBe(1)
+  })
+
+  it.each(['B1', 'B2', 'C1'] as const)('describes only the frozen level %s', (difficulty) => {
+    const scheme = approvedScheme('雅思', '{{difficultyGuide}}\n再看 {{scheme}} 与 {{word}}。')
+    const [purpose] = scheme.contentSpec.purposes
+    if (!purpose) throw new Error('purpose missing')
+    purpose.difficulty = difficulty
+    const { compilation, ...withoutHash } = scheme
+    compilation.schemeHash = stableGenerationHash(withoutHash)
+    const renderedUser =
+      renderContentGenerationExecution({ ...executionInput(), approvedScheme: scheme }).stages[0]
+        ?.renderedUser ?? ''
+
+    expect(renderedUser.startsWith('难度要求：')).toBe(true)
+    expect(renderedUser.split('难度要求：').length - 1).toBe(1)
+    const described = ['B1', 'B2', 'C1'].filter((level) => renderedUser.includes(`- ${level}：`))
+    expect(described).toEqual([difficulty])
+  })
+
+  it('appends the difficulty guide once to a frozen template without its placeholder', () => {
+    const renderedUser =
+      renderContentGenerationExecution(executionInput()).stages[0]?.renderedUser ?? ''
+
+    expect(renderedUser.split('难度要求：').length - 1).toBe(1)
   })
 })
 

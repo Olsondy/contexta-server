@@ -304,4 +304,47 @@ describe('creation card', () => {
     expect(text).toContain('第 3 题｜阅读判断')
     expect(text).toContain(answer ? '答案：正确（true）' : '答案：错误（false）')
   })
+
+  it('assigns neighbouring words different attitudes and covers all of them in each round', () => {
+    // Seven reading questions use every writing style once, so each word has one attitude question.
+    const attitudes = wordIds.map((wordId) => {
+      const assigned = assignCreationCard({
+        wordId,
+        contentLine,
+        selectionWordIds: wordIds,
+        scenes,
+        questionDistribution: { ...questionDistribution, readingSingleChoice: 7 },
+      }).questions.flatMap((question) => question.attitude ?? [])
+      expect(assigned).toHaveLength(1)
+      return assigned[0] as string
+    })
+
+    for (let index = 1; index < attitudes.length; index += 1) {
+      expect(attitudes[index]).not.toBe(attitudes[index - 1])
+    }
+    expect(new Set(attitudes.slice(0, 5)).size).toBe(5)
+    expect(new Set(attitudes.slice(5, 10)).size).toBe(5)
+  })
+
+  it('names the attitude only on attitude questions and adds the rule only with one', () => {
+    const cards = wordIds.map((wordId) =>
+      assignCreationCard({
+        wordId,
+        contentLine,
+        selectionWordIds: wordIds,
+        scenes,
+        questionDistribution: { ...questionDistribution, readingSingleChoice: 3 },
+      }),
+    )
+    const withAttitude = cards.filter((card) => card.questions.some((item) => item.attitude))
+    expect(withAttitude.length).toBeGreaterThan(0)
+    expect(withAttitude.length).toBeLessThan(cards.length)
+
+    for (const card of cards) {
+      const lines = renderCreationCard(card).split('\n')
+      const styled = lines.filter((line) => line.includes('写法：态度判断'))
+      expect(lines.filter((line) => line.includes('｜态度：'))).toEqual(styled)
+      expect(lines.some((line) => line.startsWith('态度判断题的语境'))).toBe(styled.length > 0)
+    }
+  })
 })

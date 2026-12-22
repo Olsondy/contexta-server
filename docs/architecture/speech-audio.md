@@ -17,6 +17,7 @@
 | 词卡阅读 | Revision | 美音 | 应有 |
 | 题目语境 | Revision 的每道题 | 美音 | 默认不计入；该 Revision 有过题目语境的绑定或任务后才逐题判断 |
 
+- 英音设为不生成、但词条已有有效英音时，发布仍会检查并冻结它。
 - 完整度由 [delivery-readiness.ts](../../src/modules/content/tts/delivery-readiness.ts) 统一判断，题目语境的规则见 `loadQuestionContextRevisions`。
 - 绑定按位置追加版本并保留 superseded 历史，记录源文本哈希。编辑 Draft 会重算阅读和语境的哈希；基础词条改名在同一事务内把哈希不符的发音标为 stale。
 - Audio Asset 保存稳定 ID、对象引用、字节 hash、MIME、大小、时长与来源；绑定只引用资产，不保存二进制、凭证或长期 URL。Audio Asset ID 不属于人工审核内容哈希。
@@ -33,12 +34,13 @@
 
 - 手动补全和替换在创建任务时读取系统参数「口音音色」，可只针对单个 Revision 的指定位置。补全不顺带生成题目语境，需要时在确认卡打开题目开关，或按种类显式选择。
 - 替换任务的新音频成功后才取代旧绑定，失败时保留旧音频。
-- 合成请求带 `take`（该位置已绑定过的音频数，首次为 0），能复现不同结果的 Provider 据此给出新结果，本地 GPU Provider 以 `TTS_SEED + take` 为随机种子。讯飞与腾讯云对相同文本和音色总是输出相同音频，须先换音色（[provider-capabilities.ts](../../src/modules/content/tts/provider-capabilities.ts)）。同一条目失败重试不改变 `take`。
+- 合成请求带 `take`（该位置已绑定过的音频数，首次为 0），能复现不同结果的 Provider 据此给出新结果，本地 GPU Provider 以 `TTS_SEED + take` 为随机种子。目前本地 GPU、Qwen 和 Fish Audio 支持；其余服务对相同文本和音色视为输出相同，须先换音色（[provider-capabilities.ts](../../src/modules/content/tts/provider-capabilities.ts)）。同一条目失败重试不改变 `take`。
 - 操作更新已有记录还是新建记录、失败何时消除，见[任务中心](../design/UI_DESIGN.md#任务中心)。
 
 ### 执行快照
 
-- 每个环境同时只启用一个语音服务（数据库唯一索引保证，[ADR 0077](../decisions/0077-run-one-active-speech-service-with-per-accent-default-voices.md)）。任务创建时由 `planActiveTtsExecution` / `resolveActiveTtsExecution` 解析当前服务与音色，冻结 v4 快照：型号、音色名称与内部版本、供应商 ID、参考资产身份与哈希。v1–v3 任务按原快照执行。
+- 同一数据库同时只启用一个语音服务（唯一索引保证，[ADR 0077](../decisions/0077-run-one-active-speech-service-with-per-accent-default-voices.md)）。任务创建时由 `planActiveTtsExecution` / `resolveActiveTtsExecution` 解析当前服务与音色，冻结 v4 快照：型号、音色名称与内部版本、供应商 ID、参考资产身份与哈希。v1–v3 任务按原快照执行。
+- 音频存储不可写时，自动接续只登记失败记录 `TTS_STORAGE_UNAVAILABLE`，恢复后人工重试；手动创建直接拒绝。
 - 设为“不生成”的口音直接跳过。音色不可用时记 `TTS_ACCENT_VOICE_UNAVAILABLE`，其余口音继续；手动创建至少需要一个可用音色。
 - 切换设置不改写已有任务或音频，内容批次不固定语音服务（[ADR 0086](../decisions/0086-select-speech-execution-per-audio-job-and-separate-content-retries.md)）。
 - `TTS_FAKE_AUDIO_ENABLED` 开启时使用模拟音频，production 禁止。
@@ -49,14 +51,15 @@
 - **内容重试成功后**：按原批次的音频选择接续。
 - **任务内部的自动重试**：沿用原快照。
 - 同一数据库一次只领取一个音频生成任务，执行期间续期任务锁；文本生成和音频导入导出不受此限制。
-- 本地语音服务连接失败时，`deferUnavailableTtsJob` 记录调用失败、暂停任务 30 秒再试，不消耗尝试次数。
+- 本地语音服务连接失败时，`deferUnavailableTtsJob` 记录调用失败、暂停任务 30 秒再试，不消耗尝试次数。对象存储暂时不可用时同样处理。
 - `startTtsProviderCall` 在任务行锁内复核租约并分配调用编号：取历史最大编号加一，且不低于当前尝试次数，避免重复使用唯一键。
+- 与文本生成不同，Worker 中断后结果不明的合成调用不会自动重发：对应条目记 `PROVIDER_CALL_OUTCOME_UNKNOWN` 并失败，由人工重新发起，避免重复计费。
 - 合成、批量导出与导入任务的遗留锁 5 分钟后被接管。尝试次数已用完时任务直接失败，未完成条目记 `WORKER_LOST`，进行中的调用记为结果未知，并释放这些位置。
 - 数据库异常只向任务保存简短提示，SQLSTATE 和约束名进入服务端日志；管理端读取旧记录时也屏蔽 SQL 与参数。
 
 ### 写回
 
-- Worker 写回前验证任务租约、目标、当前源文本和预期绑定版本。`in_review` 或 `approved` Revision 的冻结文本与任务快照不一致时拒绝绑定。
+- Worker 写回前验证任务租约、目标、内容规则、当前源文本和预期绑定版本，任一不一致就拒绝绑定，与 Revision 的审核状态无关。
 
 ## 3. 导出与导入
 
@@ -77,15 +80,15 @@
 
 - 新生成的内容音频统一保存为不可变 MP3。Provider 返回 WAV 时，先校验再由 [mp3-encoder.ts](../../src/modules/content/tts/mp3-encoder.ts) 编码为单声道 CBR 48 kbps：仅接受单声道 16-bit PCM 与 16、22.05、24、32、44.1、48 kHz 采样率，不重采样。Provider 返回 MP3 时原样保存。
 - 存储的 SHA-256、大小和时长取自输出 MP3；转码不改变调用事实、音色、源文本哈希或审核哈希。历史 WAV 与已冻结 Release 按原格式读取。
-- `content:export --audio-format mp3` 在包内转换 WAV，目标导入也保证写入 MP3。迁移包 v4 携带词条发音，导入 v2、v3 旧包时按 ADR 0117 的回填规则挑选最新匹配的发音。源库与历史快照不变，操作见[本地内容迁移](deployment.md#本地内容迁移)。
+- 内容迁移导入同样只写入 MP3；包格式、旧包兼容与操作见[本地内容迁移](deployment.md#本地内容迁移)。
 
 ## 5. 存储、冻结与清理
 
 - 生成与导入共用格式、MIME、可解码、大小、时长和对象元数据校验。资产只记录逻辑 Bucket 角色与对象键；Bucket 名、Endpoint 和凭据不进入内容或 Client 数据。非生产 Fake 与 S3-compatible Adapter 遵循同一契约，真实实现固定 Path-style（[ADR 0035](../decisions/0035-adopt-single-node-garage-for-mvp-object-storage.md)）。
 - 激活 Release 时，读取词条当前发音与 Revision 当前阅读、语境绑定并复核源文本哈希：缺失或过期的位置冻结为 `null`，其余校验对象可读性与 SHA-256。这是交付完整性检查，不表示发音经过人工批准。
 - 冻结后的引用不随后续替换变化，新音频通过新 Release 交付。
-- 部署探针关闭写门禁时，新的合成、上传签名、导出和对象写入返回可重试失败，Worker 不领取新的媒体任务；文本流程和已有音频播放不受影响。
-- `transfer` 对象按 Job 引用和固定保留期清理。永久媒体只在数据库关系与冻结快照都证明没有历史引用后删除并审计，资产保留删除时间作为墓碑。异机备份不复制可重建的交换包。
+- 磁盘写入门禁关闭时，新的合成、导出和导入暂停，文本流程和已有音频播放不受影响。
+- 永久媒体只在数据库关系与冻结快照（Release 和训练会话）都没有历史引用后删除并审计，资产保留删除时间。门禁阈值、保留期与备份见[部署流程](deployment.md)。
 
 ## 6. Client 播放
 

@@ -33,7 +33,7 @@ Recipe Definition 中声明可收集哪些 Facts、何时需要、怎样询问�
 _Avoid_: 规则引擎、执行脚本、独立数据库版本
 
 **文案配置**:
-代码定义声明为可编辑的文本与受限参数，例如 Agent 身份、Recipe 澄清文案、Prompt 模板正文和音频要求。按作用域（`agent`、`recipe:<recipeKey>`）追加不可变版本，保存校验通过即成为当前版本，只影响之后开始的 Objective；运营、发布者和管理员都可编辑。
+代码定义声明为可编辑的文本与受限参数，例如 Agent 身份、Recipe 澄清文案和 Prompt 模板正文。按作用域（`agent`、`recipe:<recipeKey>`）追加不可变版本，保存校验通过即成为当前版本，只影响之后开始的 Objective；运营、发布者和管理员都可编辑。
 _Avoid_: Prompt Pack、组件草稿、结构配置、Platform Policy
 
 **解析后配置快照**:
@@ -121,7 +121,7 @@ Approved Scheme 与精确 Selection、当前内容项、合法上下文、可选
 _Avoid_: Prompt Pack、Conversation 历史、中央模型默认值、Word Revision 读取模型、Release Content Snapshot
 
 **TTS 内容生成**:
-单词内容生成中为 Word Revision 补全固定音频内容的阶段；允许槽位和提取器由 Generation Recipe 注册，当前需要生成的槽位由 Recipe 文案配置中的音频要求选择，并随 Approved Scheme 冻结。自动生成、手动 Provider 调用和外部导出都遵循该配置，最终音频也可以按 Contexta 格式从外部批量导入，但不构成独立的语音业务流程。
+单词内容生成中为基础词条补全发音、为 Word Revision 补全词卡阅读和题目语境的阶段。随方案生成的口音与种类在确认卡上选择，保存在 Generation Batch；手动补全、替换和导出按音频位置选择。最终音频也可以按 Contexta 格式从外部批量导入，但不构成独立的语音业务流程。
 _Avoid_: 独立语音工作台、Client 实时 TTS、任意文本合成
 
 **TTS Provider**:

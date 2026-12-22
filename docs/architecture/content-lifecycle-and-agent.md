@@ -50,7 +50,8 @@
 - 编辑 Draft 时原子重建关系投影、重算内容哈希，并运行同一套校验。
 - 手工复制新版本，只能从该词条相同用途、相同主题的当前最新 Approved Revision 完整复制。
 - 人工录入只选择用途和主题，提交完整结构化内容创建 Draft，记为 `manual`，不要求也不伪造方案或 Run。这个入口只用于原创内容，不选择来源。
-- 单条送审、词本批量送审、单条批准和最多 100 条的原子批量批准共用 Review Readiness。
+- 复制和录入都要求同归属没有进行中的生成任务；录入还要求最新版本已批准，避免同一条内容线上并存两份待处理内容。
+- 单条送审、词本批量送审、单条批准和最多 100 条的原子批量批准共用 Review Readiness。在词本内批量批准时，所选草稿在同一事务内先送审再批准，两步各写审计。
 - 退回必须填写原因。批量退回最多 100 条、共用一条原因，只退回仍在审核中的版本，其余跳过并计数，每条各写审计。
 
 ### 发布与回滚
@@ -59,11 +60,12 @@
 - 管理端在词本详情一步发布，不逐词挑选（[ADR 0056](../decisions/0056-publish-wordbooks-from-their-detail-page-without-member-selection.md)）。`getWordbookPublishPlan` 把成员归为新增、更新、保留、移除或暂不能发布；`publishWordbook` 在同一事务内重算同一计划，创建或复用 Open Draft 并激活。发布集合是最新内容已批准且通过内容检查的全部成员。
 - 已发布词条在新版本审核通过前保留线上内容，沿用当前 Release 中冻结的快照（[ADR 0112](../decisions/0112-keep-published-content-until-its-replacement-is-approved.md)）。
 - 查看词本用 `getWordbookPublishOverview`：形状相同，但不加载内容包、把已批准成员视为通过内容检查，也不检查生产环境的 mock 内容，因此可能多算可发布成员。确认单和发布事务始终使用完整计划。
+- 词本已归档、缺少英文标题或有效封面时不能发布；没有变更或成员超过 500 个时拒绝。生产环境拒绝 mock 内容。
 - 确认的成员集合与服务端重算不一致时按冲突拒绝。会让已发布成员离开时，必须带上一致的 `confirmedRemovedWordIds`；审计记录移除的词条和前后公开数。
-- 缺失或过期的音频冻结为 `null`，不阻断发布；当前有效绑定的文件完整性异常阻断整次发布（[ADR 0057](../decisions/0057-publish-approved-content-with-optional-frozen-audio.md)）。仅音频引用变化也算更新。
+- 缺失或过期的音频冻结为 `null`，不阻断发布；当前有效绑定的文件完整性异常阻断整次发布（[ADR 0057](../decisions/0057-publish-approved-content-with-optional-frozen-audio.md)）。同一 Revision 的音频引用或学习优先级变化也算更新。
 - 首次激活冻结 `release-content-snapshot.v3`，包含音频引用、关联词和学习优先级；历史 v1、v2 快照只读。
-- 回滚是重新激活历史 Release，前提是其成员仍引用同一归属下当前最新的 Approved Revision，且未被吊销。
-- 紧急吊销仅 `admin` 可执行，不可逆，也不自动回退旧版。
+- 回滚是重新激活历史 Release，与发布走同一套就绪检查：成员须仍引用同一归属下当前最新的 Approved Revision（沿用线上快照的成员除外），且该 Release 未被吊销。
+- 紧急吊销仅 `admin` 可执行，须复核词本名称并填写原因，不可逆，也不自动回退旧版。
 - `getReleaseDraftBaseline` 与草稿编排函数只供内部与历史兼容。
 
 ### 学习与 Client 读取
@@ -123,6 +125,8 @@
 
 ### 确认方案
 
+- 确认需要批准内容的权限（`publisher`、`admin`）。
+- 方案建议加入已有词本时，必须明确选择加入或不加入，不能省略（[ADR 0065](../decisions/0065-join-the-wordbook-that-already-holds-a-schemes-words.md)）。
 - 确认卡逐用途展示词本去向、主题、场景范围、精确词条和可复用内容。只有同一归属下最新的已批准内容可复用，复用不创建 Run，运营可改为重新生成。
 - “内容生成模型”列出当前允许执行 `content_generation` 的模型。对话模型在列表中时默认选中，否则须手动选择。请求省略 `contentModelVersionId` 时沿用对话模型，并校验其生成能力。
 - 服务端重新核对提案 hash、预期范围修订、归档状态、权限、模型、词表及并发，在同一事务内完成登记、收录、冻结与建批；任一步失败全部回滚。
@@ -154,8 +158,8 @@
 
 - **场景**：按该词在冻结 Selection 中的位置，轮流取当前用途已确认的场景。
 - **篇章类型、推进方式、人物、开头方式与行业视角**：以“用途 + 主题 + 词条”为种子从代码素材池抽取。同一词重试得到同一张卡，在用途或主题不同的词本里得到不同的卡。
-- **逐题写法**：单选题从对应题型的写法池取写法。判断题指定答案与陈述写法，同一词条内对错数量最多相差一道。语境形式、视角和开头方式按词打乱后依次取用，相邻不重复。
-- **义项**：词汇题按义项序号指定考查义项，主义项至少占一半；生成后按各义项题数核对，不符时修正一次，仍不符保留原稿。
+- **逐题写法**：单选题从对应题型的写法池取写法，态度判断题另指定正确选项表达的态度。判断题指定答案与陈述写法，同一词条内对错数量最多相差一道。语境形式、视角和开头方式按词打乱后依次取用，相邻不重复。
+- **义项**：词汇题按义项序号指定考查义项，主义项至少占一半；生成后按各义项题数核对。
 
 卡片与冻结方案冲突时以方案为准。题目语境不沿用主阅读的故事和人物。
 
@@ -165,31 +169,35 @@
 - Adapter 只做有界的语法修补（转义字符串内多余的引号、更正写错种类的闭合括号），不补全被截断的内容。仍无法解析时以不可修复的 `OUTPUT_NOT_JSON` 结束。
 - 错误文案写明现状、要求与改法。Repair 指令附上按冻结方案计算的题型配比、主阅读区间与义项分配，并限定只改报错部分。
 - 题目语境长度是题型的固定规则：词汇题 15–50 词且一至两句，阅读理解题 40–100 词（[contracts.ts](../../src/modules/content/generation/contracts.ts) 的 `questionContextLengthRules`），不属于运营确认的 Facts。
+- 部分质量规则在生成后立即检查并并入同一次 Repair：题目语境照搬、词汇题选项出现目标词、英文字段混入中文、搭配不含目标词，以及义项题数不符（[generation-gate.ts](../../src/modules/content/quality/generation-gate.ts)）。修正后仍不符的保留为 Draft 并照常评级；修正结果反而未通过校验时沿用原稿。
+- 音标必须是 IPA，否则按可修复错误处理。
+- 单选题的正确选项由代码均匀分布到四个位置；解析中用字母指称选项的题保持原顺序。
 - 主阅读译文与英文段落一一对应，以空行分段；只用单个换行且段数吻合时自动归一，仍不对应时交给 Repair。
 - 提示注入检查分两类：明确的注入句式，或控制动词与指令类名词同时出现，不可修复；仅限定词与指令类词相邻（如 new policies）可修复一次。检查前会还原拆字与连写，但不在较长的普通单词内部匹配。
 
 ### 失败与重试
 
 - 基础设施错误按 Job 策略有限重试；结果不明的调用保留 `unknown`，不自动重复。
-- 请求没有到达模型服务时推迟 Run，不消耗尝试次数：等待 30 秒起，每次连续不可达翻倍，最长 5 分钟，不设次数上限。Run 的 `lastError` 为 `PROVIDER_UNREACHABLE`，审计 `generation_run.deferred`；调用标记 `providerUnreachable`，不计入 Token 与未应答调用上限（[ADR 0116](../decisions/0116-reach-client-only-models-through-a-cli-bridge.md) §9）。服务已应答的 5xx、限流和超时按原重试规则处理。
-- 并发名额已满时，Worker 在当前租约内每秒重新核对，期间不占用事务和锁、不调用模型，也不消耗尝试。Repair 使用同一准入路径，等待时保留原候选。
+- 请求没有到达模型服务、且本次尝试还没有任何已应答的调用时，推迟 Run，不消耗尝试次数：等待 30 秒起，每次连续不可达翻倍，最长 5 分钟，不设次数上限。Run 的 `lastError` 为 `PROVIDER_UNREACHABLE`，审计 `generation_run.deferred`；调用标记 `providerUnreachable`，不计入 Token 与未应答调用上限（[ADR 0116](../decisions/0116-reach-client-only-models-through-a-cli-bridge.md) §9）。服务已应答的 5xx、限流和超时按原重试规则处理。
+- 供应商错误以外的意外异常直接记为失败（`UNEXPECTED_ERROR`），不自动重试。
+- 供应商或同一方案的并发名额已满时，Worker 在当前租约内每秒重新核对，期间不占用事务和锁、不调用模型，也不消耗尝试。Repair 使用同一准入路径，等待时保留原候选。
 - 校验失败保留全部校验项及字段路径。调用元数据记录候选的类型、长度、SHA-256 与语法修补（`candidateSyntaxRepairCount`、`candidateSyntaxRepairs`），不保存正文。
 - 未通过校验或经过修补的调用，另把公开响应文本和校验错误保存到 `generation_provider_call_diagnostics`，不含隐藏推理、密钥和完整 Prompt，拥有 `generationConfig.read` 的角色可查看（[ADR 0063](../decisions/0063-keep-model-answers-for-rejected-or-repaired-content-calls.md)）。
 
-任务中心的两种人工恢复都新建独立 Run，保留来源 Run 与历史调用：
+任务中心对已结束的 Run 提供一个入口，每次 1–20 个，逐个独立成败。每次都新建 Run，保留来源 Run 与历史调用，可显式换模型并写审计：
 
-| 方式 | 适用 | 规则 |
-| --- | --- | --- |
-| 重试 | 失败或取消的 Run | 原样使用冻结输入与 Prompt；可显式换模型，记录审计 |
-| 带说明重新生成 | 已结束的 Run，包括成功的 | 说明最多 500 字，渲染进原方案 Prompt，归属与词条不变；可换模型。说明不能改变方案要求，也不能涉及审核、发布或官方材料。同归属的最新 Revision 正在审核时拒绝。说明正文与 hash 保存在新 Run 并写入审计 |
+| 方式 | 规则 |
+| --- | --- |
+| 不填说明 | 原样使用冻结输入与 Prompt，包括来源 Run 已有的说明。来源失败或取消时是重试，来源成功时是重新生成 |
+| 填写说明 | 最多 500 字，渲染进原方案 Prompt，归属与词条不变。说明不能改变方案要求，也不能涉及审核、发布或官方材料；正文与 hash 保存在新 Run 并写入审计 |
 
-结果是新的 Draft Revision，不改写已有版本。ADR 0113 之前的 v1 Run 恢复时，新 Run 改用 v2：冻结模板只移除来源相关的两处原文再渲染，对不上时拒绝；Prompt 版本标识加 `:source-free`（[source-free-prompt.ts](../../src/modules/content/generation/source-free-prompt.ts)）。
+同归属的最新 Revision 正在审核时拒绝重新生成。结果是新的 Draft Revision，不改写已有版本。ADR 0113 之前的 v1 Run 恢复时，新 Run 改用 v2：冻结模板只移除来源相关的两处原文再渲染，对不上时拒绝；Prompt 版本标识加 `:source-free`（[source-free-prompt.ts](../../src/modules/content/generation/source-free-prompt.ts)）。
 
 ### 题材重复与暂停
 
 - 组内每完成 8 个词检查一次，样本为每个词最新一次成功的 Draft（[ADR 0110](../decisions/0110-stop-a-batch-purpose-group-when-its-content-repeats.md)，[repetition-checkpoint.ts](../../src/modules/content/generation/repetition-checkpoint.ts)）。检查失败只记日志，不影响 Run。
 - 主阅读或题目语境的开头重复率达到 20%，或同一专有名词出现在 40% 的主阅读中时，取消该组排队中的原始 Run，原因为 `REPETITION_GUARD_STOPPED`，审计 `generation_batch.repetition_stopped`。人工重试与重新生成不受影响。
-- 运营也可手动暂停整个批次（`pauseGenerationBatch`），停下排队中的原始 Run 和“继续”产生的重试，原因为 `OPERATOR_PAUSED`，审计 `generation_batch.operator_paused`。
+- 运营也可手动暂停整个批次（`pauseGenerationBatch`），停下排队中的原始 Run，以及继续暂停任务时产生的重试，执行中的 Run 正常完成；原因为 `OPERATOR_PAUSED`，审计 `generation_batch.operator_paused`。
 - `continueStoppedGenerationRuns` 一并重新排队两种停止，不受手动重试 20 个的上限约束，审计 `generation_batch.repetition_continued`。因重复停止的组继续后不再检查；继续手动暂停不关闭检查。
 
 ### Worker 更新与中断恢复
@@ -227,6 +235,7 @@ Agent 结构归代码所有，运营人员只编辑文案（[ADR 0046](../decisi
 - 轨迹持久化 Turn/Step、脱敏的模型可见 Request/Response 与 Tool 事实，并与 Provider Call 双向关联（[ADR 0024](../decisions/0024-persist-redacted-content-operations-traces.md)、[ADR 0053](../decisions/0053-connect-operational-traceability-and-present-agent-decisions.md)）。历史缺失的事实不推测补录。
 - `turn-decision-view` 在服务端组装本轮结论与工具调用摘要，原始工具载荷不进入浏览器。
 - 调用记录包括收到响应头与首个内容块的相对时间，用于区分上游无响应与响应缓慢；非流式的内容生成调用只有响应头时间。
+- 会话归档满 180 天后，`pnpm trace:purge` 清除轨迹正文，保留元数据（[conversation-trace.ts](../../src/modules/content/generation/conversation-trace.ts)）。
 
 ## 5. 数据口径
 
@@ -237,7 +246,6 @@ Agent 结构归代码所有，运营人员只编辑文案（[ADR 0046](../decisi
 - **统计单位**是词条任务，即一个 `(batchPurposeId, wordId)`。重试和重新生成是同一任务的再次尝试，不增加总数；同词不同归属分别计数；预检跳过和复用的内容不计为任务。`wordCount` 是冻结 Selection 的去重词条数。
 - **任务状态**看全部尝试：有尝试排队或执行中时为排队或生成中；否则只要成功过一次即为已生成，之后重新生成失败只作提示；从未成功时取最近一次结果。
 - **批次状态**由任务状态汇总：有任务执行中为执行中；只有排队为排队中；全部已生成为全部成功，部分已生成为部分成功；一个都没生成时，全部取消为已取消，否则为失败。规则在 [production-contracts.ts](../../src/modules/content/generation/production-contracts.ts) 的 `summarizeGenerationTasks` 与 `deriveGenerationBatchStatus`，列表、产物面板与 `refreshGenerationBatchStatus` 共用。
-- **进度**为“已完成 / 任务总数”，成功、失败和取消都算已完成；仍有未结束任务时不显示 100%，零任务不画进度。
 - **排序与分组**按批次 `updated_at` 倒序，创建、完成、取消、重试或重新生成都会刷新它。`activityDay` 按业务时区分组，`latestActivity` 取最近更新的一次尝试。
 - **权限**：用途与主题 `editor` 可读；冻结模型受技术信息权限控制，无权限时不展示。
 - **音频**不在内容页呈现，由音频页独立查询。
@@ -261,7 +269,7 @@ Agent 结构归代码所有，运营人员只编辑文案（[ADR 0046](../decisi
 
 ### 内容质量与学习优先级
 
-- 质量报告遵循 [ADR 0092](../decisions/0092-score-content-quality-with-deterministic-inspection-rules.md)：`loadRevisionQualityReport` 只读已存报告，优先取当前 hash 与规则版本的结果；历史报告只用于提示等待重算，页面读取时不评级。报告另按用途与主题统计开头重复率与高频专有名词（[repetition.ts](../../src/modules/content/quality/repetition.ts)）。
+- 质量报告遵循 [ADR 0092](../decisions/0092-score-content-quality-with-deterministic-inspection-rules.md)：`loadRevisionQualityReport` 只读已存报告；报告在生成、录入、复制或编辑 Draft 时写入，缺失或过期的由 Worker 后台补算。读取时优先取当前 hash 与规则版本的结果；历史报告只用于提示等待重算，页面读取时不评级。报告另按用途与主题统计开头重复率与高频专有名词（[repetition.ts](../../src/modules/content/quality/repetition.ts)）。
 - 学习优先级按“词条 + 用途 + 主题”存储在 `word_learning_priorities`，每次决定追加到 `word_learning_priority_assessments`，不属于 Revision，激活 Release 时与关联词一起冻结（[ADR 0096](../decisions/0096-deliver-related-vocabulary-and-scope-learning-priority-by-purpose-and-theme.md)）。
 
 ## 6. Agent 与 Provider 护栏
@@ -295,6 +303,7 @@ Agent 结构归代码所有，运营人员只编辑文案（[ADR 0046](../decisi
 ### 权限
 
 - `agentCopy: ['read', 'write']`：`editor`、`publisher`、`admin` 均可读写，保存即生效，每次保存与回滚必须审计。Service 保留 `recipeKey` 参数，但 Recipe 级授权尚未实现，不得描述为已实现。
+- 取消、重试、重新生成、暂停与继续生成任务仅 `admin` 可执行。
 - 模型服务：`admin` 可写和激活，`publisher` 全局只读，`editor` 只能在 `content.read` 范围内查看去除技术细节的 Run 摘要。`content.read` 是全局权限，不得描述成逐任务授权。配置变更与密钥轮换必须审计。
 
 ### 框架
@@ -349,24 +358,13 @@ Agent 结构归代码所有，运营人员只编辑文案（[ADR 0046](../decisi
 | 发布计划与一步发布 | [publish-plan.ts](../../src/modules/content/release/publish-plan.ts)、[wordbook-publishing.ts](../../src/modules/content/release/wordbook-publishing.ts)、[audio-delivery.ts](../../src/modules/content/release/audio-delivery.ts)、[wordbook-publishing.tsx](../../src/components/wordbook-publishing.tsx) | [publish-plan.test.ts](../../test/publish-plan.test.ts)、[keep-published-revision.integration.test.ts](../../test/keep-published-revision.integration.test.ts) |
 | 冻结快照、回滚与吊销 | [service.ts](../../src/modules/content/release/service.ts)、[snapshot-builder.ts](../../src/modules/content/release/snapshot-builder.ts)、[snapshot-validation.ts](../../src/modules/content/release/snapshot-validation.ts)、[contracts.ts](../../src/modules/content/release/contracts.ts)、[wordbook-release-history.tsx](../../src/components/wordbook-release-history.tsx) | [content-release-contracts.test.ts](../../test/content-release-contracts.test.ts)、[release-replacement.integration.test.ts](../../test/release-replacement.integration.test.ts) |
 | Client 与学习读取 | [client-reader.ts](../../src/modules/content/release/client-reader.ts)、[learning-reader.ts](../../src/modules/content/release/learning-reader.ts) | [client-release-reader.integration.test.ts](../../test/client-release-reader.integration.test.ts)、[client-content-api.test.ts](../../test/client-content-api.test.ts)、[learning-facts.integration.test.ts](../../test/learning-facts.integration.test.ts) |
+| 生成后的质量规则与选项分布 | [generation-gate.ts](../../src/modules/content/quality/generation-gate.ts) | [content-quality.test.ts](../../test/content-quality.test.ts) |
 | 质量报告 | [report-service.ts](../../src/modules/content/quality/report-service.ts)、[report-view.ts](../../src/modules/content/quality/report-view.ts)、[content-quality-report.tsx](../../src/components/content-quality-report.tsx)、[content-quality-evidence.tsx](../../src/components/content-quality-evidence.tsx) | — |
 | 学习优先级 | `src/modules/content/learning-priority/` | — |
 
 ## 8. 管理端与 Client 边界
 
-| 入口 | 职责 |
-| --- | --- |
-| `/dashboard/content-plans` | 内容运营对话、方案确认与轨迹 |
-| `/dashboard/tasks` | 内容生成与音频两个页签：观察、取消、重试与重新生成 |
-| `/dashboard/word-library` | 基础词条的登记、改名、归档与恢复 |
-| `/dashboard/words` | 内容管理：按“用途 · 主题”查看 Revision、审核、文本和音频状态；批量操作只取当前筛选范围内各内容线的最新版本 |
-| `/dashboard/words?tab=review` | 审核队列与最多 100 条的原子批量批准；`/dashboard/review` 跳转到此 |
-| `/dashboard/words/[wordId]` | 完整详情：用途 → 主题 → Revision 联动，显式归属冲突不回退；草稿编辑、审核、音频、人工录入与追溯 |
-| `/dashboard/wordbooks/[wordbookId]` | 成员管理、批量送审或批准（[ADR 0106](../decisions/0106-approve-and-publish-from-the-wordbook-detail-page.md)）、一步发布、版本记录、回滚与吊销 |
-| `/dashboard/settings/agent` | 文案编辑、差异、预览和版本历史 |
-| `/dashboard/settings/generation` | 模型服务、语音服务与调用技术信息 |
-
-`/dashboard/releases`、`/dashboard/agent-workbench` 与旧 Scheme/Profile 路由只作重定向。
+管理端各页面的职责见[服务端架构](server.md)的路由表。
 
 小程序、H5 和正式 Client API 只消费经人工审核并随 Release 冻结的内容，不提供模型调用、Prompt、轨迹或内部生成元数据。自动检查通过不等于真实 Provider 语言质量、浏览器 E2E、跨仓 Client 联调或生产发布已经验收。
 

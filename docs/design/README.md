@@ -11,7 +11,7 @@
 3. [UI_DESIGN.md](UI_DESIGN.md)：管理端页面、状态、密度和稳定业务模式。
 4. [ENGINEERING_RULES.md](ENGINEERING_RULES.md)：上游冻结、允许差异、页面边界、差异登记和验收。
 
-根目录 [`DESIGN.md`](../../DESIGN.md) 是供设计工具和 AI 消费的派生镜像，不参与上述权威层级。发生冲突时必须修正派生镜像，不能反向覆盖事实源。
+根目录 [`DESIGN.md`](../../DESIGN.md) 是供设计工具和 AI 使用的规范指引，只链接以上来源，不记录令牌值或页面规则。
 
 ## 唯一权威层级
 

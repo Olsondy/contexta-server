@@ -531,7 +531,7 @@ function renderQuestion(question: QuestionAssignment): string {
 }
 
 const ATTITUDE_RULE =
-  '态度判断题的语境、正确项和解析都体现分配的态度，并能在语境中找到依据；其余选项写成不同的态度，具体程度与正确项相当，只有一项成立。说话人评价的对象可以是别人的做法；态度与视角搭不上时，以态度为准，视角取最接近的。'
+  '态度判断题的语境、正确项和解析都体现分配的态度，并能在语境中找到依据；除 B1 外，语境里不直接说出表示支持、反对、怀疑或中立的词，让读者从理由和措辞中判断。其余选项写成不同的态度，具体程度与正确项相当，只有一项成立。说话人评价的对象可以是别人的做法；态度与视角搭不上时，以态度为准，视角取最接近的。'
 
 export function renderCreationCard(card: CreationCard): string {
   return [

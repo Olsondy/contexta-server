@@ -16,7 +16,8 @@ if (command.length === 0) {
 const files = ['.env.local', '.env'].filter((file) => existsSync(file))
 const fromFiles = Object.assign({}, ...files.reverse().map((file) => parse(readFileSync(file))))
 const env: NodeJS.ProcessEnv = { ...process.env }
-for (const key of proxyKeys) env[key] ??= fromFiles[key]
+// An empty shell value counts as unset, so it cannot hide the proxy in the files.
+for (const key of proxyKeys) env[key] ||= fromFiles[key]
 if (!env.HTTPS_PROXY && !env.HTTP_PROXY && !env.https_proxy && !env.http_proxy) {
   console.error('Set HTTPS_PROXY (and optionally NO_PROXY) in .env or .env.local first.')
   process.exit(1)

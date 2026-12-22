@@ -120,6 +120,20 @@ const NAMES = [
   'Noor',
 ] as const
 
+const ATTITUDE_STYLE = '态度判断（问说话人或作者对某件事的态度）'
+
+/**
+ * The attitude an attitude question asks for. Left open, each model settles on its own habit and
+ * the correct option reads the same across a whole book (#52).
+ */
+const ATTITUDES = [
+  '明确支持（认可并说明理由，不附保留）',
+  '支持但有保留（总体认可，同时指出一处不足或条件）',
+  '怀疑（认为证据或理由不足，暂不接受）',
+  '反对（明确不认同，并说明理由）',
+  '中立（客观介绍不同看法，自己不表态）',
+] as const
+
 /** Question writing styles per slot of the frozen question distribution. */
 const READING_SINGLE_CHOICE_STYLES = [
   '信息匹配（问语境中某人或某事的说法或情况，正确项必须换一种措辞改写原文，不得照搬原句）',
@@ -127,7 +141,7 @@ const READING_SINGLE_CHOICE_STYLES = [
   '细节定位（问语境中的一个具体信息，如数字、时间、条件或对象）',
   '推断（问语境没有直接说出、但能由原文推出的信息）',
   '因果关系（问某个结果的原因，或某个做法带来的结果）',
-  '态度判断（问说话人或作者对某件事的态度）',
+  ATTITUDE_STYLE,
   '写作目的（问说话人为什么说这段话或为什么提到某一点）',
 ] as const
 
@@ -224,6 +238,8 @@ export type QuestionAssignment = {
   label: string
   /** Writing style of a single-choice question. */
   style?: string
+  /** Attitude the correct option of an attitude question expresses. */
+  attitude?: string
   /** Assigned answer and statement writing of a true/false question. */
   trueFalse?: { answer: boolean; writing: string }
   contextForm: string
@@ -336,11 +352,20 @@ function trueFalseAnswers(count: number, seed: string): boolean[] {
     .map((item) => item.answer)
 }
 
+/**
+ * Follows the word's position, so neighbouring words differ. Each round of five starts one later,
+ * which keeps an attitude from always meeting the same scene.
+ */
+function attitudeAt(wordPosition: number, index: number): string {
+  const round = Math.floor(wordPosition / ATTITUDES.length)
+  return ATTITUDES[(wordPosition + round + index) % ATTITUDES.length] as string
+}
+
 function assignQuestions(input: {
   seed: string
   genre: (typeof GENRES)[number]
   scenes: readonly string[]
-  scenePosition: number
+  wordPosition: number
   distribution: QuestionDistribution
 }): QuestionAssignment[] {
   const total = QUESTION_SLOTS.reduce((sum, { slot }) => sum + input.distribution[slot], 0)
@@ -365,6 +390,7 @@ function assignQuestions(input: {
   const questions: QuestionAssignment[] = []
   let trueFalseIndex = 0
   let falseIndex = 0
+  let attitudeIndex = 0
   for (const { slot, label, styles } of QUESTION_SLOTS) {
     const count = input.distribution[slot]
     const slotStyles = styles ? sequence(styles, count, input.seed, `question.style.${slot}`) : []
@@ -378,17 +404,24 @@ function assignQuestions(input: {
         if (!answer) falseIndex += 1
         trueFalse = { answer, writing }
       }
+      const style = slotStyles[index]
+      let attitude: string | undefined
+      if (style === ATTITUDE_STYLE) {
+        attitude = attitudeAt(input.wordPosition, attitudeIndex)
+        attitudeIndex += 1
+      }
       questions.push({
         position,
         label,
-        ...(styles ? { style: slotStyles[index] as string } : {}),
+        ...(style ? { style } : {}),
+        ...(attitude ? { attitude } : {}),
         ...(trueFalse ? { trueFalse } : {}),
         contextForm: forms[position - 1] as string,
         viewpoint: viewpoints[position - 1] as string,
         opening: openings[position - 1] as string,
         ...(input.scenes.length > 1
           ? {
-              scene: input.scenes[(input.scenePosition + position) % input.scenes.length] as string,
+              scene: input.scenes[(input.wordPosition + position) % input.scenes.length] as string,
             }
           : {}),
       })
@@ -431,7 +464,7 @@ export function assignCreationCard(input: {
     seed,
     genre,
     scenes: input.scenes,
-    scenePosition: position,
+    wordPosition: position,
     distribution: input.questionDistribution,
   })
   return {
@@ -481,6 +514,7 @@ function renderSenseSlots(slots: SenseSlots): string[] {
 function renderQuestion(question: QuestionAssignment): string {
   const parts = [`第 ${question.position} 题`, question.label]
   if (question.style) parts.push(`写法：${question.style}`)
+  if (question.attitude) parts.push(`态度：${question.attitude}`)
   if (question.trueFalse) {
     parts.push(`答案：${question.trueFalse.answer ? '正确（true）' : '错误（false）'}`)
     parts.push(
@@ -495,6 +529,9 @@ function renderQuestion(question: QuestionAssignment): string {
   parts.push(`开头方式：${question.opening}`)
   return `- ${parts.join('｜')}`
 }
+
+const ATTITUDE_RULE =
+  '态度判断题的语境、正确项和解析都体现分配的态度，并能在语境中找到依据；其余选项写成不同的态度，具体程度与正确项相当，只有一项成立。说话人评价的对象可以是别人的做法；态度与视角搭不上时，以态度为准，视角取最接近的。'
 
 export function renderCreationCard(card: CreationCard): string {
   return [
@@ -511,6 +548,7 @@ export function renderCreationCard(card: CreationCard): string {
     '本词题目分配（题目 position 与下列题号一致，逐题遵守；题型数量仍以冻结 Scheme 为准）：',
     ...card.questions.map(renderQuestion),
     ...renderSenseSlots(card.senseSlots),
+    ...(card.questions.some((question) => question.attitude) ? [ATTITUDE_RULE] : []),
     '题目语境落在已确认的内容场景中，按分配的语境形式、视角和开头方式写作；几项搭不上时，先保证内容场景和语境形式，视角和开头方式取最接近的，整段只讲一件事。长度仍服从题型要求；不沿用主阅读的故事和人物，不照搬或改写主阅读的句子，不同题目之间也不共用情境、人物或开头句式。语境第一句按分配的开头方式直接进入内容，开头方式只规定写法，不规定用词，同一个词的各题语境首个英文单词互不相同；不用寒暄或套话开场（如 In response to…、Looking back…、Thanks for asking…、I’m returning your call…）；视角只决定谁在说话，不决定第一句怎么写。语境形式只决定文字样式：邮件、留言等片段直接从正文截取，不写称呼语和落款。判断题的答案必须是分配的答案。',
   ].join('\n')
 }

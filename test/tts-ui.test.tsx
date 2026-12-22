@@ -271,6 +271,17 @@ describe('TTS content workflow UI', () => {
     expect(html).not.toContain('语音工作台')
   })
 
+  it('names a replacement as its own kind of task', () => {
+    const html = renderToStaticMarkup(
+      createElement(TtsJobList, {
+        jobs: [{ ...listedJob, trigger: 'manual', replacing: true }],
+        detailHref: (jobId) => `/dashboard/tasks?tab=audio&ttsJob=${jobId}`,
+      }),
+    )
+    expect(html).toContain('替换音频 · 首次执行')
+    expect(html).not.toContain('手动补全')
+  })
+
   it('marks a word pronunciation task in place of a version and leaves it without a scope', () => {
     const html = renderToStaticMarkup(
       createElement(TtsJobList, {

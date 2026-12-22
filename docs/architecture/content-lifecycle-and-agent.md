@@ -109,7 +109,7 @@ Worker 只消费已冻结执行输入，不读取 Chat 历史、当前 Agent 配
 
 方案确认卡按 [ADR 0118](../decisions/0118-keep-accents-in-business-parameters-and-voices-in-speech-services.md) 只展示「口音音色」中可用的口音与音色名称，并将总开关和各口音的种类选择写入 Generation Batch 的 `audio_selection`。缺少确认卡选择的历史批次沿用 `auto_tts_enabled`。开启时按「口音音色」中设置了音色的口音应用确认卡默认值，音色已不可用的口音记 `TTS_ACCENT_VOICE_UNAVAILABLE`。新 Run（含重试和重新生成）省略生成输入中的 `scheme.tts`，历史输入仍可读取。
 
-单词发音按词条及口音保存。词卡阅读和逐题语境按 Revision 保存，生成时使用美音。完整度统一判断美音发音和美音词卡阅读，「口音音色」设置了英音音色时也判断英音发音。题目语境默认不计入，Revision 有过题目语境的绑定或音频任务后才判断它的每道题；补全不顺带生成题目语境，需要时在确认卡打开题目开关或按种类显式选择（[delivery-readiness.ts](../../src/modules/content/tts/delivery-readiness.ts) 的 `loadQuestionContextRevisions`）。手动补全和批量替换在创建任务时读取系统参数「口音音色」。自动接续跳过已有有效发音，活动发音任务按词条、口音和源文本哈希去重。任务中心音频页签中，发音按词条展示，阅读和语境按内容版本展示。查询和操作入口见 [task-groups.ts](../../src/modules/content/tts/task-groups.ts)。
+单词发音按词条及口音保存。词卡阅读和逐题语境按 Revision 保存，生成时使用美音。完整度统一判断美音发音和美音词卡阅读，「口音音色」设置了英音音色时也判断英音发音。题目语境默认不计入，Revision 有过题目语境的绑定或音频任务后才判断它的每道题；补全不顺带生成题目语境，需要时在确认卡打开题目开关或按种类显式选择（[delivery-readiness.ts](../../src/modules/content/tts/delivery-readiness.ts) 的 `loadQuestionContextRevisions`）。手动补全和批量替换在创建任务时读取系统参数「口音音色」。自动接续跳过已有有效发音，活动发音任务按词条、口音和源文本哈希去重。任务中心音频页签中，阅读和语境按内容版本展示，与版本同一任务生成的发音并入该版本，单独生成的发音按词条展示；手动替换音频另列任务，不并入首次生成的任务。查询和操作入口见 [task-groups.ts](../../src/modules/content/tts/task-groups.ts)。
 
 词条列表提供两种明确的外部包入口：“导出已选”实时生成 1–100 个 Revision 的签名 ZIP 并直接下载，不写任务表或对象存储；“批量导出筛选结果”登记 `TTS 批量导出任务`，由 Worker 解析任务开始时的筛选范围、冻结精确槽位输入、生成相同协议的 ZIP 并保存到 `transfer`。只有后者保留 Job/Item、恢复、临时对象和下载状态。交换包使用签名的 `tts-export-package.v3` JSON 清单。发音按词条与口音列出，目录为 `audio/<词条>/pron/`。阅读和语境继续按 `audio/<词条>/v<版本>/` 分目录。旧 v2 清单的发音通过原 Revision 定位词条。导入发音前复核当前 lemma 的哈希。导出只包含没有音频或源文本已变化的位置，所选内容没有这样的位置时不生成包。包内目录只是交换布局，导入后的对象键仍按内容寻址。
 

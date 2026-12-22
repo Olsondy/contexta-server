@@ -2242,9 +2242,10 @@ describe('configurable Agent persistence', () => {
     if (!runId) throw new Error('Expected initial run')
     const { processNextTtsJob } = await import('@/modules/content/tts/processor')
     const { FakeTtsProvider } = await import('@/modules/content/tts/providers')
-    const { getRevisionTtsState, listRecentTtsJobs } = await import(
+    const { getRevisionTtsState, getTtsJobDetail, listRecentTtsJobs } = await import(
       '@/modules/content/tts/admin-query'
     )
+    const { createManualTtsJob, retryFailedTtsJobs } = await import('@/modules/content/tts/service')
     const revisions = await import('@/modules/content/service')
     const { regenerateGenerationRunsWithNoteByOperator } = await import(
       '@/modules/content/generation/batch-service'
@@ -2304,10 +2305,90 @@ describe('configurable Agent persistence', () => {
       status: 'all',
       trigger: 'automatic',
     })
-    expect(tasks.items.find((item) => item.taskWordId === first.word_id)).toMatchObject({
-      taskRevisionId: null,
-      words: [{ wordId: first.word_id, revisionId: null, revisionNumber: null }],
+    // One job is one row: the word's pronunciation is listed with the version it was voiced with.
+    expect(tasks.items.filter((item) => item.id === first.id)).toMatchObject([
+      {
+        taskRevisionId: first.word_revision_id,
+        taskWordId: null,
+        itemCount: 2,
+        words: [{ wordId: first.word_id, revisionId: first.word_revision_id }],
+      },
+    ])
+
+    // Retrying the pronunciation from that row stays in the row.
+    await sql`update tts_job_items set status = 'failed'
+      where tts_job_id = ${first.id} and word_id is not null`
+    await sql`update word_pronunciation_bindings set status = 'superseded'
+      where word_id = ${first.word_id} and status = 'active'`
+    await sql`update tts_jobs set status = 'failed' where id = ${first.id}`
+    await expect(
+      retryFailedTtsJobs([first.id], actor(), [first.word_revision_id]),
+    ).resolves.toMatchObject({ created: 1, errors: [] })
+    const [retry] = await sql<Array<{ id: string }>>`
+      select id from tts_jobs where retry_of_tts_job_id = ${first.id}
+    `
+    if (!retry) throw new Error('Expected pronunciation retry')
+    const retrying = await getTtsJobDetail(actor(), retry.id)
+    expect(retrying?.job).toMatchObject({
+      taskRevisionId: first.word_revision_id,
+      status: 'pending',
+      itemCount: 2,
     })
+    expect(retrying?.attempts?.map((attempt) => attempt.items.length)).toEqual([1, 2])
+    await sql`delete from tts_job_items where tts_job_id = ${retry.id}`
+    await sql`delete from tts_jobs where id = ${retry.id}`
+    await sql`update tts_job_items set status = 'succeeded'
+      where tts_job_id = ${first.id} and word_id is not null`
+    await sql`update word_pronunciation_bindings set status = 'active'
+      where word_id = ${first.word_id} and status = 'superseded'`
+    await sql`update tts_jobs set status = 'succeeded' where id = ${first.id}`
+
+    // Replacing audio is a task of its own whatever it replaces, and so are its retries.
+    for (const { slots, revisionId, wordId } of [
+      {
+        slots: ['word.pronunciation.us'],
+        revisionId: null,
+        wordId: first.word_id,
+      },
+      { slots: ['card.reading'], revisionId: first.word_revision_id, wordId: null },
+      { slots: undefined, revisionId: first.word_revision_id, wordId: null },
+    ]) {
+      const replacement = await createManualTtsJob(
+        {
+          revisionIds: [first.word_revision_id],
+          mode: 'replace',
+          ...(slots ? { slotInstanceKeys: slots } : {}),
+        },
+        actor(),
+      )
+      await sql`update tts_job_items set status = 'failed' where tts_job_id = ${replacement.jobId}`
+      await sql`update tts_jobs set status = 'failed' where id = ${replacement.jobId}`
+      await expect(
+        retryFailedTtsJobs([replacement.jobId], actor(), [revisionId ?? first.word_id]),
+      ).resolves.toMatchObject({ created: replacement.itemCount, errors: [] })
+      const retries = await sql<Array<{ id: string }>>`
+        select id from tts_jobs where retry_of_tts_job_id = ${replacement.jobId}
+      `
+      const listed = await listRecentTtsJobs(actor(), {
+        page: 1,
+        search: '',
+        status: 'all',
+        trigger: 'manual',
+      })
+      expect(listed.items.find((item) => item.id === replacement.jobId)).toMatchObject({
+        taskRevisionId: revisionId,
+        taskWordId: wordId,
+        replacing: true,
+        status: 'pending',
+        itemCount: replacement.itemCount,
+        attemptCount: 1 + retries.length,
+      })
+      const original = await getTtsJobDetail(actor(), first.id, first.word_revision_id)
+      expect(original?.job).toMatchObject({ status: 'succeeded', itemCount: 2, attemptCount: 1 })
+      const jobIds = [...retries.map((row) => row.id), replacement.jobId]
+      await sql`delete from tts_job_items where tts_job_id in ${sql(jobIds)}`
+      for (const id of jobIds) await sql`delete from tts_jobs where id = ${id}`
+    }
 
     const [secondRun] = await regenerateGenerationRunsWithNoteByOperator(
       {
@@ -3763,7 +3844,11 @@ describe('configurable Agent persistence', () => {
     const focused = await ttsAdmin.getTtsJobDetail(actor(), retrySourceId, retrySlot.revisionId)
     expect(
       focused?.attempts?.every((attempt) =>
-        attempt.items.every((item) => item.revisionId === retrySlot.revisionId),
+        attempt.items.every(
+          (item) =>
+            item.revisionId === retrySlot.revisionId ||
+            (item.revisionId === null && item.wordId === focused.job.words[0]?.wordId),
+        ),
       ),
     ).toBe(true)
     const retryIds = otherRetry.map((row) => row.id)

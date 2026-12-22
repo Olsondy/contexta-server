@@ -76,6 +76,11 @@ export const ttsJobTriggerLabels = {
   external_import: '导入',
 } as const
 
+/** What started a task; replacing audio is a task of its own, not a way of completing it. */
+export function ttsJobSourceLabel(job: Pick<TtsJobListItem, 'trigger' | 'replacing'>) {
+  return job.trigger === 'manual' && job.replacing ? '替换音频' : ttsJobTriggerLabels[job.trigger]
+}
+
 function StatusBadge({
   status,
   label,
@@ -138,7 +143,7 @@ function TtsJobWords({
   // The service is the latest execution's; with one execution there is no "latest" to qualify.
   const summary = [
     // Automatic audio follows a scheme; naming it lets the task be traced to its content batch.
-    job.schemeName ? `随方案 · ${job.schemeName}` : ttsJobTriggerLabels[job.trigger],
+    job.schemeName ? `随方案 · ${job.schemeName}` : ttsJobSourceLabel(job),
     count > 1 ? `含 ${count} 次执行` : '首次执行',
     count > 1 && job.execution ? `最近 ${ttsJobProviderName(job)}` : ttsJobProviderName(job),
   ].join(' · ')

@@ -31,7 +31,12 @@ import {
 } from '@/components/pending-navigation'
 import { TtsBatchSheet } from '@/components/tts-batch-sheet'
 import { TtsExecutionSummary, ttsExecutionReady } from '@/components/tts-execution-summary'
-import { TtsJobItemList, TtsJobList, ttsJobTriggerLabels } from '@/components/tts-job-list'
+import {
+  TtsJobItemList,
+  TtsJobList,
+  ttsJobSourceLabel,
+  ttsJobTriggerLabels,
+} from '@/components/tts-job-list'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -74,6 +79,7 @@ import type {
   TtsJobDetail,
   TtsJobListItem,
 } from '@/modules/content/tts/contracts'
+import { MAX_WORD_SEARCH_LENGTH } from '@/modules/content/word-rules'
 
 /** Changing the audio list's filters closes whatever audio detail or batch was open. */
 const audioFilterResetParams = [
@@ -632,8 +638,8 @@ export function GenerationTaskCenter({
                     id="audio-search"
                     name="audioSearch"
                     defaultValue={query.audioSearch}
-                    placeholder="搜索单词，按回车查找"
-                    maxLength={200}
+                    placeholder="搜索单词，多个用逗号分隔"
+                    maxLength={MAX_WORD_SEARCH_LENGTH}
                   />
                 </InputGroup>
               </Field>
@@ -943,7 +949,7 @@ export function GenerationTaskCenter({
             <SheetTitle>音频任务</SheetTitle>
             {selectedTtsJob ? (
               <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                <span>{ttsJobTriggerLabels[selectedTtsJob.job.trigger]}</span>
+                <span>{ttsJobSourceLabel(selectedTtsJob.job)}</span>
                 <span className="text-muted-foreground/60">·</span>
                 <span>
                   {selectedTtsJob.job.wordCount} 个词条 · {selectedTtsJob.job.itemCount} 项音频

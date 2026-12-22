@@ -449,7 +449,8 @@ export async function retryFailedTtsJobs(
                 ? or(
                     inArray(ttsJobItems.wordRevisionId, scope),
                     inArray(ttsJobItems.wordId, scope),
-                    itemIds
+                    // A version's task includes its word's pronunciation; in a batch it is separate.
+                    itemIds || !source.batchId
                       ? inArray(
                           ttsJobItems.wordId,
                           tx
@@ -469,6 +470,7 @@ export async function retryFailedTtsJobs(
                     bindingMode: ttsJobItems.bindingMode,
                     expectedBindingVersion: ttsJobItems.expectedBindingVersion,
                     wordId: ttsJobItems.wordId,
+                    createdAt: ttsJobItems.createdAt,
                   },
                 ),
               ),

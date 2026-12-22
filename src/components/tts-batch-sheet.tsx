@@ -45,6 +45,7 @@ import type {
 } from '@/modules/content/tts/contracts'
 import { ttsJobProviderName } from '@/modules/content/tts/provider-presentation'
 import { audioLatestActivity } from '@/modules/content/tts/task-presentation'
+import { MAX_WORD_SEARCH_LENGTH } from '@/modules/content/word-rules'
 
 /** A word's current state: failed audio means it needs handling, as on the main list. */
 const wordStates: Record<
@@ -213,8 +214,8 @@ export function TtsBatchSheet({
                         id="audio-batch-search"
                         name="ttsBatchSearch"
                         defaultValue={query.ttsBatchSearch}
-                        placeholder="搜索单词，按回车查找"
-                        maxLength={200}
+                        placeholder="搜索单词，多个用逗号分隔"
+                        maxLength={MAX_WORD_SEARCH_LENGTH}
                       />
                     </InputGroup>
                   </Field>

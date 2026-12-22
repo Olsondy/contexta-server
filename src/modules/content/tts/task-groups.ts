@@ -1,6 +1,7 @@
 import { inArray, type SQL, sql } from 'drizzle-orm'
 import { db } from '@/db/client'
 import type { DbHandle } from '@/modules/audit/service'
+import { splitLemmaList } from '@/modules/content/word-rules'
 import type { TtsJobAttemptSummary, TtsJobStatus, TtsJobSummary } from './contracts'
 import { presentTtsFailure } from './failure-presentation'
 import {
@@ -10,6 +11,7 @@ import {
 } from './failure-resolution'
 import { ttsItemLabel } from './item-labels'
 import { speechPresetForAdapter } from './speech-presets'
+import { pronunciationAccent } from './word-pronunciation'
 
 type AttemptRow = Omit<
   TtsJobAttemptSummary,
@@ -44,6 +46,8 @@ export type AudioTaskGroup = {
   latestJobId: string
   jobIds: string[]
   attempts: TtsJobAttemptSummary[]
+  /** The jobs whose word pronunciation belongs to this task; empty without history. */
+  pronunciationJobIds: string[]
   retryJobIds: string[]
   trigger: TtsJobSummary['trigger']
   status: TtsJobStatus
@@ -70,13 +74,14 @@ type TaskKeyScope = {
 }
 
 /**
- * Task keys are `revision:<id>`, `batch:<tts job batch id>` or `task:<generation run or job id>`;
- * ids are matched natively.
+ * Task keys are `revision:<id>`, `word:<id>`, `batch:<tts job batch id>` or
+ * `task:<generation run or job id>`; ids are matched natively. Replacements of a version's or a
+ * word's audio are a task of their own, keyed with a trailing `:replace`.
  */
 function scopeFromKeys(keys: readonly string[]): TaskKeyScope {
   const scope: TaskKeyScope = { keys: [], revisionIds: [], wordIds: [], taskIds: [], batchIds: [] }
   for (const key of keys) {
-    const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
+    const [kind, id = ''] = key.split(':')
     if (!/^[0-9a-f-]{36}$/u.test(id)) continue
     if (kind === 'revision') scope.revisionIds.push(id)
     else if (kind === 'word') scope.wordIds.push(id)
@@ -98,9 +103,48 @@ function uuidList(ids: readonly string[]) {
 }
 
 /**
+ * The content version whose task shows a job's word pronunciation: the version the job also voiced
+ * or was created for, or for a retry the one of the job it retries. A pronunciation generated or
+ * replaced on its own has none and is listed per word.
+ */
+function pronunciationOwnersCte(scope?: TaskKeyScope) {
+  const wordScope = scope
+    ? sql`and (item.word_id in (${uuidList(scope.wordIds)}) or item.word_id in (
+        select revision.word_id from word_revisions revision
+        where revision.id in (${uuidList(scope.revisionIds)})))`
+    : sql``
+  return sql`voiced_words as (
+      select distinct job.id as job_id, job.retry_of_tts_job_id as retry_of,
+        job.target_revision_id, item.word_id
+      from tts_jobs job join tts_job_items item on item.tts_job_id = job.id
+      where job.batch_id is null and item.word_id is not null ${wordScope}
+    ), direct_owners as (
+      select voiced.job_id, voiced.retry_of, voiced.word_id,
+        coalesce(voiced.target_revision_id, (
+          select revision.id from tts_job_items sibling
+          join word_revisions revision on revision.id = sibling.word_revision_id
+          where sibling.tts_job_id = voiced.job_id and revision.word_id = voiced.word_id
+          order by revision.created_at desc, revision.id limit 1)) as revision_id
+      from voiced_words voiced
+    ), owner_lineage as (
+      select owner.job_id, owner.word_id, owner.retry_of, owner.revision_id
+      from direct_owners owner
+      union all
+      select lineage.job_id, lineage.word_id, parent.retry_of, parent.revision_id
+      from owner_lineage lineage join direct_owners parent
+        on parent.job_id = lineage.retry_of and parent.word_id = lineage.word_id
+      where lineage.revision_id is null
+    ), pronunciation_owners as (
+      select job_id, word_id, revision_id from owner_lineage where revision_id is not null
+    )`
+}
+
+/**
  * One row per (job, revision) a task is made of; `scope` keeps only the listed tasks. A job of a
- * bulk operation belongs to its batch's task (#273). With `batchId`, only that batch's jobs are
- * read and each of its revisions is a task of its own, keyed `revision:<id>` within the batch.
+ * bulk operation belongs to its batch's task (#273). Word pronunciation joins the task of the
+ * content version it was voiced with, and is a task of its own only without one. Audio an operator
+ * replaced never joins the task that first generated it. With `batchId`, only that batch's jobs
+ * are read and each of its revisions is a task of its own, keyed `revision:<id>` within the batch.
  */
 function membersCte(scope?: TaskKeyScope, batchId?: string) {
   const inBatch = batchId !== undefined
@@ -110,6 +154,7 @@ function membersCte(scope?: TaskKeyScope, batchId?: string) {
       scope
         ? sql`and (item.word_revision_id in (${uuidList(scope.revisionIds)})
             or item.word_id in (${uuidList(scope.wordIds)})
+            or owner.revision_id in (${uuidList(scope.revisionIds)})
             or job.batch_id in (${uuidList(scope.batchIds)}))`
         : sql``,
     ],
@@ -136,13 +181,16 @@ function membersCte(scope?: TaskKeyScope, batchId?: string) {
     ? sql`case when item.word_id is not null then 'word:' || item.word_id::text
         else 'revision:' || item.word_revision_id::text end`
     : sql`case when job.batch_id is not null then 'batch:' || job.batch_id::text
-        when item.word_id is not null then 'word:' || item.word_id::text
-        else 'revision:' || item.word_revision_id::text end`
+        else case when coalesce(item.word_revision_id, owner.revision_id) is not null
+            then 'revision:' || coalesce(item.word_revision_id, owner.revision_id)::text
+            else 'word:' || item.word_id::text end
+          || case when job.trigger = 'manual' and item.binding_mode = 'replace'
+            then ':replace' else '' end end`
   const itemTaskRevision = inBatch
     ? sql`item.word_revision_id`
-    : sql`case when job.batch_id is null then item.word_revision_id end`
+    : sql`case when job.batch_id is null then coalesce(item.word_revision_id, owner.revision_id) end`
   const itemTaskBatch = inBatch ? sql`null::uuid` : sql`job.batch_id`
-  return sql`members as (
+  return sql`${pronunciationOwnersCte(scope)}, members as (
       select member.* from (
         select distinct job.id as job_id, item.word_revision_id as revision_id, item.word_id,
           ${itemKey} as task_key, ${itemTaskRevision} as task_revision_id,
@@ -150,6 +198,8 @@ function membersCte(scope?: TaskKeyScope, batchId?: string) {
           job.trigger, job.status, job.created_at, job.updated_at,
           false as prerequisite, job.last_error
         from tts_jobs job join tts_job_items item on item.tts_job_id = job.id
+        left join pronunciation_owners owner
+          on owner.job_id = job.id and owner.word_id = item.word_id
         where true ${itemScope}
         union all
         select job.id, job.target_revision_id, null::uuid,
@@ -166,24 +216,32 @@ function membersCte(scope?: TaskKeyScope, batchId?: string) {
 }
 
 /**
- * Whether a task's words match a lowercase search, the same words the list shows: the revision's
+ * Whether a task has a searched word: one entry matches part of a word, several match whole words
+ * (see splitLemmaList). They are the same words the list shows: the revision's
  * word, or for a task without revision the word of its first job's generation run.
  */
-function taskWordMatches(search: string) {
+function taskWordMatches(lemmas: readonly string[]) {
+  const matches =
+    lemmas.length > 1
+      ? sql`lower(word.lemma) in (${sql.join(
+          lemmas.map((lemma) => sql`${lemma}`),
+          sql`, `,
+        )})`
+      : sql`strpos(lower(word.lemma), ${lemmas[0] ?? ''}) > 0`
   return sql`case when task.batch_id is not null then exists (
       select 1 from tts_jobs job
       join tts_job_items item on item.tts_job_id = job.id
       left join word_revisions revision on revision.id = item.word_revision_id
       join words word on word.id = coalesce(item.word_id, revision.word_id)
-      where job.batch_id = task.batch_id and strpos(lower(word.lemma), ${search}) > 0)
+      where job.batch_id = task.batch_id and ${matches})
     when task.task_key like 'word:%' then exists (
       select 1 from words word where word.id = split_part(task.task_key, ':', 2)::uuid
-        and strpos(lower(word.lemma), ${search}) > 0)
+        and ${matches})
     when task.revision_id is not null then exists (
       select 1 from word_revisions revision
       join words word on word.id = revision.word_id
       join learning_purposes purpose on purpose.id = revision.purpose_id
-      where revision.id = task.revision_id and strpos(lower(word.lemma), ${search}) > 0)
+      where revision.id = task.revision_id and ${matches})
     else exists (
       select 1 from tts_jobs job
       join generation_runs run on run.id = job.source_generation_run_id
@@ -191,14 +249,14 @@ function taskWordMatches(search: string) {
       join generation_batch_purposes batch_purpose on batch_purpose.id = run.batch_purpose_id
       join learning_purposes purpose on purpose.id = batch_purpose.purpose_id
       where job.id = task.first_job_id and job.execution_snapshot is null
-        and strpos(lower(word.lemma), ${search}) > 0) end`
+        and ${matches}) end`
 }
 
 export type AudioTaskFilter = {
   /** `attention` keeps failed and cancelled tasks, as the content generation tab does. */
   status: TtsJobStatus | 'all' | 'attention'
   trigger: TtsJobSummary['trigger'] | 'all'
-  /** Matched case-insensitively against the task's words; empty matches every task. */
+  /** One or several of the task's words, in any case; empty matches every task. */
   search: string
   /** Lists the revisions of this bulk operation instead of the task center's tasks. */
   batchId?: string
@@ -212,10 +270,10 @@ export async function loadAudioTaskIndex(
   filter: AudioTaskFilter,
   handle: DbHandle = db,
 ): Promise<string[]> {
-  const search = filter.search.toLowerCase()
+  const lemmas = splitLemmaList(filter.search)
   const conditions = [
     filter.trigger === 'all' ? sql`true` : sql`task.trigger = ${filter.trigger}`,
-    search ? taskWordMatches(search) : sql`true`,
+    lemmas.length ? taskWordMatches(lemmas) : sql`true`,
   ]
   if (filter.status !== 'all') {
     const groups = await loadAudioTaskGroups(handle, {
@@ -234,7 +292,7 @@ export async function loadAudioTaskIndex(
     return groups.map((group) => group.key)
   }
   const rows = await handle.execute<{ task_key: string }>(sql`
-    with ${membersCte(undefined, filter.batchId)}, task as (
+    with recursive ${membersCte(undefined, filter.batchId)}, task as (
       select member.task_key, member.task_revision_id as revision_id,
         member.task_batch_id as batch_id,
         (array_agg(member.job_id order by member.created_at, member.job_id))[1] as first_job_id,
@@ -318,7 +376,7 @@ export async function loadAudioTaskGroups(
       lastError: string | null
     } | null
   }>(sql`
-    with ${membersCte(
+    with recursive ${membersCte(
       options.taskKeys ? scopeFromKeys(options.taskKeys) : undefined,
       options.batchId,
     )}, task_jobs as (
@@ -342,6 +400,7 @@ export async function loadAudioTaskGroups(
               bindingMode: sql`ranked.binding_mode`,
               expectedBindingVersion: sql`ranked.expected_binding_version`,
               wordId: sql`ranked.word_id`,
+              createdAt: sql`ranked.created_at`,
             },
           )} then 'succeeded'
           -- Outdated by a content edit and voiced again elsewhere: nothing is left to handle here.
@@ -474,7 +533,7 @@ export async function loadAudioTaskGroups(
   return rows.map((row) => ({
     key: row.task_key,
     revisionId: row.revision_id,
-    wordId: row.task_key.startsWith('word:') ? row.task_key.slice(5) : null,
+    wordId: row.task_key.startsWith('word:') ? (row.task_key.split(':')[1] ?? null) : null,
     batchId: row.batch_id,
     wordCounts: {
       total: row.word_count,
@@ -500,6 +559,9 @@ export async function loadAudioTaskGroups(
       startedAt: attempt.startedAt ? new Date(attempt.startedAt) : null,
       completedAt: attempt.completedAt ? new Date(attempt.completedAt) : null,
     })),
+    pronunciationJobIds: row.attempts.flatMap((attempt) =>
+      attempt.slots.some((slot) => pronunciationAccent(slot.slotKey)) ? [attempt.id] : [],
+    ),
     retryJobIds: [...new Set(row.retry_job_ids)],
     trigger: row.trigger,
     status: row.status,

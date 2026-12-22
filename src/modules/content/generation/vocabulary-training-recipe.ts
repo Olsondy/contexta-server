@@ -304,9 +304,9 @@ const defaultClarificationStrategy: ClarificationStrategyVersionBody = {
       candidatePolicy: {
         source: 'static_enum',
         candidates: [
-          { value: 'B1', label: 'B1', description: '较直接的语言与句法。' },
-          { value: 'B2', label: 'B2', description: '中等复杂度。' },
-          { value: 'C1', label: 'C1', description: '更复杂的语言与推理。' },
+          { value: 'B1', label: 'B1', description: '高频词为主，句子直接，意思写明。' },
+          { value: 'B2', label: 'B2', description: '常用词加常见书面语，观点和理由清楚。' },
+          { value: 'C1', label: 'C1', description: '用词精确，句子较复杂，部分意思需要推断。' },
         ],
       },
       validation: { type: 'enum', values: ['B1', 'B2', 'C1'] },

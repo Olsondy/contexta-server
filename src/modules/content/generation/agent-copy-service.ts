@@ -28,6 +28,7 @@ import {
 } from './content-operations-keys'
 import { resolveCurrentAgentConfiguration } from './conversation-configuration'
 import { assignCreationCard, renderCreationCard } from './creation-card'
+import { renderDifficultyGuide } from './difficulty-guide'
 import { operatorNoteBlock } from './execution-prompt-renderer'
 import { stableGenerationHash } from './stable-hash'
 
@@ -113,6 +114,7 @@ function promptPreviewSamples(): Record<string, string> {
     samples[key] = key === 'operatorNote' ? operatorNoteBlock(value) : JSON.stringify(value ?? null)
   }
   samples.creationCard = previewCreationCard
+  samples.difficultyGuide = renderDifficultyGuide('B2')
   return samples
 }
 

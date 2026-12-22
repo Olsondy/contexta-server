@@ -47,11 +47,17 @@ const supplierModelIdsSchema = z
     })
   })
 
+/** The Worker holds at most 32 tasks at once, so a higher limit would never apply. */
+export const MAX_PROVIDER_CONCURRENT_CALLS = 32
+export const DEFAULT_PROVIDER_CONCURRENT_CALLS = 4
+const maxConcurrentCallsSchema = z.number().int().min(1).max(MAX_PROVIDER_CONCURRENT_CALLS)
+
 const modelServiceFields = {
   displayName: z.string().trim().min(1).max(120),
   baseUrl: z.string().url().max(2_000),
   apiKey: providerApiKeySchema,
   allowedEnvironments: environmentsSchema,
+  maxConcurrentCalls: maxConcurrentCallsSchema.default(DEFAULT_PROVIDER_CONCURRENT_CALLS),
   supplierModelIds: supplierModelIdsSchema,
 }
 export const modelServiceInputSchema = z.discriminatedUnion('protocol', [
@@ -152,6 +158,8 @@ export const modelServiceUpdateSchema = z.strictObject({
   baseUrl: z.string().url().max(2_000),
   apiKey: providerApiKeySchema.optional(),
   allowedEnvironments: environmentsSchema,
+  /** Absent keeps the current limit. */
+  maxConcurrentCalls: maxConcurrentCallsSchema.optional(),
   addSupplierModelIds: z.array(supplierModelIdSchema).max(100),
   removeModelVersionIds: z.array(z.uuid()).max(100),
 })

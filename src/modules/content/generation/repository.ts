@@ -8,6 +8,7 @@ import {
   generationBatchPurposes,
   generationProviderCallDiagnostics,
   generationProviderCalls,
+  generationProviderVersions,
   generationRunStages,
   generationRuns,
   questionOptions,
@@ -464,6 +465,16 @@ export function createGenerationPersistenceCallbacks(
             sql`select pg_advisory_xact_lock(hashtextextended(${`provider:${routing.provider}`}, 0))`,
           )
           await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${scope.lockKey}, 0))`)
+          // The operator's current limit applies to queued Runs too; the frozen value only covers
+          // Providers without a registered version.
+          const [providerSettings] = await tx
+            .select({ maxConcurrentCalls: generationProviderVersions.maxConcurrentCalls })
+            .from(generationProviderVersions)
+            .where(eq(generationProviderVersions.code, routing.provider))
+            .orderBy(desc(generationProviderVersions.version))
+            .limit(1)
+          const maxProviderCalls =
+            providerSettings?.maxConcurrentCalls ?? executionPolicy.maxConcurrentProviderCalls
           const [providerActive, scopeActive] = await Promise.all([
             tx
               .select({ count: count() })
@@ -484,7 +495,7 @@ export function createGenerationPersistenceCallbacks(
               .where(and(scope.where, eq(generationProviderCalls.status, 'running'))),
           ])
           if (
-            (providerActive[0]?.count ?? 0) >= executionPolicy.maxConcurrentProviderCalls ||
+            (providerActive[0]?.count ?? 0) >= maxProviderCalls ||
             (scopeActive[0]?.count ?? 0) >= scope.maxConcurrentCalls
           )
             return false

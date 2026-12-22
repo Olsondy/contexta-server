@@ -91,6 +91,7 @@ export const generationProviderVersions = pgTable(
     baseUrl: text('base_url').notNull(),
     allowedEnvironments: jsonb('allowed_environments').$type<string[]>().notNull(),
     capabilities: jsonb('capabilities').$type<GenerationProviderCapabilities>().notNull(),
+    maxConcurrentCalls: integer('max_concurrent_calls').notNull().default(4),
     encryptedApiKey: text('encrypted_api_key').notNull(),
     apiKeyHint: text('api_key_hint').notNull(),
     apiKeyEncryptionVersion: integer('api_key_encryption_version').notNull().default(1),
@@ -117,6 +118,10 @@ export const generationProviderVersions = pgTable(
       .where(sql`${table.status} = 'active'`),
     index('generation_provider_versions_status_created_idx').on(table.status, table.createdAt),
     check('generation_provider_versions_positive_version', sql`${table.version} > 0`),
+    check(
+      'generation_provider_versions_max_concurrent_calls',
+      sql`${table.maxConcurrentCalls} between 1 and 32`,
+    ),
     check(
       'generation_provider_versions_api_key_hint_length',
       sql`length(${table.apiKeyHint}) <= 4`,

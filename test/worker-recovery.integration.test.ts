@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import postgres from 'postgres'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ProviderGenerationError } from '@/modules/content/generation/adapter'
 import type { GenerationInput } from '@/modules/content/generation/contracts'
 import { GenerationJobLeaseLostError } from '@/modules/content/generation/job-lease'
@@ -339,14 +339,39 @@ async function occupyCapacity() {
   return { release: release.open, completion }
 }
 
+async function limitProviderCalls(limit: number) {
+  await sql`update generation_provider_versions set max_concurrent_calls = ${limit} where id = ${ids.provider}`
+}
+
 describe('Generation capacity admission through PostgreSQL', () => {
+  afterEach(() => limitProviderCalls(4))
+
+  it('applies a changed Provider limit to a Run that is already waiting', async () => {
+    await limitProviderCalls(1)
+    const occupied = await occupyCapacity()
+    const id = await createRun(1)
+    let finished = false
+    const waiting = run(id).then((result) => {
+      finished = true
+      return result
+    })
+    try {
+      await delay(1_200)
+      expect(finished).toBe(false)
+      await limitProviderCalls(2)
+      expect((await waiting).status).toBe('succeeded')
+    } finally {
+      occupied.release()
+      await occupied.completion
+    }
+  })
+
   it.each(['provider', 'scheme'])(
     'waits for %s capacity on the final attempt without calls, retries or duplicate Drafts',
     async (scope) => {
+      await limitProviderCalls(scope === 'provider' ? 1 : 8)
       const occupied = await occupyCapacity()
       const id = await createRun(1, (input) => {
-        input.routingSnapshot.executionPolicy.maxConcurrentProviderCalls =
-          scope === 'provider' ? 1 : 8
         input.routingSnapshot.executionPolicy.maxConcurrentSchemeCalls = scope === 'scheme' ? 1 : 8
       })
       let finished = false
@@ -381,10 +406,9 @@ describe('Generation capacity admission through PostgreSQL', () => {
   it.each(['cancel', 'shutdown'])(
     'honors %s while waiting without a Provider call',
     async (mode) => {
+      await limitProviderCalls(1)
       const occupied = await occupyCapacity()
-      const id = await createRun(3, (input) => {
-        input.routingSnapshot.executionPolicy.maxConcurrentProviderCalls = 1
-      })
+      const id = await createRun(3)
       const shutdown = new AbortController()
       const waiting = processNextContentGenerationJob({
         workerId: `waiting-${id}`,
@@ -427,9 +451,8 @@ describe('Generation capacity admission through PostgreSQL', () => {
   )
 
   it('retains the rejected candidate while waiting to reserve its single Repair call', async () => {
-    const id = await createRun(1, (input) => {
-      input.routingSnapshot.executionPolicy.maxConcurrentProviderCalls = 1
-    })
+    await limitProviderCalls(1)
+    const id = await createRun(1)
     const claimed = await claim(id)
     const callbacks = repository.createGenerationPersistenceCallbacks(claimed)
     const repairWaiting = gate()

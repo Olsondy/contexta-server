@@ -635,6 +635,18 @@ describe('provider governance PostgreSQL facts', () => {
       governance.updateModelService({ ...edit, protocol: 'cli-bridge' }, actor()),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
 
+    // The concurrency limit changes in place, so frozen model references stay current.
+    expect(created.provider.maxConcurrentCalls).toBe(4)
+    const limited = await governance.updateModelService({ ...edit, maxConcurrentCalls: 2 }, actor())
+    expect(limited.id).toBe(created.provider.id)
+    const [limit] = await sql`
+      select max_concurrent_calls, validation_status from generation_provider_versions
+      where id = ${created.provider.id}`
+    expect(limit).toEqual({ max_concurrent_calls: 2, validation_status: 'passed' })
+    await expect(
+      governance.updateModelService({ ...edit, maxConcurrentCalls: 2 }, actor()),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+
     // Removing a model appends a version on the same connection, which keeps the last check.
     const kept = created.models.find((model) => model.supplierModelId === `keep-${suffix}`)
     if (!kept) throw new Error('The edit fixture requires a model to keep')
@@ -651,6 +663,9 @@ describe('provider governance PostgreSQL facts', () => {
       actor(),
     )
     ids.providers.push(trimmed.id)
+    const [carried] = await sql`
+      select max_concurrent_calls from generation_provider_versions where id = ${trimmed.id}`
+    expect(carried?.max_concurrent_calls).toBe(2)
     const trimmedView = await governance.getProviderGovernanceWorkbench(
       { environment: 'test', skipCalls: true },
       actor(),

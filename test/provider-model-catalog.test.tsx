@@ -42,6 +42,7 @@ const provider: ProviderGovernanceWorkbenchDto['providers'][number] = {
   displayName: 'Example Gateway',
   protocol: 'openai-compatible',
   baseUrl: 'https://example.invalid/v1',
+  maxConcurrentCalls: 4,
   allowedEnvironments: ['local'],
   capabilities: {
     structuredOutput: true,

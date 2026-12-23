@@ -32,6 +32,7 @@ import { type ContentActor, ContentServiceError } from '@/modules/content/servic
 export const REPETITION_CHECKPOINT_INTERVAL = 8
 export const REPETITION_STOP_CODE = 'REPETITION_GUARD_STOPPED'
 export const OPERATOR_PAUSE_CODE = 'OPERATOR_PAUSED'
+export const OUTPUT_STOP_CODE = 'OUTPUT_GUARD_STOPPED'
 
 type GroupRun = Pick<
   typeof generationRuns.$inferSelect,
@@ -57,14 +58,29 @@ export function isOperatorPaused(run: Pick<GroupRun, 'status' | 'lastError'>): b
   return run.status === 'cancelled' && run.lastError?.code === OPERATOR_PAUSE_CODE
 }
 
+/** Stopped by the output checkpoint (ADR 0122). */
+export function isOutputStopped(run: Pick<GroupRun, 'status' | 'lastError'>): boolean {
+  return run.status === 'cancelled' && run.lastError?.code === OUTPUT_STOP_CODE
+}
+
+/** Any stop that continue requeues. */
+export function isResumableStop(run: Pick<GroupRun, 'status' | 'lastError'>): boolean {
+  return isRepetitionStopped(run) || isOutputStopped(run) || isOperatorPaused(run)
+}
+
+/** Continuing these judged nothing about repetition, so a later stop may cancel their retries. */
+function isPausedOrOutputStopped(run: Pick<GroupRun, 'status' | 'lastError'>): boolean {
+  return isOperatorPaused(run) || isOutputStopped(run)
+}
+
 /**
  * Cancels the queued runs a stop applies to: a task's own first attempt, or the plain retry that
- * continued a paused one. Retries and regenerations an operator asked for keep running.
+ * continued a stopped one. Retries and regenerations an operator asked for keep running.
  */
-async function cancelQueuedRuns(
+export async function cancelQueuedRuns(
   tx: DbTransaction,
   scope: SQL | undefined,
-  pausedRunIds: readonly string[],
+  continuedRunIds: readonly string[],
   reason: { code: string; message: string } & Record<string, unknown>,
 ) {
   const queued = await tx
@@ -75,10 +91,10 @@ async function cancelQueuedRuns(
       and(
         scope,
         eq(generationRuns.status, 'pending'),
-        pausedRunIds.length
+        continuedRunIds.length
           ? or(
               isNull(generationRuns.retryOfGenerationRunId),
-              inArray(generationRuns.retryOfGenerationRunId, [...pausedRunIds]),
+              inArray(generationRuns.retryOfGenerationRunId, [...continuedRunIds]),
             )
           : isNull(generationRuns.retryOfGenerationRunId),
         or(eq(backgroundJobs.status, 'pending'), eq(backgroundJobs.status, 'running')),
@@ -197,7 +213,7 @@ export async function runRepetitionCheckpoint(runId: string): Promise<Repetition
       await cancelQueuedRuns(
         tx,
         eq(generationRuns.batchPurposeId, batchPurposeId),
-        groupRuns.filter(isOperatorPaused).map((item) => item.id),
+        groupRuns.filter(isPausedOrOutputStopped).map((item) => item.id),
         {
           code: REPETITION_STOP_CODE,
           message: 'Stopped by the repetition checkpoint',
@@ -313,7 +329,7 @@ export async function pauseGenerationBatch(rawInput: unknown, actor: ContentActo
     const result = await cancelQueuedRuns(
       tx,
       batchAttempts(batchId),
-      paused.filter(isOperatorPaused).map((run) => run.id),
+      paused.filter(isResumableStop).map((run) => run.id),
       { code: OPERATOR_PAUSE_CODE, message: 'Paused by an administrator' },
     )
     if (result.length === 0) throw new ContentServiceError('没有排队中的任务', 'INVALID_STATE')
@@ -345,9 +361,9 @@ const continueInputSchema = z.strictObject({
 })
 
 /**
- * Requeues every run the checkpoint stopped or an operator paused in a batch, with the frozen
+ * Requeues every run a checkpoint stopped or an operator paused in a batch, with the frozen
  * prompt and model. Continuing a repetition stop turns the checkpoint off for that purpose group;
- * continuing a pause does not. Runs an operator cancelled one by one stay cancelled.
+ * continuing an output stop or a pause does not. Runs an operator cancelled one by one stay cancelled.
  */
 export async function continueStoppedGenerationRuns(rawInput: unknown, actor: ContentActor) {
   assertCanStopOrContinue(actor)
@@ -365,9 +381,7 @@ export async function continueStoppedGenerationRuns(rawInput: unknown, actor: Co
     .from(generationRuns)
     .where(batchAttempts(batchId))
   const retried = new Set(batchRuns.flatMap((run) => run.retryOfGenerationRunId ?? []))
-  const stopped = batchRuns.filter(
-    (run) => (isRepetitionStopped(run) || isOperatorPaused(run)) && !retried.has(run.id),
-  )
+  const stopped = batchRuns.filter((run) => isResumableStop(run) && !retried.has(run.id))
   if (stopped.length === 0) {
     throw new ContentServiceError('没有已停止或已暂停的任务', 'INVALID_STATE')
   }
@@ -389,6 +403,7 @@ export async function continueStoppedGenerationRuns(rawInput: unknown, actor: Co
   }
   const kinds = [
     { action: 'generation_batch.repetition_continued', matches: isRepetitionStopped },
+    { action: 'generation_batch.output_continued', matches: isOutputStopped },
     { action: 'generation_batch.operator_continued', matches: isOperatorPaused },
   ] as const
   for (const { action, matches } of kinds) {

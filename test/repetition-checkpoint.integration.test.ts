@@ -31,6 +31,7 @@ let themeId = ''
 let scopeId = ''
 let actor: ContentActor
 let checkpoint: typeof import('@/modules/content/generation/repetition-checkpoint')
+let output: typeof import('@/modules/content/generation/output-checkpoint')
 let completedSeconds = 0
 
 async function insert(table: string, row: Record<string, string | number | null>) {
@@ -39,6 +40,7 @@ async function insert(table: string, row: Record<string, string | number | null>
 
 beforeAll(async () => {
   checkpoint = await import('@/modules/content/generation/repetition-checkpoint')
+  output = await import('@/modules/content/generation/output-checkpoint')
   const [admin] = await sql<
     { id: string }[]
   >`select id from admin_users where role = 'admin' limit 1`
@@ -203,10 +205,21 @@ async function createRun(
   group: { groupId: string; batchId: string },
   wordId: string,
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled',
-  options: { retryOf?: string; revisionId?: string; lastError?: Record<string, unknown> } = {},
+  options: {
+    retryOf?: string
+    revisionId?: string
+    lastError?: Record<string, unknown>
+    /** Seconds from now; the default puts finished runs in the past, one second apart. */
+    finishedIn?: number
+  } = {},
 ) {
   const id = randomUUID()
   completedSeconds += 1
+  const finishedAt = new Date(
+    options.finishedIn === undefined
+      ? Date.UTC(2026, 0, 1, 0, 0, completedSeconds)
+      : Date.now() + options.finishedIn * 1000,
+  ).toISOString()
   await insert('generation_runs', {
     id,
     word_id: wordId,
@@ -228,10 +241,8 @@ async function createRun(
     requested_by_admin_user_id: adminId,
     word_revision_id: options.revisionId ?? null,
     last_error: options.lastError ? JSON.stringify(options.lastError) : null,
-    completed_at:
-      status === 'pending' || status === 'running'
-        ? null
-        : new Date(Date.UTC(2026, 0, 1, 0, 0, completedSeconds)).toISOString(),
+    started_at: status === 'pending' ? null : finishedAt,
+    completed_at: status === 'pending' || status === 'running' ? null : finishedAt,
   })
   await insert('background_jobs', {
     id: randomUUID(),
@@ -249,6 +260,7 @@ async function succeed(
   group: { groupId: string; purposeId: string; batchId: string },
   reading: string,
   questions: string[],
+  finishedIn?: number,
 ) {
   const wordId = await createWord()
   const revisionId = randomUUID()
@@ -282,8 +294,34 @@ async function succeed(
       content_hash: randomUUID(),
     })
   }
-  return createRun(group, wordId, 'succeeded', { revisionId })
+  return createRun(group, wordId, 'succeeded', { revisionId, finishedIn })
 }
+
+async function recordCall(runId: string, operation: string, reasoningTokens: number | null) {
+  await insert('generation_provider_calls', {
+    id: randomUUID(),
+    generation_run_id: runId,
+    operation,
+    provider: 'test',
+    model: 'test',
+    system_policy_version: 'test',
+    prompt_version_id: 'test',
+    prompt_bundle_version_id: 'test',
+    rendered_prompt_hash: 'test',
+    expected_schema_version: 'test',
+    reasoning_tokens: reasoningTokens,
+  })
+}
+
+async function recordGrade(runId: string, grade: string, createdAt: string) {
+  await sql`insert into content_quality_reports
+    (word_revision_id, content_hash, ruleset_version, grade, action,
+     blocker_count, major_count, minor_count, hint_count, findings, created_at)
+    select word_revision_id, ${randomUUID()}, 'test', ${grade}, 'none', 0, 0, 0, 0, '[]', ${createdAt}
+    from generation_runs where id = ${runId}`
+}
+
+const REJECTED = { code: 'OUTPUT_NOT_JSON', errors: [{ code: 'OUTPUT_NOT_JSON' }] }
 
 const DISTINCT_OPENINGS = [
   'the bus left early because',
@@ -539,6 +577,92 @@ describe('repetition checkpoint', () => {
       [...continued].sort(),
     )
     expect((await runStatus(operatorRetry))?.status).toBe('pending')
+  })
+
+  it('stops a group at the fourth bad output of its latest words and judges it afresh once continued', async () => {
+    await mockRetry()
+    const batchId = await createBatch()
+    const group = await createGroup(batchId)
+    const other = await createGroup(batchId)
+    const good = async (index: number, finishedIn?: number) =>
+      succeed(group, `${DISTINCT_OPENINGS[index]} something changed.`, [`Q ${index}`], finishedIn)
+    const rejected = async (finishedIn?: number) =>
+      createRun(group, await createWord(), 'failed', { lastError: REJECTED, finishedIn })
+    const queued = [
+      await createRun(group, await createWord(), 'pending'),
+      await createRun(group, await createWord(), 'pending'),
+    ]
+    const otherQueued = await createRun(other, await createWord(), 'pending')
+
+    // Rejected, repaired and low-graded words count; an outage says nothing about the output.
+    await rejected()
+    const repaired = await good(0)
+    await recordCall(repaired, 'content_generation', 40)
+    await recordCall(repaired, 'content_repair', 60)
+    const lowGrade = await good(1)
+    await recordGrade(lowGrade, 'D', '2026-01-01T00:00:00Z')
+    await recordGrade(lowGrade, 'A', '2026-01-02T00:00:00Z')
+    const outage = await createRun(group, await createWord(), 'failed', {
+      lastError: { code: 'PROVIDER_TIMEOUT', message: 'timeout' },
+    })
+    expect(await output.runOutputCheckpoint(outage)).toEqual({ status: 'passed' })
+    const clean = await good(2)
+    expect(await output.runOutputCheckpoint(clean)).toEqual({ status: 'passed' })
+
+    const stopped = await output.runOutputCheckpoint(await rejected())
+    expect(stopped).toMatchObject({
+      status: 'stopped',
+      stop: { badCount: 4, sampleCount: 5, averageReasoningTokens: 50 },
+    })
+    expect(stopped.status === 'stopped' && [...stopped.cancelledRunIds].sort()).toEqual(
+      [...queued].sort(),
+    )
+    for (const id of queued) {
+      expect(await runStatus(id)).toEqual({
+        status: 'cancelled',
+        code: 'OUTPUT_GUARD_STOPPED',
+        job: 'cancelled',
+      })
+    }
+    expect((await runStatus(otherQueued))?.status).toBe('pending')
+
+    const items = await checkpoint.continueStoppedGenerationRuns(
+      { batchId, idempotencyKey: randomUUID() },
+      actor,
+    )
+    expect(items.map((item) => item.sourceRunId).sort()).toEqual([...queued].sort())
+    const audits = await sql<Array<{ action: string }>>`
+      select action from audit_logs where target_id = ${batchId} order by action`
+    expect(audits.map((audit) => audit.action)).toEqual([
+      'generation_batch.output_continued',
+      'generation_batch.output_stopped',
+    ])
+
+    // The words before the stop no longer count, but the group can be stopped again.
+    for (let index = 0; index < 3; index++) {
+      expect(await output.runOutputCheckpoint(await rejected(60 + index))).toEqual({
+        status: 'passed',
+      })
+    }
+    const again = await output.runOutputCheckpoint(await rejected(70))
+    expect(again).toMatchObject({ status: 'stopped', stop: { badCount: 4, sampleCount: 4 } })
+    expect(again.status === 'stopped' && [...again.cancelledRunIds].sort()).toEqual(
+      items.flatMap((item) => item.runId ?? []).sort(),
+    )
+  })
+
+  it('keeps a group running while bad outputs stay spread out', async () => {
+    const group = await createGroup()
+    const queued = await createRun(group, await createWord(), 'pending')
+    // Three bad words leave the ten-word window before the next three arrive.
+    for (let index = 0; index < 23; index++) {
+      const runId =
+        index % 10 < 3
+          ? await createRun(group, await createWord(), 'failed', { lastError: REJECTED })
+          : await succeed(group, `Reading ${index}`, [`Q ${index}`])
+      expect(await output.runOutputCheckpoint(runId)).toEqual({ status: 'passed' })
+    }
+    expect((await runStatus(queued))?.status).toBe('pending')
   })
 
   it('refuses pausing or continuing without write permission', async () => {

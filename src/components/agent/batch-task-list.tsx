@@ -83,6 +83,7 @@ import { formatExactDateTime } from '@/lib/format'
 import type { SelectableContentModel } from '@/modules/content/generation/execution-model-service'
 import {
   BATCH_TASK_PREVIEW,
+  outputStopText,
   repetitionStopText,
   summarizeTaskCalls,
   TASK_RUN_PAGE_SIZE,
@@ -445,7 +446,7 @@ function WordTaskTableCells({
 
 /**
  * Batch-level problems beside the scheme name, so they never change the row height. Repetition
- * stops (ADR 0110), failed regenerations and drafts graded D or F (ADR 0092) each get one badge;
+ * stops (ADR 0110), output stops (ADR 0122), failed regenerations and drafts graded D or F (ADR 0092) each get one badge;
  * the detail is in the badge's tooltip.
  */
 function BatchAttentionBadges({ batch }: { batch: GenerationTaskBatchDto }) {
@@ -465,6 +466,14 @@ function BatchAttentionBadges({ batch }: { batch: GenerationTaskBatchDto }) {
       label: '题材重复',
       title: batch.repetitionStops
         .map((stop) => repetitionStopText(stop, batch.repetitionStops.length > 1))
+        .join('；'),
+    },
+    batch.outputStops.length > 0 && {
+      key: 'output',
+      tone: 'warning' as const,
+      label: '输出异常',
+      title: batch.outputStops
+        .map((stop) => outputStopText(stop, batch.outputStops.length > 1))
         .join('；'),
     },
     failures > 0 && {

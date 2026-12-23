@@ -138,6 +138,18 @@ export function repetitionStopText(
   return `${withPurpose ? `${stop.purposeName} · ${stop.themeName}：` : ''}${signal}，已停止 ${stop.stoppedCount} 个排队任务`
 }
 
+/** One group stopped for bad model output (ADR 0122). */
+export function outputStopText(
+  stop: GenerationTaskBatchDto['outputStops'][number],
+  withPurpose = false,
+): string {
+  const reasoning =
+    stop.averageReasoningTokens === null
+      ? ''
+      : `，平均思考 ${stop.averageReasoningTokens.toLocaleString('en-US')} token`
+  return `${withPurpose ? `${stop.purposeName} · ${stop.themeName}：` : ''}最近 ${stop.sampleCount} 个词中 ${stop.badCount} 个需返工、失败或质量偏低${reasoning}，已停止 ${stop.stoppedCount} 个排队任务`
+}
+
 export const taskRunLabels: Record<GenerationTaskRunDto['status'], string> = {
   pending: '排队中',
   running: '生成中',
@@ -213,6 +225,7 @@ export function validationFailureReasons(lastError: unknown): string[] {
 
 export function taskRunError(run: GenerationTaskRunDto): string {
   if (run.stoppedByRepetition) return '题材重复，已自动停止；可在批次详情中继续生成。'
+  if (run.stoppedByOutput) return '模型输出异常，已自动停止；模型恢复后可在批次详情中继续生成。'
   const sources = [run.lastError, run.job.lastError, ...run.stages.map((stage) => stage.lastError)]
   for (const source of sources) {
     if (typeof source === 'string' && source.trim()) return source

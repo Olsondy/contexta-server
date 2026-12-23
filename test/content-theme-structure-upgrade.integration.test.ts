@@ -32,7 +32,6 @@ it('upgrades existing content structure without classifying history and enforces
       ALTER TABLE generation_provider_versions DROP COLUMN max_concurrent_calls;
       ALTER TABLE learner_accounts DROP COLUMN acquisition_share_challenge_id;
       DROP TABLE share_challenges;
-      ALTER TABLE generation_provider_calls DROP COLUMN reasoning_tokens;
       ALTER TABLE generation_model_versions DROP COLUMN thinking_mode;
       DROP TABLE purchase_order_events, purchase_order_keys, purchase_reconciliations,
         purchase_refunds, purchase_orders;

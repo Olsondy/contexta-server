@@ -5191,6 +5191,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reasoning_tokens": {
+          "name": "reasoning_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "cost_micros": {
           "name": "cost_micros",
           "type": "bigint",

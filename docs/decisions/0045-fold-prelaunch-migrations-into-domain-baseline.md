@@ -375,3 +375,24 @@ COMMIT;
 两条路径均以 `0016_share_challenges` 对应的账本记录为最新记录，普通 `db:migrate` 无待执行迁移 SQL。测试库的隔离 schema 每次从折叠后的基线重建。开发库 `contexta`、staging 和 production 的迁移均未执行。
 
 验证：在本地 PostgreSQL 14.23 的 `contexta_test` 隔离 schema 中，临时 20 条迁移、折叠后 17 条迁移、旧 `main` 加本补充的原地 SQL 得到相同的列、约束、索引、函数、触发器、枚举、授权和序列（忽略列物理顺序及 schema 名）。原地升级的 17 条账本记录逐条一致，已应用临时迁移的账本只移除对应的 3 条。两种路径随后执行 Drizzle migrator 均无待执行迁移。集成测试覆盖发音回填的哈希和新旧顺序，以及按启用服务初始化口音音色并保留已有设置。`pnpm db:generate` 报告无 Schema 变化，`pnpm db:check` 通过。
+
+## 补充：2026-12-23 合入思考等级与思考 Token 列
+
+系统仍未上线。模型思考等级（[ADR 0116](0116-reach-client-only-models-through-a-cli-bridge.md) 2026-12-23 修订）的结构并入既有脚本，不保留增量脚本：`generation_provider_calls.reasoning_tokens` 并入 `0003_generation.sql` 的建表语句，`generation_model_versions_thinking_mode` 约束在 `0015_model_thinking_mode.sql` 中直接允许五个取值。临时 `0018` 的 SQL、快照与日志条目删除；`0003`–`0017` 快照中该列与约束的定义取自 Drizzle Kit 为该变更生成的快照，其余内容未改。迁移链仍结束于 `0017_provider_max_concurrent_calls`。
+
+已有数据的库不重建，迁移账本不变：
+
+- 测试库每次在隔离 schema 中从基线建库，无需处理。`contexta_test` 的 `public` 曾执行临时 `0018`，已删除账本中该条记录。
+- 开发库、staging 与 production 已执行旧的 `0003`；已执行旧 `0015` 的库以 migrator 身份在事务中原地执行下面的 DDL。尚未执行到 `0015` 的库先正常运行 `pnpm db:migrate`，再只执行第一条 `ALTER TABLE`。新增列可空、约束只放宽，不改数据，旧版本代码不受影响，可在部署前任意时间执行；启动新版本之前必须执行，否则读写模型调用会因缺列失败。
+
+```sql
+BEGIN;
+ALTER TABLE "generation_provider_calls" ADD COLUMN "reasoning_tokens" integer;
+ALTER TABLE "generation_model_versions" DROP CONSTRAINT "generation_model_versions_thinking_mode";
+ALTER TABLE "generation_model_versions" ADD CONSTRAINT "generation_model_versions_thinking_mode" CHECK ("generation_model_versions"."thinking_mode" in ('default', 'disabled', 'low', 'medium', 'high'));
+COMMIT;
+```
+
+验证：`pnpm db:generate` 报告无 Schema 变化，`pnpm db:check` 通过；在 `contexta_test` 的隔离 schema 中用 `captureCatalog` 比对，`origin/main` 旧链加上述 DDL 与新链一致，执行 DDL 前不一致，原迁移账本逐行不变。
+
+开发库 `contexta`、staging 与 production 均尚未执行上述 DDL。

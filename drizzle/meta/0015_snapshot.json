@@ -7229,6 +7229,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reasoning_tokens": {
+          "name": "reasoning_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "cost_micros": {
           "name": "cost_micros",
           "type": "bigint",
@@ -8801,7 +8807,7 @@
         },
         "generation_model_versions_thinking_mode": {
           "name": "generation_model_versions_thinking_mode",
-          "value": "\"generation_model_versions\".\"thinking_mode\" in ('default', 'disabled')"
+          "value": "\"generation_model_versions\".\"thinking_mode\" in ('default', 'disabled', 'low', 'medium', 'high')"
         },
         "generation_model_versions_token_limits": {
           "name": "generation_model_versions_token_limits",

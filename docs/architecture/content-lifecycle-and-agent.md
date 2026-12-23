@@ -201,7 +201,7 @@
 - 主阅读或题目语境的开头重复率达到 20%，或同一专有名词出现在 40% 的主阅读中时，取消该组排队中的原始 Run，原因为 `REPETITION_GUARD_STOPPED`，审计 `generation_batch.repetition_stopped`。人工重试与重新生成不受影响。
 - 组内每个 Run 成功或失败后检查模型输出（[ADR 0122](../decisions/0122-stop-a-batch-purpose-group-when-model-output-degrades.md)，[output-checkpoint.ts](../../src/modules/content/generation/output-checkpoint.ts)）：最近 10 个有结论的词中有 4 个校验失败、经过 Repair 或首次评分为 C 及以下时，取消该组排队中的 Run，原因为 `OUTPUT_GUARD_STOPPED`，审计 `generation_batch.output_stopped`。供应商和 Worker 故障不计入。
 - 运营也可手动暂停整个批次（`pauseGenerationBatch`），停下排队中的原始 Run，以及“继续生成”产生的重试，执行中的 Run 正常完成；原因为 `OPERATOR_PAUSED`，审计 `generation_batch.operator_paused`。
-- `continueStoppedGenerationRuns` 一并重新排队以上三种停止，不受手动重试 20 个的上限约束，按停止原因审计 `generation_batch.repetition_continued`、`generation_batch.output_continued` 或 `generation_batch.operator_continued`。因重复停止的组继续后不再检查重复；因输出异常停止的组继续后只看停止之后开始的 Run，仍可再次停止；继续手动暂停不关闭检查。
+- `continueStoppedGenerationRuns` 一并重新排队以上三种停止，不受手动重试 20 个的上限约束，按停止原因审计 `generation_batch.repetition_continued`、`generation_batch.output_continued` 或 `generation_batch.operator_continued`。因重复停止的组继续后不再检查重复；因输出异常停止的组只看继续之后开始的 Run，仍可再次停止；继续手动暂停不关闭检查。
 
 ### Worker 更新与中断恢复
 

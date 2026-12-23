@@ -626,6 +626,9 @@ describe('repetition checkpoint', () => {
     }
     expect((await runStatus(otherQueued))?.status).toBe('pending')
 
+    // A word retried by hand while the model is still bad belongs to the time before continuing.
+    await rejected(0)
+    await new Promise((resolve) => setTimeout(resolve, 50))
     const items = await checkpoint.continueStoppedGenerationRuns(
       { batchId, idempotencyKey: randomUUID() },
       actor,
@@ -638,7 +641,7 @@ describe('repetition checkpoint', () => {
       'generation_batch.output_stopped',
     ])
 
-    // The words before the stop no longer count, but the group can be stopped again.
+    // The words before continuing no longer count, but the group can be stopped again.
     for (let index = 0; index < 3; index++) {
       expect(await output.runOutputCheckpoint(await rejected(60 + index))).toEqual({
         status: 'passed',

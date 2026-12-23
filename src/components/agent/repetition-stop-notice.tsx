@@ -14,20 +14,26 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { repetitionStopText } from '@/modules/content/generation/task-center-presentation'
+import {
+  outputStopText,
+  repetitionStopText,
+} from '@/modules/content/generation/task-center-presentation'
 import type { GenerationTaskBatchDto } from '@/modules/content/generation/task-center-service'
 
 type RepetitionStops = GenerationTaskBatchDto['repetitionStops']
+type OutputStops = GenerationTaskBatchDto['outputStops']
 
-/** Batch header lines for repetition stops and an operator pause (ADR 0110). */
+/** Batch header lines for checkpoint stops (ADR 0110, ADR 0122) and an operator pause. */
 export function RepetitionStopStatus({
   stops,
+  outputStops = [],
   pausedCount = 0,
 }: {
   stops: RepetitionStops
+  outputStops?: OutputStops
   pausedCount?: number
 }) {
-  if (stops.length === 0 && pausedCount === 0) return null
+  if (stops.length === 0 && outputStops.length === 0 && pausedCount === 0) return null
   return (
     <div className="flex min-w-0 flex-col gap-1" data-slot="repetition-stop-status">
       {pausedCount > 0 && (
@@ -47,6 +53,18 @@ export function RepetitionStopStatus({
           <AlertStatus tone="warning">题材重复</AlertStatus>
           <span className="min-w-0 text-muted-foreground wrap-anywhere">
             {repetitionStopText(stop, stops.length > 1)}
+          </span>
+        </p>
+      ))}
+      {outputStops.map((stop) => (
+        <p
+          key={`output:${stop.batchPurposeId}`}
+          role="status"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm"
+        >
+          <AlertStatus tone="warning">输出异常</AlertStatus>
+          <span className="min-w-0 text-muted-foreground tabular-nums wrap-anywhere">
+            {outputStopText(stop, outputStops.length > 1)}
           </span>
         </p>
       ))}
@@ -74,7 +92,10 @@ export function BatchRunControls({
   onContinue,
   onDialogChange,
 }: {
-  batch: Pick<GenerationTaskBatchDto, 'schemeName' | 'counts' | 'pausedCount' | 'repetitionStops'>
+  batch: Pick<
+    GenerationTaskBatchDto,
+    'schemeName' | 'counts' | 'pausedCount' | 'repetitionStops' | 'outputStops'
+  >
   busy: boolean
   /** The sheet header makes continue its primary action. */
   prominent?: boolean
@@ -94,6 +115,7 @@ export function BatchRunControls({
       <ContinueRepetitionButton
         batchName={batch.schemeName}
         stops={batch.repetitionStops}
+        outputStops={batch.outputStops}
         pausedCount={batch.pausedCount}
         busy={busy}
         prominent={prominent}
@@ -162,6 +184,7 @@ function PauseBatchButton({
 function ContinueRepetitionButton({
   batchName,
   stops,
+  outputStops,
   pausedCount,
   busy,
   prominent,
@@ -170,6 +193,7 @@ function ContinueRepetitionButton({
 }: {
   batchName: string
   stops: RepetitionStops
+  outputStops: OutputStops
   pausedCount: number
   busy: boolean
   prominent: boolean
@@ -178,8 +202,9 @@ function ContinueRepetitionButton({
 }) {
   const [open, setOpen] = useState(false)
   useDialogReport(open, onDialogChange)
-  if (stops.length === 0 && pausedCount === 0) return null
-  const count = stops.reduce((sum, stop) => sum + stop.stoppedCount, pausedCount)
+  const groups = [...stops, ...outputStops]
+  if (groups.length === 0 && pausedCount === 0) return null
+  const count = groups.reduce((sum, stop) => sum + stop.stoppedCount, pausedCount)
   return (
     <>
       <Button
@@ -202,10 +227,10 @@ function ContinueRepetitionButton({
                 : '这些词按原方案和模型重新排队。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {stops.length > 1 && (
+          {groups.length > 1 && (
             <ul className="list-disc space-y-1 pl-5 text-sm">
-              {stops.map((stop) => (
-                <li key={stop.batchPurposeId}>
+              {groups.map((stop) => (
+                <li key={`${'signal' in stop ? 'repetition' : 'output'}:${stop.batchPurposeId}`}>
                   {stop.purposeName} · {stop.themeName}：{stop.stoppedCount} 个
                 </li>
               ))}

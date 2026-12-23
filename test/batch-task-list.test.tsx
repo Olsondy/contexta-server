@@ -74,6 +74,7 @@ describe('BatchTaskList Component', () => {
       tasks: [],
       taskSummary: { total: 0, lowQuality: 0, purposeCount: 0 },
       pausedCount: 0,
+      outputStops: [],
       repetitionStops: [],
       latestActivity: null,
       completedAt: null,
@@ -106,6 +107,7 @@ describe('BatchTaskList Component', () => {
           lastError: { message: '供应商接口调用超时 (504 Gateway Timeout)' },
           failureReasons: [],
           stoppedByRepetition: false,
+          stoppedByOutput: false,
           waitingForProvider: false,
           createdAt: '2026-09-07T00:00:00.000Z',
           startedAt: '2026-09-07T00:00:00.000Z',
@@ -159,6 +161,7 @@ describe('BatchTaskList Component', () => {
           lastError: null,
           failureReasons: [],
           stoppedByRepetition: false,
+          stoppedByOutput: false,
           waitingForProvider: false,
           createdAt: '2026-09-07T00:00:00.000Z',
           startedAt: '2026-09-07T00:00:00.000Z',
@@ -191,6 +194,7 @@ describe('BatchTaskList Component', () => {
           lastError: null,
           failureReasons: [],
           stoppedByRepetition: false,
+          stoppedByOutput: false,
           waitingForProvider: false,
           createdAt: '2026-09-07T00:00:00.000Z',
           startedAt: '2026-09-07T00:00:01.000Z',
@@ -427,6 +431,7 @@ describe('BatchTaskList Component', () => {
       tasks: [],
       taskSummary: { total: 0, lowQuality: 0, purposeCount: 0 },
       pausedCount: 0,
+      outputStops: [],
       repetitionStops:
         status === 'cancelled'
           ? [

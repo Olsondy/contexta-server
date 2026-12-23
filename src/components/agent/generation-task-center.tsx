@@ -843,6 +843,7 @@ export function GenerationTaskCenter({
             {selectedBatch && (
               <RepetitionStopStatus
                 stops={selectedBatch.repetitionStops}
+                outputStops={selectedBatch.outputStops}
                 pausedCount={selectedBatch.pausedCount}
               />
             )}

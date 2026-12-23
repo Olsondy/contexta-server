@@ -39,6 +39,7 @@ import {
 } from '@/modules/content/tts/batch-audio-selection'
 import { escapeLike } from '@/modules/content/word-rules'
 import { conversationTaskSummarySchema } from './conversation-task-contracts'
+import { type OutputStop, summarizeOutputStops } from './output-checkpoint'
 import {
   countGenerationAttempts,
   deriveProductionBatchCounts,
@@ -48,6 +49,7 @@ import {
 } from './production-contracts'
 import {
   countPausedRuns,
+  isOutputStopped,
   isRepetitionStopped,
   summarizeRepetitionStops,
 } from './repetition-checkpoint'
@@ -125,6 +127,8 @@ export type GenerationTaskRunDto = {
   failureReasons: string[]
   /** Cancelled by the repetition checkpoint rather than by an operator (ADR 0110). */
   stoppedByRepetition: boolean
+  /** Cancelled by the output checkpoint (ADR 0122). */
+  stoppedByOutput: boolean
   /** Deferred because its Provider could not be reached; it continues once the Provider answers. */
   waitingForProvider: boolean
   createdAt: string
@@ -217,6 +221,15 @@ export type GenerationTaskBatchDto = {
     word?: string
     stoppedCount: number
   }>
+  /** Purpose groups the output checkpoint stopped and nobody has continued yet (ADR 0122). */
+  outputStops: Array<
+    OutputStop & {
+      batchPurposeId: string
+      purposeName: string
+      themeName: string
+      stoppedCount: number
+    }
+  >
   /** Queued runs an operator paused and nobody has continued yet. */
   pausedCount: number
   /** The attempt behind the latest change, if any task has run. */
@@ -816,6 +829,7 @@ export async function getGenerationTaskCenter(
       lastError: canViewTechnicalDetails ? run.lastError : null,
       failureReasons: run.status === 'failed' ? validationFailureReasons(run.lastError) : [],
       stoppedByRepetition: isRepetitionStopped(run),
+      stoppedByOutput: isOutputStopped(run),
       waitingForProvider:
         run.status === 'pending' && run.lastError?.code === 'PROVIDER_UNREACHABLE',
       createdAt: run.createdAt.toISOString(),
@@ -955,6 +969,20 @@ export async function getGenerationTaskCenter(
                 stoppedCount: summary.stoppedCount,
               },
             ]
+      }),
+      outputStops: summarizeOutputStops(attemptRows.map(({ run }) => run)).flatMap((summary) => {
+        const row = attemptRows.find(({ run }) => run.batchPurposeId === summary.batchPurposeId)
+        return row
+          ? [
+              {
+                ...summary.stop,
+                batchPurposeId: summary.batchPurposeId,
+                purposeName: row.purposeName,
+                themeName: row.themeName,
+                stoppedCount: summary.stoppedCount,
+              },
+            ]
+          : []
       }),
       pausedCount: countPausedRuns(attemptRows.map(({ run }) => run)),
       latestActivity: latestRow

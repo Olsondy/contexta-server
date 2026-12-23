@@ -176,6 +176,7 @@ describe('repetition stop header', () => {
             >[0]['batch']['counts'],
             pausedCount: batch.pausedCount ?? 0,
             repetitionStops: batch.repetitionStops ?? [],
+            outputStops: batch.outputStops ?? [],
           }}
           busy={false}
           onPause={vi.fn()}
@@ -194,11 +195,39 @@ describe('repetition stop header', () => {
   })
 })
 
+describe('output stop header', () => {
+  const stop = {
+    batchPurposeId: 'g1',
+    purposeName: '职场语境',
+    themeName: '综合词汇',
+    badCount: 4,
+    sampleCount: 5,
+    averageReasoningTokens: 49 as number | null,
+    stoppedCount: 215,
+  }
+
+  it('states the evidence and leaves out thinking tokens the Provider did not report', () => {
+    const html = renderToStaticMarkup(<RepetitionStopStatus stops={[]} outputStops={[stop]} />)
+    expect(html).toContain('输出异常')
+    expect(html).toContain('平均思考 49 token')
+    expect(html).toContain('已停止 215 个排队任务')
+    expect(
+      renderToStaticMarkup(
+        <RepetitionStopStatus
+          stops={[]}
+          outputStops={[{ ...stop, averageReasoningTokens: null }]}
+        />,
+      ),
+    ).not.toContain('思考')
+  })
+})
+
 describe('stopped run reason', () => {
   it('explains a repetition stop in operator words, without the internal code', () => {
     const run = {
       status: 'cancelled',
       stoppedByRepetition: true,
+      stoppedByOutput: false,
       waitingForProvider: false,
       lastError: {
         code: 'REPETITION_GUARD_STOPPED',

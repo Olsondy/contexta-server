@@ -75,6 +75,8 @@ const actionLabels: Record<string, string> = {
   'generation_batch.materialized': '生成批次任务就绪',
   'generation_batch.repetition_stopped': '题材重复停止批次',
   'generation_batch.repetition_continued': '题材重复后继续生成',
+  'generation_batch.output_stopped': '输出异常停止批次',
+  'generation_batch.output_continued': '输出异常后继续生成',
   'generation_batch.operator_paused': '暂停生成批次',
   'generation_batch.operator_continued': '暂停后继续生成',
   'generation_selection_snapshot.created': '冻结选词快照',

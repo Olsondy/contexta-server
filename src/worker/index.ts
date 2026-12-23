@@ -7,6 +7,7 @@ import { logger } from '@/lib/logger'
 import { initializeBusinessCalendarRuntime } from '@/modules/business-calendar/runtime'
 import { refreshGenerationBatchForRun } from '@/modules/content/generation/batch-service'
 import { GovernedContentGenerationProvider } from '@/modules/content/generation/content-generation-provider'
+import { runOutputCheckpoint } from '@/modules/content/generation/output-checkpoint'
 import { processNextContentGenerationJob } from '@/modules/content/generation/processor'
 import { runRepetitionCheckpoint } from '@/modules/content/generation/repetition-checkpoint'
 import { backfillContentQuality } from '@/modules/content/quality/report-service'
@@ -101,6 +102,28 @@ async function runWorker() {
                       workerLogger.warn(
                         { workerId, runId: result.runId, err: error },
                         'Repetition checkpoint failed',
+                      ),
+                    )
+                }
+                if (result.status === 'succeeded' || result.status === 'failed') {
+                  await runOutputCheckpoint(result.runId)
+                    .then((outcome) => {
+                      if (outcome.status === 'stopped') {
+                        workerLogger.warn(
+                          {
+                            workerId,
+                            runId: result.runId,
+                            output: outcome.stop,
+                            cancelledRunCount: outcome.cancelledRunIds.length,
+                          },
+                          'Output checkpoint stopped queued runs',
+                        )
+                      }
+                    })
+                    .catch((error: unknown) =>
+                      workerLogger.warn(
+                        { workerId, runId: result.runId, err: error },
+                        'Output checkpoint failed',
                       ),
                     )
                 }

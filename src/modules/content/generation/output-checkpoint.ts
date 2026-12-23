@@ -39,7 +39,14 @@ export type OutputCheckpointOutcome =
 
 type CheckedRun = Pick<
   typeof generationRuns.$inferSelect,
-  'id' | 'status' | 'startedAt' | 'completedAt' | 'lastError' | 'wordRevisionId'
+  | 'id'
+  | 'status'
+  | 'createdAt'
+  | 'startedAt'
+  | 'completedAt'
+  | 'lastError'
+  | 'wordRevisionId'
+  | 'retryOfGenerationRunId'
 >
 
 /** The model answered but the answer was rejected; timeouts and lost workers judge nothing. */
@@ -49,19 +56,25 @@ function outputRejected(run: Pick<CheckedRun, 'status' | 'lastError'>): boolean 
 }
 
 /**
- * The latest judged runs of a group. Runs started before the group's last output stop are left
- * out: the operator continued because the model recovered, so old failures must not stop it again.
+ * The latest judged runs of a group. Runs started before the group's last output stop was
+ * continued are left out: the operator continued because the model recovered, so neither the old
+ * failures nor retries that tried it in between may stop the group again.
  */
 export function outputWindowOf<Run extends CheckedRun>(runs: readonly Run[]): Run[] {
-  const lastStop = Math.max(
+  const stopped = runs.filter(isOutputStopped)
+  const stoppedIds = new Set(stopped.map((run) => run.id))
+  const cutoff = Math.max(
     0,
-    ...runs.filter(isOutputStopped).map((run) => run.completedAt?.getTime() ?? 0),
+    ...stopped.map((run) => run.completedAt?.getTime() ?? 0),
+    ...runs
+      .filter((run) => stoppedIds.has(run.retryOfGenerationRunId ?? ''))
+      .map((run) => run.createdAt.getTime()),
   )
   return runs
     .filter(
       (run) =>
         (run.status === 'succeeded' || outputRejected(run)) &&
-        (run.startedAt ?? run.completedAt ?? new Date(0)).getTime() > lastStop,
+        (run.startedAt ?? run.completedAt ?? new Date(0)).getTime() > cutoff,
     )
     .sort(
       (left, right) =>
@@ -147,10 +160,12 @@ export async function runOutputCheckpoint(runId: string): Promise<OutputCheckpoi
       .select({
         id: generationRuns.id,
         status: generationRuns.status,
+        createdAt: generationRuns.createdAt,
         startedAt: generationRuns.startedAt,
         completedAt: generationRuns.completedAt,
         lastError: generationRuns.lastError,
         wordRevisionId: generationRuns.wordRevisionId,
+        retryOfGenerationRunId: generationRuns.retryOfGenerationRunId,
       })
       .from(generationRuns)
       .where(eq(generationRuns.batchPurposeId, batchPurposeId))

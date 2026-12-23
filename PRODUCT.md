@@ -70,7 +70,7 @@ MVP 管理端使用者是内部内容运营团队：教研老师与审核员。�
 - 当前 Client 用户可见品牌为 `Contexta`，中文产品名为“语境自修”，完整品牌规则记录在客户端 PRODUCT.md。
 - 独立服务端产品名称为 `Edition Loom`，品牌描述为 `Content Operations Studio`；它面向内容生成、人工审核、版本化与发布的运营工作。
 - 服务端工程标识继续使用 `contexta-server`；数据库、角色与运行标识使用 `contexta-*`，管理端 Better Auth 的可见应用名使用 `Edition Loom`，Cookie 前缀继续使用 `contexta-admin`。品牌变更不重命名仓库、package、数据库或部署标识。
-- 管理端正式定位为中性、专业的“Edition Loom 内容运营界面”；采用 Zinc 冷灰黑白 Light / Dark 基线、低面积暖橙强调色，Satoshi 负责拉丁 UI 与英文内容，中文回退现代系统字体。品牌标志使用 C2 内容收纳盒图形；颜色只按 canvas / surface / ink / accent / danger / success 功能角色解释，正式规则见服务端 `docs/design/README.md`。Client 视觉规范独立维护，Admin 不复用其界面隐喻。
+- 管理端正式定位为中性、专业的“Edition Loom 内容运营界面”；采用 Zinc 冷灰黑白 Light / Dark 基线、低面积暖橙强调色，Satoshi 负责拉丁 UI 与英文内容，中文回退现代系统字体。品牌标志使用“落笔成线”钢笔图形；颜色只按 canvas / surface / ink / accent / danger / success 功能角色解释，正式规则见服务端 `docs/design/README.md`。Client 视觉规范独立维护，Admin 不复用其界面隐喻。
 
 ## Evidence on Hand
 

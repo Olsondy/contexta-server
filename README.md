@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="public/brand/edition-loom-content-vessel-c2.png" alt="Edition Loom" width="96" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/edition-loom-quill-thread-dark.svg" />
+    <img src="public/brand/edition-loom-quill-thread-light.svg" alt="Edition Loom" width="96" />
+  </picture>
 </p>
 
 <h1 align="center">Edition Loom</h1>

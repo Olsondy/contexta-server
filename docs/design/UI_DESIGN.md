@@ -34,7 +34,7 @@
 - `primary / primary-foreground` 是主操作背景与前景，`ring` 是焦点角色，当前跟随 `accent`；主操作也引用 `accent / accent-foreground`。`accent / accent-foreground` 统一承载强调色及其配对前景，选中控件与强调进度共用；菜单高亮使用 `accent-muted / accent-muted-foreground`；加强色与浅底通过 `accent-strong`、`accent-muted / accent-muted-foreground` 表达。
 - Satoshi 负责界面、品牌、数字与英文学习内容中的拉丁字符，中文回退现代系统字体栈。带 `lang="en"` 的学习对象继续统一消费 `.ctxa-type-word`，包括 Lemma、英文释义、例句、阅读、语境、题干、选项和证据；技术标识使用等宽字体。表格和列表中作为行主体的单词统一使用 `font-medium`（任务列表、词本成员、发布确认单、审核队列、内容管理等一致），不再单独加粗；页面与抽屉标题中的单词不受此限。
 - Satoshi 注册与 Client 一致的 300/400/500/700/900 五个官方字重；当前正文与学习内容使用 400/700，控件标签使用 500（outline 按钮例外，使用 400，见 UI-043），300/900 作为正式预留，`font-semibold` 按可用字重匹配到 700。全局禁止字体合成。
-- 通用图标统一使用 `lucide-react`；品牌专有图形使用项目内的 C2 内容收纳盒资产。
+- 通用图标统一使用 `lucide-react`；品牌专有图形使用项目内的“落笔成线”标志。
 
 ### 配色与主题整理状态（2026-10-07）
 
@@ -116,7 +116,7 @@
 - 主题入口收纳在 Sidebar 底部的 `AdminUserMenu` 中：菜单首行左侧以 `Palette + 主题` 复用退出项的图标、文字和对齐规格，右侧直接显示原有横向三段切换器；切换器以 `Monitor / Sun / Moon` 纯图标和滑动指示面表达 `system / light / dark`，不显示纵向图标文字项，也不增加二级菜单。
 - 不使用 `next-themes`、URL 配色预览或页面级色卡。
 
-Edition Loom 品牌区使用 C2 内容收纳盒：琥珀色盒体承接文档、图片、音频与视频图形，保留深紫配色、立体质感与浅紫背景。原图与生成记录保存在 [content-vessel-c2.png](https://github.com/Olsondy/contexta-resources/blob/main/assets/server/brand/edition-loom/content-vessel-c2.png) 和同名 [`.record.json`](https://github.com/Olsondy/contexta-resources/blob/main/assets/server/brand/edition-loom/content-vessel-c2.record.json)，运行时资产为 `public/brand/edition-loom-content-vessel-c2.png`；共享 `BrandMark` 通过 Next Image 按显示尺寸提供图片，Light / Dark 均保留完整原色画面，不做单色遮罩或去背景。服务首页、Sidebar 与登录页统一使用 32px 图标，图片以 8px 圆角显示，不加额外底色色块、阴影或发光；浏览器图标单独使用 [content-vessel-c2-favicon-transparent.png](https://github.com/Olsondy/contexta-resources/blob/main/assets/server/brand/edition-loom/content-vessel-c2-favicon-transparent.png) 的透明底版本，保留盒体与内容图形，去掉浅紫背景。界面强调使用 `accent` 角色，与品牌图片的原色独立。Sidebar 名称为 14px、说明为 12px；登录页名称为 18px、与图标间距为 8px。
+Edition Loom 品牌标志是“落笔成线”：朝下落笔的钢笔尖，笔杆缠绕橙线，墨迹从笔尖流出并绕成线圈，对应写作与编织。运行时资产为透明底的 `public/brand/edition-loom-quill-thread-light.svg` 与 `edition-loom-quill-thread-dark.svg`，共享 `BrandMark` 随主题切换；404 页固定浅色，只用浅色版。图形来自[探索原型](https://github.com/Olsondy/contexta-resources/blob/main/assets/server/prototypes/brand/logo-exploration/index.html)的 S1-a「落笔成线」，使用不带蜡笔滤镜的笔触。Sidebar 与登录页统一使用 32px 图标，不加底色色块、圆角裁切、阴影或发光；浏览器图标 `src/app/icon.png` 使用加宽笔尖、线尾不绕圈的实心简版，笔尖取中间调紫色，在深浅标签栏上都可辨认。界面强调使用 `accent` 角色，与品牌图片的原色独立。Sidebar 名称为 14px、说明为 12px；登录页名称为 18px、与图标间距为 8px。
 
 ## 页面结构
 
@@ -145,7 +145,7 @@ Edition Loom 品牌区使用 C2 内容收纳盒：琥珀色盒体承接文档、
 ### 登录与备案页脚
 
 - 未登录入口继续复用正式 `Card`、`Field`、`Input` 与 `LoadingButton`。登录页按用户确认采用舒展密度（UI-018）：桌面表单宽 26rem，卡片内边距 24px / 32px，标题 24px，说明及输入文字 16px，输入框与按钮高 48px，字段间距 24px；只在登录页应用，不改变共享组件默认密度、圆角、边框或阴影。所有断点必须保留一个可访问的一级标题。
-- 登录页按已确认原型使用一个对辅助技术隐藏的工作流背景：24px 点阵、低对比路径、六个英文阶段标签、沿路径匀速流动的主题色脉冲，以及登录主体左后方的低透明度环境光。背景不参与操作，也不得扩展为额外装饰层或静止表面阴影；系统启用 reduced-motion 时停止环境光呼吸并移除脉冲，保留点阵、路径、节点和标签。内容收纳盒标志保持静态。
+- 登录页按已确认原型使用一个对辅助技术隐藏的工作流背景：24px 点阵、低对比路径、六个英文阶段标签、沿路径匀速流动的主题色脉冲，以及登录主体左后方的低透明度环境光。背景不参与操作，也不得扩展为额外装饰层或静止表面阴影；系统启用 reduced-motion 时停止环境光呼吸并移除脉冲，保留点阵、路径、节点和标签。品牌标志保持静态。
 - 备案页脚属于短促元信息，使用 12px Meta 规格并允许窄屏换行。装饰分隔符对辅助技术隐藏；正式备案号链接到工信部备案查询入口，未取得编号时只能显示已经确认的真实办理状态，不得生成或展示示例编号。
 
 ## 稳定业务模式

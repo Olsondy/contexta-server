@@ -9,6 +9,7 @@ import {
   ProviderModelCatalog,
 } from '@/components/agent/provider-model-catalog'
 import type { ProviderGovernanceWorkbenchDto } from '@/modules/content/generation/governance-service'
+import { selectableThinkingModes } from '@/modules/content/generation/thinking-modes'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('@/app/dashboard/(protected)/settings/generation/actions', () => ({
@@ -16,6 +17,7 @@ vi.mock('@/app/dashboard/(protected)/settings/generation/actions', () => ({
   checkProviderConnectionAction: vi.fn(),
   removeProviderModelAction: vi.fn(),
   updateProviderAvailabilityAction: vi.fn(),
+  updateProviderModelThinkingAction: vi.fn(),
 }))
 
 vi.mock('@/components/ui/tooltip', () => ({
@@ -222,31 +224,27 @@ describe('model catalog presentation', () => {
     },
   )
 
-  it.each([
-    ['default', true, '开启'],
-    ['disabled', false, '关闭'],
-  ] as const)(
-    'renders the %s thinking switch for writers and readers',
-    (thinkingMode, on, label) => {
-      const models = [{ ...model, thinkingMode }]
-      const writable = render(data({ models }))
-      expect(writable).toContain('role="switch"')
-      expect(writable).toContain(`aria-checked="${on}"`)
-      const readOnly = render(data({ models, canWrite: false }))
-      expect(readOnly).not.toContain('role="switch"')
-      expect(readOnly).toContain(`>${label}<`)
-      const unsupported = render(
-        data({ providers: [{ ...provider, protocol: 'openai-responses' }], models }),
-      )
-      expect(unsupported).toContain('思考模式')
-      expect(unsupported).not.toContain('role="switch"')
-      // A subscription has no thinking column at all.
-      const subscription = render(
-        data({ providers: [{ ...provider, protocol: 'cli-bridge' }], models }),
-      )
-      expect(subscription).not.toContain('思考模式')
-    },
-  )
+  it('offers thinking levels only where the model service can carry them out', () => {
+    const models = [{ ...model, thinkingMode: 'high' as const }]
+    const picker = 'aria-label="sample-content-model 思考等级"'
+    const html = (overrides: Partial<typeof provider>, canWrite = true) =>
+      render(data({ providers: [{ ...provider, ...overrides }], models, canWrite }))
+    for (const overrides of [
+      { protocol: 'openai-compatible' },
+      { protocol: 'openai-responses' },
+      { protocol: 'cli-bridge', subscriptionVendor: 'codex' },
+    ] as const)
+      expect(html(overrides)).toContain(picker)
+    const readOnly = html({}, false)
+    expect(readOnly).not.toContain(picker)
+    expect(readOnly).toContain('>高<')
+    for (const overrides of [
+      { protocol: 'cli-bridge', subscriptionVendor: 'agy' },
+      { protocol: 'anthropic' },
+    ] as const)
+      expect(html(overrides)).not.toContain('思考等级')
+    expect(selectableThinkingModes('cli-bridge', 'codex')).not.toContain('disabled')
+  })
 
   it('normalizes existing prices to a million-token display, retaining zero and unknown', () => {
     expect(modelPricePerMillion(10000, 1000)).toBe('10')

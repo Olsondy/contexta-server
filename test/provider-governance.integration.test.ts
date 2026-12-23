@@ -436,6 +436,20 @@ describe('provider governance PostgreSQL facts', () => {
       next.get(plain.supplierModelId)?.id,
     )
     expect(plainSelection).not.toHaveProperty('thinking')
+    const raised = await governance.updateProviderModelThinking(
+      {
+        providerVersionId: updated.provider.id,
+        modelVersionId: next.get(plain.supplierModelId)?.id,
+        thinkingMode: 'high',
+      },
+      actor(),
+    )
+    ids.providers.push(raised.provider.id)
+    ids.models.push(...raised.models.map((model) => model.id))
+    const raisedPlain = raised.models.find((m) => m.supplierModelId === plain.supplierModelId)
+    expect((await models.resolveExplicitContentModelSelection(raisedPlain?.id)).thinking).toBe(
+      'high',
+    )
     const audits = await sql`select metadata from audit_logs
       where action = 'generation.model.thinking_updated' and target_id = ${reasoner.id}`
     expect(audits).toHaveLength(1)
@@ -952,6 +966,22 @@ describe('provider governance PostgreSQL facts', () => {
     expect(
       workbench.providers.find((provider) => provider.id === created.id)?.bridgeMetadata,
     ).toMatchObject({ engine: 'codex', upstreamIdentity: 'relay.example' })
+    // A Bridge built before thinking levels does not list any, so a level cannot be saved on it.
+    const setThinking = (thinkingMode: string, thinkingLevels?: string[]) =>
+      governance.updateProviderModelThinking(
+        { providerVersionId: created.id, modelVersionId: modelId, thinkingMode },
+        actor(),
+        {
+          fetcher: async (url) =>
+            String(url).endsWith('/health')
+              ? Response.json({ ...health, ...(thinkingLevels ? { thinkingLevels } : {}) })
+              : Response.json({ models: ['bridge-model'] }),
+        },
+      )
+    await expect(setThinking('high')).rejects.toThrow('当前订阅服务版本不支持思考等级')
+    await expect(setThinking('disabled', ['low', 'medium', 'high'])).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    })
     const wrongEngine: typeof fetch = async () => Response.json({ ...health, engine: 'agy' })
     await expect(
       governance.checkProviderConnection(input, actor(), { fetcher: wrongEngine }),
@@ -1338,6 +1368,7 @@ describe('provider governance PostgreSQL facts', () => {
       outputTokens: 10,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      reasoningTokens: 2,
       finishReason: 'tool-calls',
       latencyMs: 12,
       snapshot: {
@@ -1370,6 +1401,7 @@ describe('provider governance PostgreSQL facts', () => {
       outputTokens: 15,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      reasoningTokens: 2,
       finishReason: 'stop',
       latencyMs: 13,
       snapshot: { text: '方案已整理完成。', finishReason: 'stop' },

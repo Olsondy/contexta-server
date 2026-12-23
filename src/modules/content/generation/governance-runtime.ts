@@ -252,6 +252,7 @@ export function createSchemeProviderInvocationObserver(
         outputTokens: request.outputTokens,
         cacheReadTokens: request.cacheReadTokens,
         cacheWriteTokens: request.cacheWriteTokens,
+        reasoningTokens: request.reasoningTokens,
         costMicros: cost,
         costCurrency: frozen.price?.currency ?? null,
         costSource: cost === null ? 'unknown' : 'estimated',

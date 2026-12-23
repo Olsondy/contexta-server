@@ -525,6 +525,7 @@ export class MockAgentContentGenerationProvider implements ContentGenerationAdap
         cacheTokens: 0,
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
+        reasoningTokens: 0,
       },
       billedCostMicros: 0,
       billedCurrency: 'CNY',

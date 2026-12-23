@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -20,7 +21,15 @@ const (
 	contractURL    = "https://contexta.invalid/cli-bridge/contract.json"
 	maxRequestSize = 1 << 20
 	probeTimeout   = 25 * time.Second
+
+	// Version 1 callers send no version header and reject response fields they do not know,
+	// so fields added since then are returned only to callers that ask for version 2.
+	contractVersionHeader = "Contexta-Bridge-Version"
+	contractVersion       = "2"
 )
+
+// codexThinkingLevels are the levels a caller can choose. agy carries the level in its model IDs.
+var codexThinkingLevels = []string{"low", "medium", "high"}
 
 //go:embed contract.json
 var contractJSON []byte
@@ -117,12 +126,18 @@ func newHandler(cfg config) (*bridgeHandler, error) {
 	if cfg.engine == "agy" {
 		engine = newAgyPool(cfg)
 	}
+	thinkingLevels := codexThinkingLevels
+	if cfg.engine == "agy" {
+		thinkingLevels = nil
+	}
 	s := &bridge{
 		engine: engine,
 		models: cfg.models,
 		slots:  make(chan struct{}, cfg.concurrency),
 		token:  sha256.Sum256([]byte("Bearer " + cfg.token)),
 		schema: requestSchema,
+
+		thinkingLevels: thinkingLevels,
 	}
 	type route struct {
 		method string
@@ -139,6 +154,7 @@ func newHandler(cfg config) (*bridgeHandler, error) {
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set(contractVersionHeader, contractVersion)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		provided := sha256.Sum256([]byte(r.Header.Get("Authorization")))
 		if subtle.ConstantTimeCompare(s.token[:], provided[:]) != 1 {
@@ -171,17 +187,30 @@ type bridge struct {
 	slots  chan struct{}
 	token  [sha256.Size]byte
 	schema *jsonschema.Schema
+
+	thinkingLevels []string
+}
+
+func acceptsVersion2(r *http.Request) bool {
+	return r.Header.Get(contractVersionHeader) == contractVersion
 }
 
 func (s *bridge) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
 	response := s.engine.health(ctx)
+	body := struct {
+		healthResponse
+		ThinkingLevels []string `json:"thinkingLevels,omitempty"`
+	}{healthResponse: response}
+	if acceptsVersion2(r) {
+		body.ThinkingLevels = s.thinkingLevels
+	}
 	status := http.StatusOK
 	if response.Readiness != "ready" {
 		status = http.StatusServiceUnavailable
 	}
-	writeJSON(w, status, response)
+	writeJSON(w, status, body)
 }
 
 func (s *bridge) listModels(w http.ResponseWriter, _ *http.Request) {
@@ -221,6 +250,10 @@ func (s *bridge) generate(w http.ResponseWriter, r *http.Request) {
 		failure(http.StatusBadRequest, "UNKNOWN_MODEL", "The model is outside the Bridge model list").write(w)
 		return
 	}
+	if slices.Contains(codexThinkingLevels, request.ThinkingMode) && !slices.Contains(s.thinkingLevels, request.ThinkingMode) {
+		failure(http.StatusBadRequest, "UNSUPPORTED_THINKING_LEVEL", "This engine sets the thinking level through the model ID").write(w)
+		return
+	}
 
 	ctx, cancel := context.WithDeadline(r.Context(), start.Add(time.Duration(request.TimeoutMs)*time.Millisecond))
 	defer cancel()
@@ -244,6 +277,9 @@ func (s *bridge) generate(w http.ResponseWriter, r *http.Request) {
 	if callErr != nil {
 		callErr.write(w)
 		return
+	}
+	if !acceptsVersion2(r) {
+		response.Usage.ReasoningTokens = nil
 	}
 	writeJSON(w, http.StatusOK, response)
 }

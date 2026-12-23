@@ -2,6 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Contexta CLI Bridge HTTP contract v1",
   "x-authorization": "Bearer",
+  "x-version-header": {
+    "name": "Contexta-Bridge-Version",
+    "current": "2",
+    "description": "Responses always carry the current version. health.thinkingLevels and usage.reasoningTokens are returned only when the request sends version 2."
+  },
   "x-endpoints": {
     "health": {
       "method": "GET",
@@ -53,7 +58,12 @@
       "$ref": "#/$defs/metadata",
       "properties": {
         "mode": { "enum": ["exec", "acp", "print", "app-server"] },
-        "readiness": { "enum": ["ready", "cli_unavailable", "not_logged_in", "upstream_refused"] }
+        "readiness": { "enum": ["ready", "cli_unavailable", "not_logged_in", "upstream_refused"] },
+        "thinkingLevels": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["low", "medium", "high"] }
+        }
       },
       "required": ["readiness"],
       "unevaluatedProperties": false
@@ -95,7 +105,7 @@
         "prompt": { "type": "string", "pattern": "\\S" },
         "model": { "$ref": "#/$defs/model" },
         "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
-        "thinkingMode": { "enum": ["default", "disabled"] },
+        "thinkingMode": { "enum": ["default", "disabled", "low", "medium", "high"] },
         "outputSchema": {
           "type": "object",
           "$ref": "https://json-schema.org/draft/2020-12/schema"
@@ -110,6 +120,11 @@
         "inputTokens": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
         "outputTokens": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
         "cacheReadTokens": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reasoningTokens": {
           "type": ["integer", "null"],
           "minimum": 0,
           "maximum": 9007199254740991
@@ -150,6 +165,7 @@
             "METHOD_NOT_ALLOWED",
             "REQUEST_TOO_LARGE",
             "UNKNOWN_MODEL",
+            "UNSUPPORTED_THINKING_LEVEL",
             "CLI_UNAVAILABLE",
             "NOT_LOGGED_IN",
             "UPSTREAM_AUTH_FAILED",

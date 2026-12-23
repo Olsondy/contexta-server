@@ -178,6 +178,7 @@ describe('governed content generation Provider', () => {
             cacheTokens: null,
             cacheReadTokens: null,
             cacheWriteTokens: null,
+            reasoningTokens: null,
           },
           responseModel: 'resolved-content-model',
         }
@@ -252,6 +253,7 @@ describe('governed content generation Provider', () => {
             cacheTokens: null,
             cacheReadTokens: null,
             cacheWriteTokens: null,
+            reasoningTokens: null,
           },
           responseModel: 'content-model-v1',
         }
@@ -340,31 +342,74 @@ describe('governed content generation Provider', () => {
   })
 
   it.each([
-    { thinking: 'disabled' as const, effort: 'none' },
     { thinking: undefined, effort: undefined },
+    { thinking: 'disabled' as const, effort: 'none' },
+    { thinking: 'low' as const, effort: 'low' },
+    { thinking: 'high' as const, effort: 'high' },
   ])(
-    'sends reasoning_effort only when the frozen route turns thinking off ($thinking)',
-    async (route) => {
-      const fetcher = vi.fn<typeof fetch>(async () =>
-        Response.json({
-          id: 'chatcmpl-thinking',
-          object: 'chat.completion',
-          created: 0,
-          model: 'deepseek/deepseek-flash',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '{}' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 12, completion_tokens: 2, total_tokens: 14 },
-        }),
-      )
-      vi.stubGlobal('fetch', fetcher)
-      try {
-        await new GovernedContentGenerationProvider({
-          loadFrozenProvider: async () => frozenProvider(),
+    'sends the frozen thinking level in each OpenAI protocol ($thinking)',
+    async ({ thinking, effort }) => {
+      const invoke = async (protocol: 'openai-compatible' | 'openai-responses', body: unknown) => {
+        const fetcher = vi.fn<typeof fetch>(async () => Response.json(body))
+        vi.stubGlobal('fetch', fetcher)
+        const frozen = frozenProvider()
+        const result = await new GovernedContentGenerationProvider({
+          loadFrozenProvider: async () => ({
+            ...frozen,
+            provider: { ...frozen.provider, protocol },
+          }),
           decryptApiKey: () => 'test-key',
-        }).generate({ ...request(), ...(route.thinking ? { thinking: route.thinking } : {}) }, {})
-        const sent = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))
-        expect(sent.reasoning_effort).toBe(route.effort)
+        }).generate({ ...request(), protocol, ...(thinking ? { thinking } : {}) }, {})
+        return { result, sent: JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) }
+      }
+      const chatUsage = { prompt_tokens: 12, completion_tokens: 9, total_tokens: 21 }
+      const chatBody = (usage: object) => ({
+        id: 'chatcmpl-thinking',
+        object: 'chat.completion',
+        created: 0,
+        model: 'deepseek/deepseek-flash',
+        choices: [
+          { index: 0, message: { role: 'assistant', content: '{}' }, finish_reason: 'stop' },
+        ],
+        usage,
+      })
+      try {
+        const chat = await invoke('openai-compatible', chatBody(chatUsage))
+        expect(chat.sent.reasoning_effort).toBe(effort)
+        // The SDK turns a missing figure into 0; only a reported 0 may be recorded as one.
+        expect(chat.result.usage.reasoningTokens).toBeNull()
+        for (const reasoning_tokens of [0, 7]) {
+          const reported = await invoke(
+            'openai-compatible',
+            chatBody({ ...chatUsage, completion_tokens_details: { reasoning_tokens } }),
+          )
+          expect(reported.result.usage.reasoningTokens).toBe(reasoning_tokens)
+        }
+        const responses = await invoke('openai-responses', {
+          id: 'resp-thinking',
+          object: 'response',
+          created_at: 0,
+          status: 'completed',
+          model: 'relay/some-model',
+          output: [
+            {
+              type: 'message',
+              id: 'msg-1',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: '{}', annotations: [] }],
+            },
+          ],
+          usage: {
+            input_tokens: 12,
+            output_tokens: 9,
+            total_tokens: 21,
+            output_tokens_details: { reasoning_tokens: 5 },
+          },
+        })
+        expect(responses.sent.reasoning?.effort).toBe(effort)
+        expect(responses.sent.store).toBe(false)
+        expect(responses.result.usage.reasoningTokens).toBe(5)
       } finally {
         vi.unstubAllGlobals()
       }
@@ -557,6 +602,49 @@ describe('CLI Bridge generation transport', () => {
       }),
     }
   }
+
+  it('passes a thinking level and records the reasoning tokens a new Bridge returns', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({ ...result, usage: { ...result.usage, reasoningTokens: 6 } }),
+    )
+    const answer = await bridgeProvider(fetcher).provider.generate(
+      { ...request(), protocol: 'cli-bridge', thinking: 'high' },
+      {},
+    )
+    const init = fetcher.mock.calls[0]?.[1]
+    expect(new Headers(init?.headers).get('contexta-bridge-version')).toBe('2')
+    expect(JSON.parse(String(init?.body)).thinkingMode).toBe('high')
+    expect(answer.usage.reasoningTokens).toBe(6)
+  })
+
+  it('names the cause when a Bridge cannot use the thinking level', async () => {
+    const generate = (thinking: 'high' | undefined, code: string, headers?: HeadersInit) =>
+      bridgeProvider(async () =>
+        Response.json({ code, message: 'refused' }, { status: 400, headers }),
+      ).provider.generate(
+        { ...request(), protocol: 'cli-bridge', ...(thinking ? { thinking } : {}) },
+        {},
+      )
+    const unsupported = {
+      category: 'rejected',
+      retryable: false,
+      message: expect.stringContaining('thinking level'),
+    }
+    const current = { 'contexta-bridge-version': '2' }
+    await expect(generate('high', 'INVALID_REQUEST')).rejects.toMatchObject(unsupported)
+    await expect(generate('high', 'UNSUPPORTED_THINKING_LEVEL', current)).rejects.toMatchObject(
+      unsupported,
+    )
+    // A current Bridge passing on the supplier's own refusal is not a version problem.
+    for (const refused of [
+      generate('high', 'INVALID_REQUEST', current),
+      generate(undefined, 'INVALID_REQUEST'),
+    ])
+      await expect(refused).rejects.toMatchObject({
+        category: 'rejected',
+        message: 'CLI Bridge rejected the request or credentials',
+      })
+  })
 
   it('routes a frozen repair with its thinking mode, deadline, response and usage', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(result))

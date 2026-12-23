@@ -150,7 +150,8 @@
 - `{{purpose}}` 给出当前用途的名称和说明，不含用途码；学习目标、难度、场景与共用规则经 `{{scheme}}` 出现一次。其他用途的要求不进入该 Run，执行 Prompt 不含来源。
 - `{{difficultyGuide}}` 说明当前用途冻结的难度：由代码持有，只渲染通用要求和当前级别（[ADR 0121](../decisions/0121-describe-purpose-difficulty-levels-in-the-generation-prompt.md)，[difficulty-guide.ts](../../src/modules/content/generation/difficulty-guide.ts)）。
 - `{{creationCard}}` 放置本词创作卡（见下）。冻结模板缺少这两个变量时，渲染器把内容追加到末尾。
-- 按指定模型执行的内容生成温度固定为 0.7，推理模型可能忽略。单个模型可关闭思考模式（`thinking_mode = disabled`），建批次时冻结为 `routingSnapshot.content.thinking`，重试沿用；OpenAI 兼容 Chat 调用据此发送 `reasoning_effort: "none"`，其他协议忽略。
+- 按指定模型执行的内容生成温度固定为 0.7，推理模型可能忽略。单个模型可设置思考等级（`thinking_mode`：默认、关闭、低、中、高），建批次时非默认值冻结为 `routingSnapshot.content.thinking`，重试沿用。OpenAI 兼容 Chat 发送 `reasoning_effort`，Responses 发送 `reasoning.effort`，关闭对应 `none`；`cli-bridge` 的 Codex 只提供默认、低、中、高。Antigravity 的等级包含在模型 ID 中，与 Anthropic 协议一样不提供此设置。可选范围由 [thinking-modes.ts](../../src/modules/content/generation/thinking-modes.ts) 决定。默认不发送任何字段，由上游决定。
+- Provider Call 记录本次的思考等级与 `reasoning_tokens`。思考 Token 已包含在输出 Token 中，不重复计入总量或费用；上游未报告时记为空，不记为 0。
 
 ### 创作卡
 

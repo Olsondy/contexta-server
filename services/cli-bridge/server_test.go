@@ -146,6 +146,19 @@ func (f *fixture) check(t *testing.T, endpoint string, response *http.Response, 
 	return value.(map[string]any)
 }
 
+// sendV2 sends the contract version header the Worker uses.
+func (f *fixture) sendV2(t *testing.T, endpoint string, body any, status int) map[string]any {
+	t.Helper()
+	req := f.request(t.Context(), endpoint, f.cfg.token, body)
+	req.Header.Set(contractVersionHeader, contractVersion)
+	response, err := f.http.Client().Do(req)
+	requireNoError(t, err)
+	if response.Header.Get(contractVersionHeader) != contractVersion {
+		t.Fatal("missing contract version in the response")
+	}
+	return f.check(t, endpoint, response, status)
+}
+
 func input(prompt string, timeout time.Duration) map[string]any {
 	return map[string]any{
 		"system": "System policy", "prompt": prompt, "model": "fake-model",
@@ -178,7 +191,7 @@ func TestHealthModelsAndAuthorization(t *testing.T) {
 	if result := f.send(t, "generate", f.cfg.token, request, http.StatusBadRequest); result["code"] != "UNKNOWN_MODEL" {
 		t.Fatalf("unexpected error: %v", result)
 	}
-	request["thinkingMode"] = "high"
+	request["thinkingMode"] = "maximum"
 	f.send(t, "generate", f.cfg.token, request, http.StatusBadRequest)
 	assertNeverCalled(t, f, "unknown model")
 }

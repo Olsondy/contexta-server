@@ -1,0 +1,3 @@
+ALTER TABLE "generation_model_versions" DROP CONSTRAINT "generation_model_versions_thinking_mode";--> statement-breakpoint
+ALTER TABLE "generation_provider_calls" ADD COLUMN "reasoning_tokens" integer;--> statement-breakpoint
+ALTER TABLE "generation_model_versions" ADD CONSTRAINT "generation_model_versions_thinking_mode" CHECK ("generation_model_versions"."thinking_mode" in ('default', 'disabled', 'low', 'medium', 'high'));

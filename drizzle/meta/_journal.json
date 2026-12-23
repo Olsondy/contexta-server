@@ -127,6 +127,13 @@
       "when": 1797945176284,
       "tag": "0017_provider_max_concurrent_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798007942208,
+      "tag": "0018_thinking_levels_and_reasoning_tokens",
+      "breakpoints": true
     }
   ]
 }

@@ -235,6 +235,7 @@ export async function recordConversationTraceProviderResponse(input: {
     outputTokens: number | null
     cacheReadTokens: number | null
     cacheWriteTokens: number | null
+    reasoningTokens: number | null
     costMicros: number | null
     costCurrency: string | null
     costSource: 'estimated' | 'unknown'

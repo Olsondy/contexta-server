@@ -576,7 +576,7 @@ export function createGenerationPersistenceCallbacks(
             promptBundleVersionId: claim.input.promptSnapshot.promptBundleVersionId,
             renderedPromptHash: actualRenderedHash,
             expectedSchemaVersion: request.expectedSchema,
-            metadata: reservation,
+            metadata: { ...reservation, thinkingMode: request.thinking ?? 'default' },
           })
           return true
         })
@@ -610,6 +610,7 @@ export function createGenerationPersistenceCallbacks(
             cacheTokens: result.usage.cacheTokens,
             cacheReadTokens: result.usage.cacheReadTokens,
             cacheWriteTokens: result.usage.cacheWriteTokens,
+            reasoningTokens: result.usage.reasoningTokens,
             costMicros: result.billedCostMicros,
             costCurrency: result.billedCurrency,
             costSource: result.costSource,
@@ -620,7 +621,11 @@ export function createGenerationPersistenceCallbacks(
             finishReason: result.finishReason,
             errorCategory: identityMatches ? null : 'provider_identity_mismatch',
             errorRetryable: identityMatches ? null : false,
-            metadata: { ...result.metadata, ...reservation },
+            metadata: {
+              ...result.metadata,
+              ...reservation,
+              thinkingMode: call.request.thinking ?? 'default',
+            },
             startedAt: new Date(result.startedAt),
             completedAt: new Date(result.completedAt),
           })

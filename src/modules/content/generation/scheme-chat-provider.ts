@@ -7,6 +7,7 @@ import {
 } from '@/modules/content/generation/agent-turn-prompt'
 import { createGovernedLanguageModel } from '@/modules/content/generation/llm-model'
 import { presentContentOperationsFact } from '@/modules/content/generation/operator-presentation'
+import { reportedReasoningTokens } from '@/modules/content/generation/reasoning-usage'
 import {
   type SchemeAgentAnalysis,
   type SchemeAgentToolActivity,
@@ -77,6 +78,7 @@ export type SchemeProviderInvocation = {
     outputTokens: number | null
     cacheReadTokens: number | null
     cacheWriteTokens: number | null
+    reasoningTokens: number | null
     finishReason: string | null
   }>
   inputTokens: number | null
@@ -106,6 +108,7 @@ export type SchemeProviderInvocationObserver = {
       outputTokens: number | null
       cacheReadTokens: number | null
       cacheWriteTokens: number | null
+      reasoningTokens: number | null
       finishReason: string | null
       latencyMs: number
       snapshot?: unknown
@@ -673,6 +676,7 @@ class AiSdkSchemeDesignAgentProvider implements SchemeDesignAgentProvider {
         outputTokens: step.usage.outputTokens ?? null,
         cacheReadTokens: step.usage.inputTokenDetails.cacheReadTokens ?? null,
         cacheWriteTokens: step.usage.inputTokenDetails.cacheWriteTokens ?? null,
+        reasoningTokens: reportedReasoningTokens(step.usage),
         finishReason: step.finishReason ?? null,
         latencyMs: step.performance.responseTimeMs,
         snapshot: {
@@ -708,6 +712,7 @@ class AiSdkSchemeDesignAgentProvider implements SchemeDesignAgentProvider {
         outputTokens: step.usage?.outputTokens ?? null,
         cacheReadTokens: step.usage?.inputTokenDetails?.cacheReadTokens ?? null,
         cacheWriteTokens: step.usage?.inputTokenDetails?.cacheWriteTokens ?? null,
+        reasoningTokens: reportedReasoningTokens(step.usage ?? {}),
         finishReason: step.finishReason ?? null,
       })),
       latencyMs: Date.now() - startedAt,

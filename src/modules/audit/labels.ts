@@ -95,7 +95,7 @@ const actionLabels: Record<string, string> = {
   'generation.provider.enabled': '启用模型供应商',
   'generation.provider.disabled': '停用模型供应商',
   'generation.provider.archived': '删除模型供应商',
-  'generation.model.thinking_updated': '更改模型思考模式',
+  'generation.model.thinking_updated': '更改模型思考等级',
   'generation.provider_api_key.updated': '更换供应商密钥',
   'generation.provider_connection.checked': '检查供应商连接',
   'generation.model_version.created': '添加模型',

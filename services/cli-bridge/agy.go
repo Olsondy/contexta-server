@@ -390,9 +390,10 @@ type agySession struct {
 type agyTurn struct {
 	StopReason string `json:"stopReason"`
 	Usage      struct {
-		Input  *int64 `json:"inputTokens"`
-		Output *int64 `json:"outputTokens"`
-		Cached *int64 `json:"cachedReadTokens"`
+		Input    *int64 `json:"inputTokens"`
+		Output   *int64 `json:"outputTokens"`
+		Cached   *int64 `json:"cachedReadTokens"`
+		Thinking *int64 `json:"thoughtTokens"`
 	} `json:"usage"`
 }
 
@@ -468,7 +469,7 @@ func (e *agyEngine) runACP(ctx context.Context, work workspace, binary string, r
 	if err != nil || strings.TrimSpace(text.String()) == "" || turn.StopReason != "end_turn" {
 		return generateResponse{}, agyFailure(ctx, err)
 	}
-	return generateResponse{Text: text.String(), Usage: usage{turn.Usage.Input, turn.Usage.Output, turn.Usage.Cached}, mode: "acp"}, nil
+	return generateResponse{Text: text.String(), Usage: usage{turn.Usage.Input, turn.Usage.Output, turn.Usage.Cached, turn.Usage.Thinking}, mode: "acp"}, nil
 }
 
 func (s agySession) noThinkingOption() string {
@@ -556,9 +557,10 @@ func (e *agyEngine) runPrint(ctx context.Context, work workspace, binary string,
 		Status string `json:"status"`
 		Text   string `json:"response"`
 		Usage  struct {
-			Input  *int64 `json:"input_tokens"`
-			Output *int64 `json:"output_tokens"`
-			Cached *int64 `json:"cache_read_tokens"`
+			Input    *int64 `json:"input_tokens"`
+			Output   *int64 `json:"output_tokens"`
+			Cached   *int64 `json:"cache_read_tokens"`
+			Thinking *int64 `json:"thinking_tokens"`
 		} `json:"usage"`
 	}
 	parseErr := json.Unmarshal(output.stdout, &result)
@@ -569,7 +571,7 @@ func (e *agyEngine) runPrint(ctx context.Context, work workspace, binary string,
 	if parseErr != nil || result.Status != "SUCCESS" || strings.TrimSpace(result.Text) == "" {
 		return generateResponse{}, agyFailure(ctx, nil)
 	}
-	return generateResponse{Text: result.Text, Usage: usage{result.Usage.Input, result.Usage.Output, result.Usage.Cached}, mode: "print"}, nil
+	return generateResponse{Text: result.Text, Usage: usage{result.Usage.Input, result.Usage.Output, result.Usage.Cached, result.Usage.Thinking}, mode: "print"}, nil
 }
 
 func agyFailure(ctx context.Context, err error) *apiError {

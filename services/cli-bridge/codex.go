@@ -33,10 +33,24 @@ type generateRequest struct {
 	OutputSchema json.RawMessage `json:"outputSchema"`
 }
 
+// codexEffort is empty when Codex should use the model's default effort.
+func (r generateRequest) codexEffort() string {
+	switch r.ThinkingMode {
+	case "default":
+		return ""
+	case "disabled":
+		return "none"
+	default:
+		return r.ThinkingMode
+	}
+}
+
 type usage struct {
 	InputTokens     *int64 `json:"inputTokens"`
 	OutputTokens    *int64 `json:"outputTokens"`
 	CacheReadTokens *int64 `json:"cacheReadTokens"`
+	// Omitted when the CLI does not report it, and for callers on contract version 1.
+	ReasoningTokens *int64 `json:"reasoningTokens,omitempty"`
 }
 
 type metadata struct {
@@ -197,8 +211,8 @@ func (e codexEngine) prepareCall(work workspace, request generateRequest, answer
 	if e.cfg.authMode == cliLoginMode {
 		args = append(args, "--ignore-user-config", "-c", `cli_auth_credentials_store="file"`)
 	}
-	if request.ThinkingMode == "disabled" {
-		args = append(args, "-c", `model_reasoning_effort="none"`)
+	if effort := request.codexEffort(); effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+tomlString(effort))
 	}
 	if request.OutputSchema != nil {
 		schemaFile := filepath.Join(work.root, "output-schema.json")
@@ -326,9 +340,10 @@ func readEvents(stdout []byte) (usage, string) {
 				Message string `json:"message"`
 			} `json:"error"`
 			Usage struct {
-				Input  *int64 `json:"input_tokens"`
-				Output *int64 `json:"output_tokens"`
-				Cached *int64 `json:"cached_input_tokens"`
+				Input     *int64 `json:"input_tokens"`
+				Output    *int64 `json:"output_tokens"`
+				Cached    *int64 `json:"cached_input_tokens"`
+				Reasoning *int64 `json:"reasoning_output_tokens"`
 			} `json:"usage"`
 		}
 		if err := json.Unmarshal(line, &event); err != nil {
@@ -339,6 +354,7 @@ func readEvents(stdout []byte) (usage, string) {
 			sumUsage(&tokens.InputTokens, event.Usage.Input)
 			sumUsage(&tokens.OutputTokens, event.Usage.Output)
 			sumUsage(&tokens.CacheReadTokens, event.Usage.Cached)
+			sumUsage(&tokens.ReasoningTokens, event.Usage.Reasoning)
 		case "error":
 			lastFailure = event.Message
 		case "turn.failed":

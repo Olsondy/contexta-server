@@ -39,6 +39,7 @@ func fakeCodexApp(dir string) {
 				BaseInstructions string
 				Ephemeral        bool
 				Input            []struct{ Text string }
+				Effort           string
 			}
 		}
 		must(json.Unmarshal(scanner.Bytes(), &message))
@@ -57,6 +58,7 @@ func fakeCodexApp(dir string) {
 			write("app-threads", thread)
 			answer(message.ID, map[string]any{"thread": map[string]any{"id": thread, "ephemeral": true}})
 		case "turn/start":
+			write("app-efforts", "effort="+message.Params.Effort)
 			turn := map[string]string{"id": "turn", "status": "completed"}
 			answer(message.ID, map[string]any{"turn": turn})
 			if strings.Contains(message.Params.Input[0].Text, "stuck") {
@@ -64,7 +66,7 @@ func fakeCodexApp(dir string) {
 				continue
 			}
 			event("item/completed", map[string]any{"threadId": thread, "item": map[string]string{"type": "agentMessage", "text": "app-server answer"}})
-			event("thread/tokenUsage/updated", map[string]any{"threadId": thread, "tokenUsage": map[string]any{"total": map[string]int{"inputTokens": 19}}})
+			event("thread/tokenUsage/updated", map[string]any{"threadId": thread, "tokenUsage": map[string]any{"total": map[string]int{"inputTokens": 19, "reasoningOutputTokens": 7}}})
 			event("turn/completed", map[string]any{"threadId": thread, "turn": turn})
 		case "turn/interrupt":
 			write("app-interrupt", thread)

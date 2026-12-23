@@ -1,6 +1,6 @@
 # ADR 0116：通过 CLI Bridge 接入只允许官方客户端的模型服务
 
-- 状态：已接受（用户 2026-12-15 确认，2026-12-16 修订）
+- 状态：已接受（用户 2026-12-15 确认，2026-12-16、2026-12-23 修订）
 - 日期：2026-12-15
 - 工单：[#358](https://github.com/Olsondy/contexta-server/issues/358)、[#382](https://github.com/Olsondy/contexta-server/issues/382)（本机运行隔离修订）
 - 关联：[ADR 0042](0042-use-proposal-conversation-model-for-content-generation.md)（确认卡选择内容生成模型）、[ADR 0059](0059-co-locate-stateless-local-tts-provider.md)（无业务状态的本地 Provider）、[ADR 0061](0061-select-one-tts-engine-per-provider-process.md)（每个 Provider 进程一个引擎）、[ADR 0063](0063-keep-model-answers-for-rejected-or-repaired-content-calls.md)（内容调用的解析与诊断记录）
@@ -76,6 +76,7 @@
 - 连接检查只确认技术可达：Bridge 可访问、CLI 可以执行、登录态或配置存在。引擎提供不计费的账号查询时一并检查（agy 使用 `agy models`）；上游是否接受实际生成请求，以第一次真实生成为准。模型列表来自 Bridge 的配置或引擎声明。CLI 不存在、未登录、上游拒绝分别返回可区分的错误码。
 - 生成接口接收 `system`、`prompt`、模型、超时时间和可选的输出 JSON Schema，返回最终文本、Token 用量和第 3 节的追溯信息。
 - 超时时间是端到端预算，包含在 Bridge 内排队的时间，不能超过 Worker 对这次调用的期限。Bridge 以请求本身的生命周期为准：Worker 断开或预算用完，这次调用就作废。
+- 契约版本（2026-12-23 修订）：服务端用请求头 `Contexta-Bridge-Version` 声明版本，Bridge 只向声明版本 2 的调用方返回新增字段，并在所有响应中带上自己的版本。这样服务端与 Bridge 可以按任意顺序升级。不支持所选思考等级的 Bridge（含旧版）返回 HTTP 400，归入 `rejected`，不会静默忽略。
 - 错误按 HTTP 状态归入现有分类：Bridge 不可达或 CLI 不可用为 `unavailable`，按第 9 节暂缓；上游限流为 `rate_limited`；上游鉴权失败，以及模型名不在 Bridge 配置中等请求错误（HTTP 400）为 `rejected`（不可重试）；超时为 `timeout`。
 - 并发由 Worker 控制：`cli-bridge` 模型服务的供应商并发上限默认 1，与 Bridge 的并发数一致。Worker 现有的并发名额在满额时会等待，不记失败、不扣重试次数。Bridge 自身的上限只用于多个 Worker 共用一个 Bridge 的情况；超出时在 Bridge 内排队等待，不以“忙碌”直接报错，避免被当成上游限流而消耗重试次数。排队中的请求一旦作废（Worker 断开或超时），立即移出队列，轮不到它时也不会再启动。
 
@@ -103,7 +104,7 @@ CLI 自带系统指令（编程助手人设），我们的 `system` 默认放不
 
 ### 8. 用量与计费记录
 
-Token 用量取自 CLI 的输出，CLI 未报告时记为空。订阅账号没有按量费用，价格目录可以不配置价格；没有供应商请求 ID，首字延迟记为空，不伪造。
+Token 用量（含思考 Token）取自 CLI 的输出，CLI 未报告时记为空。订阅账号没有按量费用，价格目录可以不配置价格；没有供应商请求 ID，首字延迟记为空，不伪造。
 
 ### 9. 管理端与方案确认的使用方式
 
@@ -111,7 +112,7 @@ Token 用量取自 CLI 的输出，CLI 未报告时记为空。订阅账号没�
 
 - **接入模型供应商（[#384](https://github.com/Olsondy/contexta-server/issues/384)）**：抽屉预选当前模型供应商页签的接入方式。订阅通过供应商标志卡选择 Codex 或 Antigravity，预填供应商名称与本机服务地址，填写访问令牌后从服务提供的模型列表勾选。创建、编辑连接与连接检查均核对供应商与实际引擎。供应商选择保存在连接检查摘要中，编辑时仅提供名称、地址与令牌。订阅的能力仍按第 1 节锁定为内容生成。
 - **连接检查**：仍是一次点击。成功后沿用现有“列出模型 → 勾选模型”的流程，模型清单来自 Bridge；服务上显示 Bridge 上报的引擎、CLI 版本与账号标识。
-- **模型设置**：与 HTTP 模型相同。现有的思考模式（`default` / `disabled`）由 Bridge 换算为各 CLI 的推理强度参数；价格可以不配置。
+- **模型设置**：与 HTTP 模型相同。思考等级（2026-12-23 修订）：Codex 可选默认、低、中、高，由 Bridge 换算为 CLI 的推理强度参数；Codex 模型未声明可关闭思考，不提供“关闭”；agy 的等级包含在模型 ID 中，不提供此设置。保存等级时检查运行中的 Bridge 是否支持；价格可以不配置。
 - **方案对话**：Composer 只列出可对话的模型，CLI 模型不出现。方案对话由 Web 端驱动多轮流式输出和我们自己的工具，CLI 自带的 Agent 循环接不上这些工具，因此对话不走 CLI。
 - **方案确认**：沿用 ADR 0042 的现行规则：对话模型可用于内容生成时默认选中它，否则留空；运营可以在同一个下拉里改选任一可用的内容生成模型，CLI 模型与 HTTP 模型并列，靠名称区分。任务中心的“再次生成”同样可以改选 CLI 模型。
 - **Bridge 没有运行时**：方案确认照常成功，任务排队。Worker 调用时 Bridge 不可达或 CLI 不可用，任务暂缓并稍后重试，不消耗重试次数，做法与 TTS Provider 不可达时的暂缓一致；Bridge 恢复后自动继续。

@@ -179,8 +179,8 @@ func (e *codexAppEngine) runThread(ctx context.Context, work workspace, req gene
 		"threadId": thread.Thread.ID,
 		"input":    []map[string]any{{"type": "text", "text": req.Prompt, "text_elements": []any{}}},
 	}
-	if req.ThinkingMode == "disabled" {
-		params["effort"] = "none"
+	if effort := req.codexEffort(); effort != "" {
+		params["effort"] = effort
 	}
 	if len(req.OutputSchema) != 0 {
 		params["outputSchema"] = req.OutputSchema
@@ -272,12 +272,12 @@ func (r *codexAppResult) collect(msg rpcMessage) {
 		var params struct {
 			ThreadID   string
 			TokenUsage struct {
-				Total struct{ InputTokens, OutputTokens, CachedInputTokens *int64 }
+				Total struct{ InputTokens, OutputTokens, CachedInputTokens, ReasoningOutputTokens *int64 }
 			}
 		}
 		if json.Unmarshal(msg.Params, &params) == nil && params.ThreadID == r.threadID {
 			total := params.TokenUsage.Total
-			r.usage = usage{total.InputTokens, total.OutputTokens, total.CachedInputTokens}
+			r.usage = usage{total.InputTokens, total.OutputTokens, total.CachedInputTokens, total.ReasoningOutputTokens}
 		}
 	case "turn/completed":
 		var completed appTurn

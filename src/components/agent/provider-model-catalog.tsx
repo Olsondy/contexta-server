@@ -33,7 +33,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { LoadingButton } from '@/components/ui/loading-button'
-import { Switch } from '@/components/ui/switch'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -48,6 +54,10 @@ import { formatExactDateTime } from '@/lib/format'
 import type { ProviderGovernanceWorkbenchDto } from '@/modules/content/generation/governance-service'
 
 import { subscriptionVendors } from '@/modules/content/generation/subscription-vendors'
+import {
+  selectableThinkingModes,
+  thinkingModeLabels,
+} from '@/modules/content/generation/thinking-modes'
 
 type Provider = ProviderGovernanceWorkbenchDto['providers'][number]
 type Model = ProviderGovernanceWorkbenchDto['models'][number]
@@ -249,15 +259,7 @@ function ProviderActions({
   )
 }
 
-/**
- * Thinking on the chat protocol only: other protocols ignore the setting. Changing it affects
- * batches created afterwards, never runs already frozen.
- */
-/**
- * Thinking on the OpenAI-compatible chat protocol only, which sends `reasoning_effort: "none"` when
- * it is off. The CLI Bridge engines reject disabled thinking for their models, and the other
- * protocols ignore it. Changing it affects batches created afterwards, never runs already frozen.
- */
+/** Changing the level affects batches created afterwards, never runs already frozen. */
 function ModelThinking({
   provider,
   model,
@@ -271,26 +273,36 @@ function ModelThinking({
   pending: boolean
   run: RunAction
 }) {
-  if (provider.protocol !== 'openai-compatible') {
-    return <span className="text-muted-foreground">—</span>
-  }
-  const on = model.thinkingMode !== 'disabled'
-  if (!canWrite) return <span>{on ? '开启' : '关闭'}</span>
+  const label = thinkingModeLabels[model.thinkingMode]
+  if (!canWrite) return <span>{label}</span>
+  const modes = selectableThinkingModes(provider.protocol, provider.subscriptionVendor)
   return (
-    <Switch
-      checked={on}
+    <Select
+      value={model.thinkingMode}
       disabled={pending}
-      aria-label={`${model.supplierModelId} 思考模式`}
-      onCheckedChange={(checked) =>
+      items={modes.map((mode) => ({ value: mode, label: thinkingModeLabels[mode] }))}
+      onValueChange={(thinkingMode) => {
+        if (!thinkingMode || thinkingMode === model.thinkingMode) return
         run(() =>
           updateProviderModelThinkingAction({
             providerVersionId: provider.id,
             modelVersionId: model.id,
-            thinkingMode: checked ? 'default' : 'disabled',
+            thinkingMode,
           }),
         )
-      }
-    />
+      }}
+    >
+      <SelectTrigger size="sm" aria-label={`${model.supplierModelId} 思考等级`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {modes.map((mode) => (
+          <SelectItem key={mode} value={mode}>
+            {thinkingModeLabels[mode]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 
@@ -456,8 +468,8 @@ function ProviderList({
       {providers.map((provider) => {
         const models = data.models.filter((model) => model.providerVersionId === provider.id)
         const allowedHere = provider.allowedEnvironments.includes(data.environment)
-        // Subscription models think as their model variant decides; there is nothing to switch.
-        const thinkingColumn = provider.protocol !== 'cli-bridge'
+        const thinkingColumn =
+          selectableThinkingModes(provider.protocol, provider.subscriptionVendor).length > 0
         return (
           <Card
             key={provider.id}
@@ -579,7 +591,7 @@ function ProviderList({
                   <TableRow>
                     <TableHead>模型 ID</TableHead>
                     <TableHead className="w-24">状态</TableHead>
-                    {thinkingColumn ? <TableHead className="w-20">思考模式</TableHead> : null}
+                    {thinkingColumn ? <TableHead className="w-24">思考等级</TableHead> : null}
                     <TableHead className="w-44">预估输入 / 输出单价</TableHead>
                     {data.canWrite ? <TableHead className="w-20 text-right">操作</TableHead> : null}
                   </TableRow>

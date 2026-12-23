@@ -31,6 +31,8 @@ import { MockAgentContentGenerationProvider } from '@/modules/content/generation
 import { decryptProviderApiKey } from '@/modules/content/generation/provider-secret'
 import { type cliBridgeGenerateResponseSchema, generateThroughCliBridge } from './cli-bridge-client'
 import { isProviderUnreachableError } from './provider-reachability'
+import { reportedReasoningTokens } from './reasoning-usage'
+import type { ThinkingOverride } from './thinking-modes'
 
 type ProviderRow = typeof generationProviderVersions.$inferSelect
 type ModelRow = typeof generationModelVersions.$inferSelect
@@ -62,7 +64,7 @@ type StructuredContentInvocation = {
   maxOutputTokens: number
   temperature: number
   timeoutMs: number
-  thinking?: 'disabled'
+  thinking?: ThinkingOverride
   signal?: AbortSignal
   onResponseHeaders?: () => void
 }
@@ -96,6 +98,7 @@ type StructuredContentCompletion = {
     cacheReadTokens: number | null
     cacheWriteTokens: number | null
     cacheTokens: number | null
+    reasoningTokens: number | null
   }
   responseModel: string
   bridgeTrace?: z.infer<typeof cliBridgeGenerateResponseSchema>['trace']
@@ -200,6 +203,7 @@ function providerUsage(usage: LanguageModelUsage): StructuredContentCompletion['
       cacheReadTokens === null && cacheWriteTokens === null
         ? null
         : (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0),
+    reasoningTokens: reportedReasoningTokens(usage),
   }
 }
 
@@ -416,16 +420,25 @@ async function loadFrozenProvider(request: ProviderGenerationRequest): Promise<{
 }
 
 /**
- * Responses calls never store the conversation. A model version with thinking off sends
- * `reasoning_effort: "none"` on the chat protocol, which hybrid reasoning models such as DeepSeek
- * read as "answer without thinking".
+ * Responses calls never store the conversation. A frozen thinking override goes out as
+ * `reasoning_effort` on the chat protocol and `reasoning.effort` on Responses; `none` asks for an
+ * answer without thinking. The SDK drops the Responses field for model names it does not know as
+ * reasoning models, hence `forceReasoning`.
  */
 export function contentProviderOptions(
   invocation: Pick<StructuredContentInvocation, 'protocol' | 'thinking'>,
 ) {
-  if (invocation.protocol === 'openai-responses') return { openai: { store: false } }
-  if (invocation.protocol === 'openai-compatible' && invocation.thinking === 'disabled') {
-    return { openai: { reasoningEffort: 'none' as const } }
+  const reasoningEffort = invocation.thinking === 'disabled' ? 'none' : invocation.thinking
+  if (invocation.protocol === 'openai-responses') {
+    return {
+      openai: {
+        store: false,
+        ...(reasoningEffort ? { reasoningEffort, forceReasoning: true } : {}),
+      },
+    }
+  }
+  if (invocation.protocol === 'openai-compatible' && reasoningEffort) {
+    return { openai: { reasoningEffort } }
   }
   return undefined
 }
@@ -492,7 +505,8 @@ async function invokeStructuredContent(
       schemaValidated,
       supplierRequestId: result.response.id || null,
       finishReason: result.finishReason ?? null,
-      usage: providerUsage(result.usage),
+      // The run total drops the supplier's raw figures; there is only one step.
+      usage: providerUsage(result.steps.at(-1)?.usage ?? result.usage),
       responseModel: result.response.modelId || invocation.model,
     }
   } catch (error) {
@@ -580,7 +594,12 @@ export class GovernedContentGenerationProvider implements ContentGenerationAdapt
           schemaValidated: false,
           supplierRequestId: null,
           finishReason: null,
-          usage: { ...bridge.usage, cacheTokens: null, cacheWriteTokens: null },
+          usage: {
+            ...bridge.usage,
+            cacheTokens: null,
+            cacheWriteTokens: null,
+            reasoningTokens: bridge.usage.reasoningTokens ?? null,
+          },
           responseModel: request.model,
           bridgeTrace: bridge.trace,
         }

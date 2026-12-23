@@ -82,6 +82,12 @@ import {
   providerSubscriptionVendor,
   type SubscriptionVendor,
 } from './subscription-vendors'
+import {
+  isThinkingLevel,
+  selectableThinkingModes,
+  type ThinkingMode,
+  thinkingModes,
+} from './thinking-modes'
 
 type ValidationIssue = { code: string; path: string; message: string }
 
@@ -525,7 +531,7 @@ async function replaceProviderSettings(
   actor: ContentActor,
   tx: DbTransaction,
   removedModelVersionIds: readonly string[] = [],
-  thinkingModes: ReadonlyMap<string, 'default' | 'disabled'> = new Map(),
+  thinkingModes: ReadonlyMap<string, ThinkingMode> = new Map(),
   bridgeMetadata?: CliBridgeMetadata,
   /** The connection or environments changed too, so earlier validation no longer holds. */
   settingsChanged = false,
@@ -760,18 +766,47 @@ export async function removeProviderModel(rawInput: unknown, actor: ContentActor
 }
 
 /**
- * Turns a model's thinking off or back on. Like other catalog edits it appends a provider version;
- * batches already created keep the setting frozen in their runs.
+ * Sets how much a model thinks. Like other catalog edits it appends a provider version; batches
+ * already created keep the setting frozen in their runs. A level on a subscription model is checked
+ * against the running Bridge, since one built before levels would reject every call.
  */
-export async function updateProviderModelThinking(rawInput: unknown, actor: ContentActor) {
+export async function updateProviderModelThinking(
+  rawInput: unknown,
+  actor: ContentActor,
+  dependencies: { fetcher?: typeof fetch } = {},
+) {
   assertWrite(actor)
   const parsed = providerModelThinkingSchema.safeParse(rawInput)
-  if (!parsed.success) throw validationError('思考模式参数不正确', zodIssues(parsed.error))
+  if (!parsed.success) throw validationError('思考等级参数不正确', zodIssues(parsed.error))
+  const { thinkingMode } = parsed.data
+  const [row] = await db
+    .select()
+    .from(generationProviderVersions)
+    .where(eq(generationProviderVersions.id, parsed.data.providerVersionId))
+    .limit(1)
+  // Versions are append-only, so the protocol, address and token checked here cannot change.
+  const stored = assertProviderManageable(row)
+  const vendor = providerSubscriptionVendor(stored)
+  if (
+    thinkingMode !== 'default' &&
+    !selectableThinkingModes(stored.protocol, vendor).includes(thinkingMode)
+  )
+    throw validationError('该模型不支持所选思考等级')
+  if (stored.protocol === 'cli-bridge' && isThinkingLevel(thinkingMode)) {
+    const check = await inspectCliBridge(
+      {
+        baseUrl: stored.baseUrl,
+        apiKey: decryptStoredProviderApiKey(stored.encryptedApiKey),
+      },
+      dependencies.fetcher,
+      vendor,
+    )
+    if (check.status === 'failed') throw validationError(check.errorMessage)
+    if (!check.thinkingLevels.includes(thinkingMode))
+      throw validationError('当前订阅服务版本不支持思考等级，请升级后重试')
+  }
   return db.transaction(async (tx) => {
-    const provider = await currentProviderForManagement(parsed.data.providerVersionId, tx)
-    // Only the chat protocol turns thinking off; the Bridge engines reject it and fail the call.
-    if (parsed.data.thinkingMode === 'disabled' && provider.protocol !== 'openai-compatible')
-      throw validationError('该协议不支持关闭思考模式')
+    const provider = await currentProviderForManagement(stored.id, tx)
     const result = await replaceProviderSettings(
       {
         providerVersionId: provider.id,
@@ -3038,6 +3073,7 @@ export async function listProviderCalls(rawFilter: unknown, actor: ContentActor)
         sourceId: row.sourceId ?? row.generationRunId ?? 'legacy-provider-call',
         supplierRequestId: maskSupplierRequestId(row.supplierRequestId),
         metadata: {},
+        thinkingMode: thinkingModes.find((mode) => mode === row.metadata.thinkingMode) ?? null,
         startedAt: row.startedAt.toISOString(),
         completedAt: row.completedAt?.toISOString() ?? null,
         traceStepId: related.traceStepId,

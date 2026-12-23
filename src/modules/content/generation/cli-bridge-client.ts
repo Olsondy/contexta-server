@@ -9,6 +9,7 @@ import {
   subscriptionVendorSchema,
   subscriptionVendors,
 } from './subscription-vendors'
+import { isThinkingLevel, type ThinkingMode, thinkingLevels } from './thinking-modes'
 
 export const cliBridgeMetadataSchema = z.strictObject({
   engine: subscriptionVendorSchema,
@@ -20,11 +21,18 @@ export const cliBridgeMetadataSchema = z.strictObject({
 const healthSchema = cliBridgeMetadataSchema.extend({
   readiness: z.enum(['ready', 'cli_unavailable', 'not_logged_in', 'upstream_refused']),
   mode: z.enum(['exec', 'acp', 'print', 'app-server']).optional(),
+  /** Absent on Bridges built before thinking levels and on engines without them. */
+  thinkingLevels: z.array(z.enum(thinkingLevels)).optional(),
 })
 
 const modelsSchema = z.strictObject({
   models: z.array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/u)).min(1),
 })
+
+// A Bridge returns fields added in contract version 2 only to callers that ask for them. Bridges
+// built before it ignore the request header and send none back.
+const CONTRACT_VERSION_HEADER = 'contexta-bridge-version'
+const CONTRACT_VERSION = '2'
 
 export type CliBridgeMetadata = z.infer<typeof cliBridgeMetadataSchema>
 
@@ -66,7 +74,10 @@ export async function inspectCliBridge(
 ) {
   const origin = cliBridgeBaseUrl(connection.baseUrl)
   const init = {
-    headers: { authorization: `Bearer ${connection.apiKey}` },
+    headers: {
+      authorization: `Bearer ${connection.apiKey}`,
+      [CONTRACT_VERSION_HEADER]: CONTRACT_VERSION,
+    },
     signal: AbortSignal.timeout(30_000),
     cache: 'no-store',
     redirect: 'error',
@@ -93,8 +104,13 @@ export async function inspectCliBridge(
     if (catalog.status === 403) return failed('CLI_BRIDGE_UPSTREAM_REFUSED')
     const models = modelsSchema.safeParse(await catalog.json().catch(() => null))
     if (!catalog.ok || !models.success) return failed('CLI_BRIDGE_INVALID_RESPONSE')
-    const { readiness: _readiness, mode: _mode, ...metadata } = health.data
-    return { status: 'passed' as const, metadata, modelIds: [...new Set(models.data.models)] }
+    const { readiness: _readiness, mode: _mode, thinkingLevels = [], ...metadata } = health.data
+    return {
+      status: 'passed' as const,
+      metadata,
+      modelIds: [...new Set(models.data.models)],
+      thinkingLevels,
+    }
   } catch {
     return failed('CLI_BRIDGE_UNREACHABLE')
   }
@@ -108,6 +124,7 @@ export const cliBridgeGenerateResponseSchema = z.strictObject({
     inputTokens: tokenCountSchema,
     outputTokens: tokenCountSchema,
     cacheReadTokens: tokenCountSchema,
+    reasoningTokens: tokenCountSchema.optional(),
   }),
   trace: cliBridgeMetadataSchema.extend({
     cliVersion: z.string().min(1),
@@ -125,7 +142,7 @@ type BridgeRequest = {
   model: string
   system: string
   prompt: string
-  thinkingMode: 'default' | 'disabled'
+  thinkingMode: ThinkingMode
   timeoutMs: number
   signal?: AbortSignal
 }
@@ -150,6 +167,7 @@ export async function generateThroughCliBridge(request: BridgeRequest, fetcher: 
       headers: {
         authorization: `Bearer ${request.apiKey}`,
         'content-type': 'application/json',
+        [CONTRACT_VERSION_HEADER]: CONTRACT_VERSION,
       },
       body: JSON.stringify({
         model: request.model,
@@ -176,6 +194,12 @@ export async function generateThroughCliBridge(request: BridgeRequest, fetcher: 
     const code = bridgeErrorSchema.safeParse(raw).data?.code
     if (response.status === 504 || response.status === 408) throw generationError('timeout')
     if (response.status === 429) throw generationError('rate_limited')
+    if (
+      response.status === 400 &&
+      isThinkingLevel(request.thinkingMode) &&
+      (code === 'UNSUPPORTED_THINKING_LEVEL' || !response.headers.has(CONTRACT_VERSION_HEADER))
+    )
+      throw generationError('thinking_unsupported')
     if (code === 'NOT_LOGGED_IN' || (response.status >= 400 && response.status < 500))
       throw generationError('rejected')
     if (code === 'UPSTREAM_FAILED') throw generationError('invalid_response')
@@ -187,14 +211,36 @@ export async function generateThroughCliBridge(request: BridgeRequest, fetcher: 
 }
 
 const generationFailures = {
-  cancelled: { message: 'CLI Bridge call was cancelled', retryable: false },
-  timeout: { message: 'CLI Bridge call timed out', retryable: true },
-  rate_limited: { message: 'CLI Bridge upstream rate limited the call', retryable: true },
-  rejected: { message: 'CLI Bridge rejected the request or credentials', retryable: false },
-  invalid_response: { message: 'CLI Bridge returned an invalid response', retryable: false },
-  unavailable: { message: 'CLI Bridge or its CLI is unavailable', retryable: true },
+  thinking_unsupported: {
+    category: 'rejected',
+    message:
+      'CLI Bridge does not support the selected thinking level; upgrade it or use the default',
+    retryable: false,
+  },
+  cancelled: { category: 'cancelled', message: 'CLI Bridge call was cancelled', retryable: false },
+  timeout: { category: 'timeout', message: 'CLI Bridge call timed out', retryable: true },
+  rate_limited: {
+    category: 'rate_limited',
+    message: 'CLI Bridge upstream rate limited the call',
+    retryable: true,
+  },
+  rejected: {
+    category: 'rejected',
+    message: 'CLI Bridge rejected the request or credentials',
+    retryable: false,
+  },
+  invalid_response: {
+    category: 'invalid_response',
+    message: 'CLI Bridge returned an invalid response',
+    retryable: false,
+  },
+  unavailable: {
+    category: 'unavailable',
+    message: 'CLI Bridge or its CLI is unavailable',
+    retryable: true,
+  },
 } as const
 
-function generationError(category: keyof typeof generationFailures, unreachable = false) {
-  return new ProviderGenerationError({ category, ...generationFailures[category], unreachable })
+function generationError(failure: keyof typeof generationFailures, unreachable = false) {
+  return new ProviderGenerationError({ ...generationFailures[failure], unreachable })
 }

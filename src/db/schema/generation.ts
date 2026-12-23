@@ -670,6 +670,8 @@ export const generationProviderCalls = pgTable(
     cacheTokens: integer('cache_tokens'),
     cacheReadTokens: integer('cache_read_tokens'),
     cacheWriteTokens: integer('cache_write_tokens'),
+    // Part of output_tokens; null when the supplier did not report it.
+    reasoningTokens: integer('reasoning_tokens'),
     costMicros: bigint('cost_micros', { mode: 'number' }),
     costCurrency: text('cost_currency'),
     costSource: generationCostSource('cost_source').notNull().default('unknown'),

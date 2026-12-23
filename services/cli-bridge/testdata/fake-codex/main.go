@@ -123,6 +123,6 @@ func generate(fixture, exe string) {
 	}
 	must(os.WriteFile(output, []byte("fake answer"), 0600))
 	if call.Prompt != "no usage" {
-		fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":12,"output_tokens":5}}`)
+		fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":12,"output_tokens":5,"reasoning_output_tokens":3}}`)
 	}
 }

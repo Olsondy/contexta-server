@@ -5,6 +5,7 @@ import {
   frozenThemeOwnershipSchema,
   frozenThemeOwnershipV2Schema,
 } from './approved-scheme-contracts'
+import { thinkingOverrides } from './thinking-modes'
 
 const nonEmptyText = z.string().trim().min(1)
 const versionId = z.string().trim().min(1).max(120)
@@ -53,7 +54,7 @@ const stageRoutingSnapshotSchema = z.strictObject({
   temperature: z.number().min(0).max(2),
   timeoutMs: z.number().int().positive().max(300_000),
   maxOutputTokens: z.number().int().positive(),
-  thinking: z.literal('disabled').optional(),
+  thinking: z.enum(thinkingOverrides).optional(),
 })
 
 const generationWordSchema = z.strictObject({

@@ -13,6 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import type { AgentPromptPackOperations } from '@/modules/content/generation/agent-configuration-contracts'
+import type { ThinkingMode } from '@/modules/content/generation/thinking-modes'
 import { adminUsers } from './auth'
 
 export const generationEnvironment = pgEnum('generation_environment', [
@@ -148,11 +149,8 @@ export const generationModelVersions = pgTable(
     displayName: text('display_name').notNull(),
     contextWindowTokens: integer('context_window_tokens').notNull(),
     maxOutputTokens: integer('max_output_tokens').notNull(),
-    /** `disabled` asks a hybrid reasoning model to answer without thinking first. */
-    thinkingMode: text('thinking_mode')
-      .$type<'default' | 'disabled'>()
-      .notNull()
-      .default('default'),
+    /** `default` leaves thinking to the model; `disabled` asks for an answer without it. */
+    thinkingMode: text('thinking_mode').$type<ThinkingMode>().notNull().default('default'),
     capabilities: jsonb('capabilities').$type<GenerationModelCapabilities>().notNull(),
     allowedOperations: jsonb('allowed_operations').$type<string[]>().notNull(),
     allowedEnvironments: jsonb('allowed_environments').$type<string[]>().notNull(),
@@ -191,7 +189,7 @@ export const generationModelVersions = pgTable(
     check('generation_model_versions_positive_version', sql`${table.version} > 0`),
     check(
       'generation_model_versions_thinking_mode',
-      sql`${table.thinkingMode} in ('default', 'disabled')`,
+      sql`${table.thinkingMode} in ('default', 'disabled', 'low', 'medium', 'high')`,
     ),
     check(
       'generation_model_versions_token_limits',

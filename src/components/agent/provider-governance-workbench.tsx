@@ -82,6 +82,7 @@ import type {
   ProviderGovernanceWorkbenchDto,
 } from '@/modules/content/generation/governance-service'
 import { providerCallDateTimeInput } from '@/modules/content/generation/provider-call-filters'
+import { thinkingModeLabels } from '@/modules/content/generation/thinking-modes'
 
 type GovernanceKind = 'provider' | 'model' | 'prompt' | 'routing' | 'price'
 
@@ -774,6 +775,15 @@ function CallDetails({
     ['模型 ID', call.model],
     ['总 Token', totalTokens(call)?.toLocaleString() ?? '未知'],
     ['输入 / 输出 Token', `${call.inputTokens ?? '未知'} / ${call.outputTokens ?? '未知'}`],
+    ['思考 Token', call.reasoningTokens?.toLocaleString() ?? '未知'],
+    ...(call.sourceType === 'scheme_turn'
+      ? []
+      : [
+          ['思考等级', call.thinkingMode ? thinkingModeLabels[call.thinkingMode] : '未记录'] as [
+            string,
+            ReactNode,
+          ],
+        ]),
     [
       '缓存读取 / 写入 Token',
       `${call.cacheReadTokens ?? '未知'} / ${call.cacheWriteTokens ?? '未知'}`,

@@ -269,6 +269,7 @@ CREATE TABLE "generation_provider_calls" (
 	"cache_tokens" integer,
 	"cache_read_tokens" integer,
 	"cache_write_tokens" integer,
+	"reasoning_tokens" integer,
 	"cost_micros" bigint,
 	"cost_currency" text,
 	"cost_source" "generation_cost_source" DEFAULT 'unknown' NOT NULL,

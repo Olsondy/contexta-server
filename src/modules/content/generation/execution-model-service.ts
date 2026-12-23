@@ -130,6 +130,6 @@ export async function resolveExplicitContentModelSelection(
     temperature: CONTENT_GENERATION_TEMPERATURE,
     timeoutMs: 300_000,
     maxOutputTokens: row.model.maxOutputTokens,
-    ...(row.model.thinkingMode === 'disabled' ? { thinking: 'disabled' } : {}),
+    ...(row.model.thinkingMode === 'default' ? {} : { thinking: row.model.thinkingMode }),
   })
 }

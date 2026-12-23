@@ -26,6 +26,7 @@ describe('governed Provider runtime boundaries', () => {
       outputTokens: 20,
       cacheReadTokens: null,
       cacheWriteTokens: 0,
+      reasoningTokens: null,
       finishReason: 'stop',
     }
     const price = {

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { subscriptionVendorSchema } from './subscription-vendors'
+import { thinkingModes } from './thinking-modes'
 
 export const governanceEnvironmentSchema = z.enum(['local', 'test', 'staging', 'production'])
 export type GovernanceEnvironment = z.infer<typeof governanceEnvironmentSchema>
@@ -98,7 +99,7 @@ export const providerModelRemovalSchema = z.strictObject({
 export const providerModelThinkingSchema = z.strictObject({
   providerVersionId: z.uuid(),
   modelVersionId: z.uuid(),
-  thinkingMode: z.enum(['default', 'disabled']),
+  thinkingMode: z.enum(thinkingModes),
 })
 
 export const providerModelDiscoveryInputSchema = z.discriminatedUnion('source', [
@@ -202,7 +203,7 @@ export const modelVersionInputSchema = z.strictObject({
   displayName: z.string().trim().min(1).max(120),
   contextWindowTokens: z.number().int().positive().max(10_000_000),
   maxOutputTokens: z.number().int().positive().max(1_000_000),
-  thinkingMode: z.enum(['default', 'disabled']).default('default'),
+  thinkingMode: z.enum(thinkingModes).default('default'),
   capabilities: z.strictObject({
     structuredOutput: z.boolean(),
     toolCalling: z.boolean(),

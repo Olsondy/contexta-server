@@ -124,7 +124,7 @@ export async function removeProviderModelAction(input: unknown) {
 export async function updateProviderModelThinkingAction(input: unknown) {
   return mutation(
     (value) => updateProviderModelThinking(input, value),
-    '思考模式已更新，已创建任务不受影响',
+    '思考等级已更新，已创建任务不受影响',
   )
 }
 

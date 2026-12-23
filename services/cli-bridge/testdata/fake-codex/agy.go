@@ -53,7 +53,7 @@ func fakeAgy(dir string) {
 	default:
 		if strings.HasPrefix(os.Args[len(os.Args)-1], "-p=") {
 			must(os.WriteFile(filepath.Join(dir, "record-print"), nil, 0600))
-			fmt.Println(`{"conversation_id":"print","status":"SUCCESS","response":"print answer","usage":{"input_tokens":12}}`)
+			fmt.Println(`{"conversation_id":"print","status":"SUCCESS","response":"print answer","usage":{"input_tokens":12,"thinking_tokens":4}}`)
 			return
 		}
 		os.Exit(2)
@@ -154,7 +154,7 @@ func fakeACP(dir string) {
 			}
 			log("denials", sid)
 			update(map[string]any{"sessionId": sid, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "ACP answer"}}})
-			respond(promptID, map[string]any{"stopReason": "end_turn", "usage": map[string]int{"inputTokens": 12}})
+			respond(promptID, map[string]any{"stopReason": "end_turn", "usage": map[string]int{"inputTokens": 12, "thoughtTokens": 4}})
 		case "session/cancel":
 			log("cancellations", sid)
 		case "session/close":

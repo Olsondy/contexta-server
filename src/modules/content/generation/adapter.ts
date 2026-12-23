@@ -1,5 +1,6 @@
 import type { GenerationInput } from '@/modules/content/generation/contracts'
 import type { GenerationValidationError } from '@/modules/content/generation/validation'
+import type { ThinkingOverride } from './thinking-modes'
 
 export const providerOperations = ['content_generate', 'content_repair'] as const
 
@@ -23,8 +24,8 @@ export type ProviderGenerationRequest = {
   temperature: number
   timeoutMs: number
   maxOutputTokens: number
-  /** Frozen with the batch: ask a hybrid reasoning model not to think first. */
-  thinking?: 'disabled'
+  /** Frozen with the batch; absent leaves the thinking level to the model. */
+  thinking?: ThinkingOverride
   expectedSchema: 'generated-content.v1'
   systemPolicy: { version: string; content: string }
   prompt: { versionId: string; content: string }
@@ -47,6 +48,8 @@ export type ProviderTokenUsage = {
   cacheTokens: number | null
   cacheReadTokens: number | null
   cacheWriteTokens: number | null
+  /** Part of outputTokens; null when the supplier did not report it. */
+  reasoningTokens: number | null
 }
 
 export type ProviderGenerationResult = {

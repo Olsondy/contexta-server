@@ -36,11 +36,21 @@ curl -fsS -H "Authorization: Bearer ${CLI_BRIDGE_TOKEN}" \
   http://127.0.0.1:3103/v1/generate
 ```
 
-Health checks verify CLI execution and local account configuration. The first generation verifies upstream acceptance. `thinkingMode: "default"` uses the model's default reasoning effort. `"disabled"` sets the Codex effort to `none` and requires a model that accepts that value. [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+Health checks verify CLI execution and local account configuration. The first generation verifies upstream acceptance. `thinkingMode: "default"` uses the model's default reasoning effort. `"low"`, `"medium"` and `"high"` set the Codex effort in both modes. `"disabled"` sets it to `none` and requires a model that accepts that value. [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
 
 The Bridge installs the caller's system text using Codex's `model_instructions_file`. For a CLI build without that setting, set `CLI_BRIDGE_CODEX_PROMPT_MODE=wrap` to use `cli-prompt-wrap.codex.v1`. A null `trace.promptWrappingVersion` records direct system placement. [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
 
+## Contract version
+
+Callers that send `Contexta-Bridge-Version: 2` also receive `thinkingLevels` on
+health and `usage.reasoningTokens` on generation. Other callers get the version 1
+response shape. Every response carries the header, so its absence identifies a
+Bridge built before thinking levels. Such a Bridge answers a level with HTTP 400.
+
 ## Antigravity CLI
+
+Antigravity model IDs include the thinking level, so this engine answers
+`low`, `medium` and `high` with `UNSUPPORTED_THINKING_LEVEL`.
 
 Set `CLI_BRIDGE_ENGINE=agy`, `CLI_BRIDGE_AUTH_MODE=cli-login`,
 `CLI_BRIDGE_AGY_HOME` to an absolute dedicated home, and

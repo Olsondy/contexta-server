@@ -918,6 +918,7 @@ describe('provider governance PostgreSQL facts', () => {
       actor(),
       { fetcher },
     )
+    expect(created.provider.maxConcurrentCalls).toBe(1)
     ids.providers.push(created.provider.id)
     ids.models.push(...created.models.map((model) => model.id))
     expect(created.provider).toMatchObject({

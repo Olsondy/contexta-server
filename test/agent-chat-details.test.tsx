@@ -277,7 +277,7 @@ describe('content assistant chat details', () => {
     expect(failed).not.toContain('查询词本失败。（失败）')
   })
 
-  it('keeps the composer compact with one labeled action', () => {
+  it('keeps the composer compact with one accessible icon action', () => {
     const html = renderToStaticMarkup(
       <AgentComposer
         value="继续调整阅读篇幅"
@@ -292,7 +292,7 @@ describe('content assistant chat details', () => {
     expect(html).toContain('focus-within:border-ring')
     expect(html).not.toContain('focus-within:border-accent-foreground')
     expect(html).toContain('aria-label="发送消息"')
-    expect(html).toContain('发送')
+    expect(html).toContain('title="发送"')
     expect(html).not.toContain('只采用你确认的信息')
     expect(html.match(/<button/g)).toHaveLength(1)
   })

@@ -1452,7 +1452,8 @@ export function AgentWorkbench({
                       )}
                     >
                       <div className="pr-(--agent-scrollbar-width)">
-                        <div className="mx-auto w-full max-w-220">
+                        {/* Messages fade out just above the input instead of being cut off. */}
+                        <div className="relative mx-auto w-full max-w-220 before:pointer-events-none before:absolute before:inset-x-0 before:-top-11 before:h-8 before:bg-linear-to-t before:from-card before:to-transparent">
                           {questionSet &&
                           (questionSet.schemaVersion !== 'scheme-clarification.v5' || !chatBusy) ? (
                             <div>
@@ -1526,8 +1527,7 @@ export function AgentWorkbench({
                                   >
                                     <SelectTrigger
                                       id="scheme-turn-model"
-                                      size="sm"
-                                      className="min-w-0 max-w-full border-transparent bg-transparent font-normal text-muted-foreground shadow-none hover:bg-accent-muted hover:text-accent-muted-foreground dark:bg-transparent dark:hover:bg-accent-muted dark:hover:text-accent-muted-foreground hover:[&_svg]:text-accent-muted-foreground"
+                                      className="min-w-0 max-w-full rounded-full! border-transparent bg-muted px-3 font-normal text-foreground/80 shadow-none hover:bg-accent-muted hover:text-accent-muted-foreground dark:bg-muted dark:hover:bg-accent-muted dark:hover:text-accent-muted-foreground hover:[&_svg]:text-accent-muted-foreground"
                                       aria-label="选择本轮对话模型"
                                       title={
                                         selectedTurnModel

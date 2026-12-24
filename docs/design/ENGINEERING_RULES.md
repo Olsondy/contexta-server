@@ -123,6 +123,8 @@ UI-043：2026-12-16 用户对照参考截图要求按钮更轻、更精致。共
 
 UI-044：2026-12-16 用户验收 UI-043 后指出按钮底色与浅色主题内容岛不一致。outline variant 的底色由 `background`（canvas）改为 `card`，与内容岛、浮层同一表面，深色模式不再叠加 `input/30` 灰底；hover／展开仍用 `accent-muted` 配对。`RevisionAudioControl` 的播放入口按用户要求去掉按钮外框，改用 ghost 图标按钮：静止时只显示发音图标，hover 与焦点保留 Button 的交互反馈和 44px 命中区。待人工浏览器验收。
 
+UI-045：2026-12-24 用户对照参考截图指出内容助手 Composer 过于简约、不明显。`AgentComposer` 改用专用令牌 `rounded-composer`（1.5rem）与 `shadow-composer`，取代 UI-029 对 Composer 的 8px 圆角约定；内部模型选择与排队为胶囊形，发送与停止为同尺寸圆形图标按钮（`ArrowUp`／`Square`），模型入口使用 `muted` 浅底；消息区在输入框上方渐隐。仅限该组件，功能、文案与其他输入框不变。待人工浏览器验收。
+
 ## 本地组件清单
 
 当前 `src/components/ui` 组件按职责列出。该清单描述本地事实，不表示与 v2.0.0 已逐文件等同：

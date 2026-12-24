@@ -35,6 +35,71 @@ CLI home and service name for each engine or upstream account. If a proxy is
 needed, configure it in the service and probe environments with loopback in
 `NO_PROXY`.
 
+## Multiple Codex accounts
+
+Run one Bridge per account and register each one as its own model service.
+Every configuration also needs a unique `CLI_BRIDGE_ADDR` and
+`CLI_BRIDGE_TOKEN`, as described above. The model service form prefills port
+3103 for Codex and 3104 for Antigravity, so the examples start at 3105.
+
+| Upstream | `CLI_BRIDGE_AUTH_MODE` | Upstream settings |
+| --- | --- | --- |
+| Remote relay | `api-key` | `CLI_BRIDGE_UPSTREAM_URL`, `CLI_BRIDGE_UPSTREAM_API_KEY` |
+| Local gateway | `api-key` | The same two settings, with the gateway's loopback URL |
+| Official account | `cli-login` | `CLI_BRIDGE_CODEX_HOME`, `CLI_BRIDGE_UPSTREAM_IDENTITY` |
+
+The relay or gateway must serve the Responses API. The Bridge rejects an
+upstream URL or key in `cli-login` mode.
+
+A local gateway that manages the subscription itself needs no Codex login:
+
+```dotenv
+CLI_BRIDGE_ADDR=127.0.0.1:3105
+CLI_BRIDGE_TOKEN=<unique token>
+CLI_BRIDGE_ENGINE=codex
+CLI_BRIDGE_AUTH_MODE=api-key
+CLI_BRIDGE_UPSTREAM_URL=http://127.0.0.1:<gateway port>/v1
+CLI_BRIDGE_UPSTREAM_API_KEY=<gateway key>
+CLI_BRIDGE_MODELS=<model ID as listed by the gateway>
+CLI_BRIDGE_CONCURRENCY=2
+```
+
+An official account needs one login in its dedicated home first:
+
+```dotenv
+CLI_BRIDGE_ADDR=127.0.0.1:3106
+CLI_BRIDGE_TOKEN=<unique token>
+CLI_BRIDGE_ENGINE=codex
+CLI_BRIDGE_AUTH_MODE=cli-login
+CLI_BRIDGE_CODEX_HOME=<absolute dedicated directory>
+CLI_BRIDGE_UPSTREAM_IDENTITY=<account label>
+CLI_BRIDGE_MODELS=<model ID available to the account>
+CLI_BRIDGE_CONCURRENCY=2
+```
+
+A Codex home created by an account-switching tool may only contain a custom
+provider in `config.toml`. Copy that provider's base URL and key into an
+`api-key` configuration. Do not use the directory as `CLI_BRIDGE_CODEX_HOME`:
+exec mode ignores its `config.toml`, so calls would miss the provider.
+
+In `api-key` mode the account label is the upstream hostname, so every local
+gateway shows as `127.0.0.1`. Give each model service a distinct name.
+
+### Account selection and concurrency
+
+The content model chosen when a scheme is confirmed fixes the account for the
+whole batch. Calls are not balanced across accounts and do not fail over to
+another one. Separate batches can use different accounts at the same time.
+
+- Set the model service's maximum concurrency (最大并发) to the Bridge's
+  `CLI_BRIDGE_CONCURRENCY`. Both default to 1. Extra calls wait inside the
+  Bridge, and that wait counts toward their timeout.
+- `WORKER_CONCURRENCY` is shared by all accounts. A job waiting for a busy
+  account still holds a Worker slot. To run several accounts in parallel,
+  start with the sum of their limits.
+
+Restart the Bridge or Worker after changing its settings.
+
 ## File-access probe
 
 Run this from the operator account after each CLI installation or upgrade,

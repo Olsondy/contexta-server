@@ -105,6 +105,20 @@ describe('model service sheet', () => {
     expect(html).not.toContain('模型 ID，逗号分隔')
   })
 
+  it('starts a subscription at the Bridge limit and keeps the saved limit while editing', () => {
+    const limit = (html: string) =>
+      html.match(/<input[^>]*id="model-service-concurrency"[^>]*>/u)?.[0]
+    expect(limit(render())).toContain('value="4"')
+    expect(limit(render({ initialChoice: 'codex' }))).toContain('value="1"')
+    const saved = {
+      ...relay,
+      protocol: 'cli-bridge',
+      subscriptionVendor: 'codex',
+      maxConcurrentCalls: 3,
+    } as typeof relay
+    expect(limit(render({ provider: saved }))).toContain('value="3"')
+  })
+
   it('edits a saved provider in the same drawer, keeping its key and models', () => {
     const html = render({
       provider: relay,

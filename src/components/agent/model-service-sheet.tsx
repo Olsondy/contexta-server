@@ -40,6 +40,7 @@ import { cn } from '@/lib/utils'
 import {
   type ApiProviderProtocol,
   DEFAULT_PROVIDER_CONCURRENT_CALLS,
+  DEFAULT_SUBSCRIPTION_CONCURRENT_CALLS,
   MAX_PROVIDER_CONCURRENT_CALLS,
   type ProviderModelTestResult,
   type ProviderProtocolCheckResult,
@@ -80,6 +81,12 @@ const NO_MODEL_HINT = '请先选择模型，或填写一个模型后点「检测
 
 function isSubscription(choice: ConnectionChoice): choice is SubscriptionVendor {
   return (subscriptionChoices as string[]).includes(choice)
+}
+
+function defaultConcurrentCalls(choice: ConnectionChoice): number {
+  return isSubscription(choice)
+    ? DEFAULT_SUBSCRIPTION_CONCURRENT_CALLS
+    : DEFAULT_PROVIDER_CONCURRENT_CALLS
 }
 
 export function providerChoice(provider: Provider): ConnectionChoice {
@@ -314,7 +321,7 @@ export function ModelServiceSheet({
     provider?.allowedEnvironments ?? [environment],
   )
   const [maxConcurrentCalls, setMaxConcurrentCalls] = useState(
-    String(provider?.maxConcurrentCalls ?? DEFAULT_PROVIDER_CONCURRENT_CALLS),
+    String(provider?.maxConcurrentCalls ?? defaultConcurrentCalls(initialChoice)),
   )
   const [trialModel, setTrialModel] = useState('')
   const [modelDraft, setModelDraft] = useState('')
@@ -398,6 +405,9 @@ export function ModelServiceSheet({
       setSelected(apiDraft.selected)
       setDiscovered(false)
     }
+    // An untouched limit follows the access type.
+    if (!editing && maxConcurrentCalls === String(defaultConcurrentCalls(choice)))
+      setMaxConcurrentCalls(String(defaultConcurrentCalls(next)))
     setChoice(next)
     connectionEdited()
   }

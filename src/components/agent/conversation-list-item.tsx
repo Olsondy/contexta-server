@@ -71,12 +71,12 @@ export function ConversationListItem({
   }
 
   return (
-    <div className="group/conversation relative min-w-0">
+    <div data-highlight-item="" className="group/conversation relative min-w-0">
       <button
         type="button"
         aria-current={current ? 'page' : undefined}
         className={cn(
-          'w-full rounded-md px-2.5 py-3 text-left outline-none transition-colors hover:bg-accent-muted hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+          'w-full rounded-md px-2.5 py-3 text-left outline-none transition-colors group-hover/conversation:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
           canRename && 'pr-10',
           current && 'bg-accent-muted text-accent-muted-foreground',
         )}

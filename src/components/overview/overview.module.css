@@ -115,6 +115,8 @@
   font-variant-numeric: tabular-nums;
 }
 .taskSummary {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
@@ -127,15 +129,17 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   text-align: left;
-  transition:
-    background 150ms ease,
-    transform 200ms var(--ease-out);
+  transition: transform 200ms var(--ease-out);
+}
+/* Follows the 2px lift of the hovered card. */
+.taskHighlight {
+  top: -2px;
+  border-radius: 8px;
 }
 .needsAttention {
   border-color: color-mix(in oklab, var(--destructive) 25%, transparent);
 }
 a.taskCard:hover {
-  background: var(--accent-muted);
   transform: translateY(-2px);
 }
 .taskValue {
@@ -271,6 +275,9 @@ a.taskCard:hover {
   }
   a.taskCard:hover {
     transform: none;
+  }
+  .taskHighlight {
+    top: 0;
   }
 }
 

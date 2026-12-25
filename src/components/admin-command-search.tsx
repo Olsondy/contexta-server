@@ -9,6 +9,7 @@ import { searchAdminDestinations } from '@/components/admin-destinations'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/kbd'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { cn } from '@/lib/utils'
 import type { AdminRole } from '@/modules/auth/roles'
 import type { AdminObjectLookup } from '@/modules/lookup/service'
@@ -212,43 +213,50 @@ export function AdminCommandSearch({ role }: { role: AdminRole }) {
                 没有匹配的页面
               </Autocomplete.Empty>
             ) : null}
-            <Autocomplete.List className="max-h-[min(60dvh,24rem)] scroll-py-1 overflow-y-auto overscroll-contain p-1 empty:hidden">
-              {(group: PanelGroup) => (
-                <Autocomplete.Group key={group.value} items={group.items} className="not-last:mb-1">
-                  <Autocomplete.GroupLabel className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                    {group.value}
-                  </Autocomplete.GroupLabel>
-                  <Autocomplete.Collection>
-                    {(item: PanelItem) => {
-                      const Icon = item.icon
-                      return (
-                        <Autocomplete.Item
-                          key={item.key}
-                          value={item}
-                          onClick={() => openItem(item)}
-                          className="group/command-item flex min-h-11 cursor-default items-center gap-3 rounded-md px-2 text-sm outline-hidden select-none data-highlighted:bg-accent-muted data-highlighted:text-accent-muted-foreground"
-                        >
-                          <Icon
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-muted-foreground group-data-highlighted/command-item:text-accent-muted-foreground"
-                          />
-                          <span className="min-w-0 truncate font-medium">{item.label}</span>
-                          {item.detail ? (
-                            <span
-                              className={cn(
-                                'ml-auto min-w-0 truncate text-xs text-muted-foreground group-data-highlighted/command-item:text-accent-muted-foreground',
-                                item.monoDetail && 'font-mono',
-                              )}
-                            >
-                              {item.detail}
-                            </span>
-                          ) : null}
-                        </Autocomplete.Item>
-                      )
-                    }}
-                  </Autocomplete.Collection>
-                </Autocomplete.Group>
-              )}
+            <Autocomplete.List className="relative isolate max-h-[min(60dvh,24rem)] scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:hidden">
+              <SlidingHighlight track="highlighted" />
+              <Autocomplete.Collection>
+                {(group: PanelGroup) => (
+                  <Autocomplete.Group
+                    key={group.value}
+                    items={group.items}
+                    className="not-last:mb-1"
+                  >
+                    <Autocomplete.GroupLabel className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                      {group.value}
+                    </Autocomplete.GroupLabel>
+                    <Autocomplete.Collection>
+                      {(item: PanelItem) => {
+                        const Icon = item.icon
+                        return (
+                          <Autocomplete.Item
+                            key={item.key}
+                            value={item}
+                            onClick={() => openItem(item)}
+                            className="group/command-item flex min-h-11 cursor-default items-center gap-3 rounded-md px-2 text-sm outline-hidden select-none data-highlighted:text-accent-muted-foreground"
+                          >
+                            <Icon
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-muted-foreground group-data-highlighted/command-item:text-accent-muted-foreground"
+                            />
+                            <span className="min-w-0 truncate font-medium">{item.label}</span>
+                            {item.detail ? (
+                              <span
+                                className={cn(
+                                  'ml-auto min-w-0 truncate text-xs text-muted-foreground group-data-highlighted/command-item:text-accent-muted-foreground',
+                                  item.monoDetail && 'font-mono',
+                                )}
+                              >
+                                {item.detail}
+                              </span>
+                            ) : null}
+                          </Autocomplete.Item>
+                        )
+                      }}
+                    </Autocomplete.Collection>
+                  </Autocomplete.Group>
+                )}
+              </Autocomplete.Collection>
             </Autocomplete.List>
           </Autocomplete.Root>
         </DialogContent>

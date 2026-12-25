@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { cn } from '@/lib/utils'
 import {
   contentOperationsFactLabel,
@@ -373,9 +374,13 @@ function CurrentClarificationCard({
           </div>
 
           <fieldset
-            className={cn('mt-3', presentation === 'dock' ? 'flex flex-wrap gap-2' : 'grid gap-2')}
+            className={cn(
+              'relative isolate mt-3',
+              presentation === 'dock' ? 'flex flex-wrap gap-2' : 'grid gap-2',
+            )}
           >
             <legend className="sr-only">{currentQuestion.label}候选答案</legend>
+            <SlidingHighlight className="rounded-lg" />
             {currentQuestion.answerOptions.map((option) => {
               const selected = currentAnswer === option.value
               return (
@@ -384,7 +389,7 @@ function CurrentClarificationCard({
                   type="button"
                   variant="navigation"
                   className={cn(
-                    'border-border bg-card',
+                    'border-border bg-transparent hover:bg-transparent',
                     presentation === 'dock'
                       ? 'h-auto min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm font-medium whitespace-normal'
                       : 'h-auto min-h-11 w-full items-start justify-start gap-3 whitespace-normal px-3 py-3 text-left',
@@ -394,6 +399,7 @@ function CurrentClarificationCard({
                   onClick={() => chooseAnswer(option.value)}
                   disabled={disabled || pending}
                   data-slot="agent-answer-option"
+                  data-highlight-item=""
                 >
                   <span
                     className={cn(

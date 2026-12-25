@@ -53,6 +53,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import {
   Table,
   TableBody,
@@ -1292,8 +1293,9 @@ export function AgentCopyWorkbench({ data }: { data: AgentCopyWorkbenchDto }) {
       <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
         <nav
           aria-label="配置导航"
-          className="max-h-40 shrink-0 space-y-4 overflow-y-auto border-b bg-card p-3 lg:max-h-none lg:space-y-6 lg:border-r lg:border-b-0"
+          className="relative isolate max-h-40 shrink-0 space-y-4 overflow-y-auto border-b bg-card p-3 lg:max-h-none lg:space-y-6 lg:border-r lg:border-b-0"
         >
+          <SlidingHighlight className="rounded-lg" />
           {data.scopes.map((candidate) => (
             <div key={candidate.scope}>
               <div className="mb-2 flex flex-wrap items-center gap-2 px-3 text-xs text-muted-foreground">
@@ -1320,10 +1322,11 @@ export function AgentCopyWorkbench({ data }: { data: AgentCopyWorkbenchDto }) {
                     <button
                       key={key}
                       type="button"
+                      data-highlight-item=""
                       aria-current={active ? 'page' : undefined}
                       disabled={pending}
                       className={cn(
-                        'flex min-h-11 items-center gap-2 rounded-lg px-3 text-left text-sm outline-none transition-colors duration-100 hover:bg-accent-muted hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none',
+                        'flex min-h-11 items-center gap-2 rounded-lg px-3 text-left text-sm outline-none transition-colors duration-100 hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none',
                         active && 'bg-accent-muted font-medium text-accent-muted-foreground',
                       )}
                       onClick={() => navigate(candidate.scope, key)}

@@ -2,6 +2,7 @@
 
 import { type ReactNode, useId } from 'react'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { cn } from '@/lib/utils'
 
 export function ProviderVendorCards<T extends string>({
@@ -27,15 +28,17 @@ export function ProviderVendorCards<T extends string>({
           if (option) onValueChange(option.id)
         }}
         disabled={disabled}
-        className="grid-cols-2 gap-2 sm:grid-cols-3"
+        className="relative isolate grid-cols-2 gap-2 sm:grid-cols-3"
       >
+        <SlidingHighlight className="rounded-lg bg-muted" />
         {options.map((option) => (
           <label
             key={option.id}
             htmlFor={`${id}-${option.id}`}
+            data-highlight-item={value === option.id ? undefined : ''}
             className={cn(
               'flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm has-focus-visible:ring-2 has-focus-visible:ring-ring',
-              value === option.id ? 'border-primary bg-primary/5' : 'hover:bg-muted',
+              value === option.id && 'border-primary bg-primary/5',
             )}
           >
             <RadioGroupItem id={`${id}-${option.id}`} value={option.id} className="sr-only" />

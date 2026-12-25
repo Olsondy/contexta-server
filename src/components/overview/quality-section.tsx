@@ -1,6 +1,7 @@
 import { CircleAlert, CircleDashed, MessageSquareWarning } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import type { DashboardResult } from '@/modules/operational-overview/service'
 import { OverviewError, OverviewSection, OverviewUpdated } from './dashboard'
 import styles from './overview.module.css'
@@ -37,7 +38,9 @@ export function OverviewQualitySection({
         ) : (
           <>
             <div className={styles.taskSummary}>
+              <SlidingHighlight className={styles.taskHighlight} />
               <Link
+                data-highlight-item=""
                 href={wordsHref('grade=low')}
                 className={`${styles.taskCard} ${summary.low ? styles.needsAttention : ''}`}
               >
@@ -50,7 +53,11 @@ export function OverviewQualitySection({
                 </strong>
                 <small className="text-xs text-muted-foreground">D、F 需修复或重新生成</small>
               </Link>
-              <Link href={wordsHref('grade=unrated')} className={styles.taskCard}>
+              <Link
+                data-highlight-item=""
+                href={wordsHref('grade=unrated')}
+                className={styles.taskCard}
+              >
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <CircleDashed aria-hidden="true" className="size-4" />
                   未评级
@@ -58,7 +65,11 @@ export function OverviewQualitySection({
                 <strong className={styles.taskValue}>{number(summary.unrated)}</strong>
                 <small className="text-xs text-muted-foreground">等待质检</small>
               </Link>
-              <Link href={wordsHref('feedback=open')} className={styles.taskCard}>
+              <Link
+                data-highlight-item=""
+                href={wordsHref('feedback=open')}
+                className={styles.taskCard}
+              >
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <MessageSquareWarning aria-hidden="true" className="size-4" />
                   待处理反馈

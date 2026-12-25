@@ -13,6 +13,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { formatCompactCount } from '@/lib/format'
 import type { AdminRole } from '@/modules/auth/roles'
 
@@ -33,7 +34,8 @@ export function AdminNavigation({
   const destinations = adminSidebarDestinations(role)
 
   return (
-    <SidebarContent>
+    <SidebarContent className="relative isolate">
+      <SlidingHighlight />
       {adminNavigationGroups.map((group) => {
         const items = destinations.filter((item) => item.group === group.id)
         if (!items.length) return null
@@ -51,6 +53,8 @@ export function AdminNavigation({
                   return (
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton
+                        data-highlight-item=""
+                        className="not-data-active:not-active:hover:bg-transparent"
                         isActive={isActive}
                         tooltip={item.label}
                         render={

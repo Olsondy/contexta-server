@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { requireAdminSession } from '@/modules/auth/service'
 import { lookupAdminObject } from '@/modules/lookup/service'
 
@@ -64,22 +65,26 @@ export default async function AdminLookupPage({
           <p className="text-sm text-muted-foreground">
             这个 ID 对应多个对象，请选择要打开的一个。
           </p>
-          <ul className="divide-y rounded-lg border bg-card">
-            {lookup.matches.map((match) => (
-              <li key={`${match.kind}:${match.href}`}>
-                <Link
-                  href={match.href}
-                  className="group/lookup-result flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent-muted hover:text-accent-muted-foreground dark:hover:text-accent-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  {match.label}
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="size-4 text-muted-foreground group-hover/lookup-result:text-accent-muted-foreground"
-                  />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div className="relative isolate rounded-lg border bg-card">
+            <SlidingHighlight className="rounded-lg" />
+            <ul className="divide-y">
+              {lookup.matches.map((match) => (
+                <li key={`${match.kind}:${match.href}`}>
+                  <Link
+                    data-highlight-item=""
+                    href={match.href}
+                    className="group/lookup-result flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm hover:text-accent-muted-foreground dark:hover:text-accent-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {match.label}
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-4 text-muted-foreground group-hover/lookup-result:text-accent-muted-foreground"
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
       ) : null}
     </div>

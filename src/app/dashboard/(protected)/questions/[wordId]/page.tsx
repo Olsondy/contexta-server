@@ -7,6 +7,7 @@ import { Badge, BadgeLabel } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Heading } from '@/components/ui/heading'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { requireAdminPermission } from '@/modules/auth/service'
 import {
   questionFocusLabels,
@@ -85,12 +86,14 @@ export default async function WordQuestionsPage({
         </Button>
       </header>
 
-      <div className="divide-y rounded-lg border bg-card">
+      <div className="relative isolate divide-y rounded-lg border bg-card">
+        <SlidingHighlight className="rounded-lg" />
         {content.package.exercise.questions.map((question) => (
           <Link
             key={question.questionKey}
+            data-highlight-item=""
             href={`${questionsHref}/${encodeURIComponent(question.questionKey)}?revision=${content.revisionId}`}
-            className="group flex items-center gap-4 rounded-lg px-4 py-3 transition-colors hover:bg-accent-muted hover:text-accent-muted-foreground dark:hover:text-accent-muted-foreground focus-visible:bg-accent-muted focus-visible:text-accent-muted-foreground dark:focus-visible:text-accent-muted-foreground focus-visible:outline-none"
+            className="group flex items-center gap-4 rounded-lg px-4 py-3 transition-colors hover:text-accent-muted-foreground dark:hover:text-accent-muted-foreground focus-visible:bg-accent-muted focus-visible:text-accent-muted-foreground dark:focus-visible:text-accent-muted-foreground focus-visible:outline-none"
           >
             <span className="font-mono text-sm text-muted-foreground group-hover:text-accent-muted-foreground/80 group-focus-visible:text-accent-muted-foreground/80">
               {String(question.position).padStart(2, '0')}

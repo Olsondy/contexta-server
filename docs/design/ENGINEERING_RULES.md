@@ -125,12 +125,14 @@ UI-044：2026-12-16 用户验收 UI-043 后指出按钮底色与浅色主题内�
 
 UI-045：2026-12-24 用户对照参考截图指出内容助手 Composer 过于简约、不明显。`AgentComposer` 改用专用令牌 `rounded-composer`（1.5rem）与 `shadow-composer`，取代 UI-029 对 Composer 的 8px 圆角约定；内部模型选择与排队为胶囊形，发送与停止为同尺寸圆形图标按钮（`ArrowUp`／`Square`），模型入口使用 `muted` 浅底；消息区在输入框上方渐隐。仅限该组件，功能、文案与其他输入框不变。待人工浏览器验收。
 
+UI-046：2026-12-26 用户要求菜单 hover 增加滑动高亮过渡、背景色不变，并应用到其他并列可点击的卡片与表格数据行。新增 `ui/sliding-highlight.tsx`，以 CSS transition 移动单个指示面，不使用 Motion。接入方式：父容器加 `relative isolate` 并放入 `SlidingHighlight`，可点击项标注 `data-highlight-item` 并去掉自身的 hover 底色，圆角或底色不同时通过 `className` 传入；Base UI 浮层使用 `track="highlighted"`，无需标注。DropdownMenu、Select、Table 已内置，Table 通过 `items` 选择器识别数据行；`combobox`、`context-menu`、`menubar` 尚无页面使用，保留原有高亮，启用时按同一方式接入。适用范围见 UI_DESIGN 的[动效与加载](UI_DESIGN.md#动效与加载)。待人工浏览器验收。
+
 ## 本地组件清单
 
 当前 `src/components/ui` 组件按职责列出。该清单描述本地事实，不表示与 v2.0.0 已逐文件等同：
 
 - 基础与表单：`button`、`button-group`、`loading-button`、`calendar`、`date-picker`、`input`、`input-group`、`textarea`、`label`、`field`、`select`、`combobox`、`checkbox`、`radio-group`、`switch`、`toggle`、`toggle-group`、`slider`、`kbd`。
-- 布局与导航：`card`、`separator`、`sidebar`、`breadcrumb`、`tabs`、`accordion`、`collapsible`、`aspect-ratio`、`scroll-area`。
+- 布局与导航：`card`、`separator`、`sidebar`、`breadcrumb`、`tabs`、`sliding-highlight`、`accordion`、`collapsible`、`aspect-ratio`、`scroll-area`。
 - 浮层与反馈：`dialog`、`alert-dialog`、`alert`、`sheet`、`drawer`、`popover`、`dropdown-menu`、`context-menu`、`menubar`、`navigation-menu`、`hover-card`、`tooltip`、`sonner`、`progress`、`skeleton`、`spinner`、`empty`。
 - 内容与展示：`chart`、`badge`、`table`、`avatar`、`pagination`、`heading`、`infobar`、`info-button`、`notification-card`、`file-preview`、`attachment`、`item`、`frame`、`direction`、`marker`。
 

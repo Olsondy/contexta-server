@@ -3,6 +3,7 @@
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { Check, ChevronDown, ChevronsUpDown, ChevronUp } from 'lucide-react'
 import type * as React from 'react'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { cn } from '@/lib/utils'
 
 const Select = SelectPrimitive.Root
@@ -87,7 +88,10 @@ function SelectContent({
           {...props}
         >
           <SelectScrollUpButton />
-          <SelectPrimitive.List>{children}</SelectPrimitive.List>
+          <SelectPrimitive.List className="relative">
+            <SlidingHighlight track="highlighted" />
+            {children}
+          </SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>
@@ -110,7 +114,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex min-h-[44px] w-full cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none data-highlighted:bg-accent-muted data-highlighted:text-accent-muted-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-muted-foreground data-disabled:pointer-events-none data-disabled:opacity-50 md:min-h-0 pointer-coarse:min-h-[44px] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "relative flex min-h-[44px] w-full cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none data-highlighted:text-accent-muted-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-muted-foreground data-disabled:pointer-events-none data-disabled:opacity-50 md:min-h-0 pointer-coarse:min-h-[44px] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className,
       )}
       {...props}

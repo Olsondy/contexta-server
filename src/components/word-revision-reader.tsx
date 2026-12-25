@@ -10,6 +10,7 @@ import {
 } from '@/components/revision-section-editor'
 import { Badge, BadgeLabel } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   generatedQuestionAnswerLabel,
@@ -249,15 +250,17 @@ export function WordRevisionQuestions({
       <QualityEvidence target="question-index">
         <nav
           aria-label="题目索引"
-          className="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible"
+          className="relative isolate flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible"
         >
+          <SlidingHighlight />
           {questions.map((item) => (
             <Link
               key={item.questionKey}
+              data-highlight-item=""
               href={href(item.questionKey)}
               scroll={false}
               aria-current={item.questionKey === question.questionKey ? 'page' : undefined}
-              className="flex shrink-0 flex-col gap-1 rounded-md p-3 hover:bg-accent-muted hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:outline-ring aria-[current=page]:bg-accent-muted aria-[current=page]:text-accent-muted-foreground hover:[&>span:last-child]:text-inherit active:[&>span:last-child]:text-inherit aria-[current=page]:[&>span:last-child]:text-inherit lg:shrink"
+              className="flex shrink-0 flex-col gap-1 rounded-md p-3 hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:outline-ring aria-[current=page]:bg-accent-muted aria-[current=page]:text-accent-muted-foreground hover:[&>span:last-child]:text-inherit active:[&>span:last-child]:text-inherit aria-[current=page]:[&>span:last-child]:text-inherit lg:shrink"
             >
               <span className="text-sm font-medium">第 {item.position} 题</span>
               <span className="text-xs text-muted-foreground">

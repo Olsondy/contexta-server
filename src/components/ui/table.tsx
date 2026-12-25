@@ -2,11 +2,16 @@
 
 import type * as React from 'react'
 
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { cn } from '@/lib/utils'
+
+/** 仅数据行滑动高亮：表头及跨列的空态、展开详情保留各自表面。 */
+const dataRowSelector = '[data-slot=table-row]:has(> td):not(:has(> td[colspan]))'
 
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
   return (
-    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+    <div data-slot="table-container" className="relative isolate w-full overflow-x-auto">
+      <SlidingHighlight items={dataRowSelector} className="rounded-none" />
       <table
         data-slot="table"
         className={cn('w-full caption-bottom text-sm', className)}
@@ -46,8 +51,8 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
       data-slot="table-row"
       className={cn(
         'border-b transition-colors duration-100 ease-(--ease-out)',
-        // 仅高亮数据行：表头及跨列的空态、展开详情保留各自表面。
-        '[&:has(>td):not(:has(>td[colspan])):is(:hover,:has([aria-expanded=true]),[data-state=selected])]:bg-accent-muted',
+        // hover 底色由 Table 的 SlidingHighlight 绘制，这里只保留展开与选中行的底色。
+        '[&:has(>td):not(:has(>td[colspan])):is(:has([aria-expanded=true]),[data-state=selected])]:bg-accent-muted',
         '[&:has(>td):not(:has(>td[colspan])):is(:hover,:has([aria-expanded=true]),[data-state=selected])]:text-accent-muted-foreground',
         '[&:has(>td):not(:has(>td[colspan])):is(:hover,:has([aria-expanded=true]),[data-state=selected])_.text-muted-foreground]:text-accent-muted-foreground/80',
         '[&:has(>td):not(:has(>td[colspan])):is(:hover,:has([aria-expanded=true]),[data-state=selected])_[data-slot=badge][data-variant=outline]]:text-accent-muted-foreground',

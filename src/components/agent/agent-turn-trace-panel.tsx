@@ -23,6 +23,7 @@ import { CopyableId } from '@/components/agent/copyable-id'
 import { Badge, BadgeDot, BadgeLabel } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatExactDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -547,38 +548,42 @@ function TurnDecision({
               {decision.toolCalls.length} 次
             </span>
           </h3>
-          <ol className="divide-y border-y">
-            {decision.toolCalls.map((call) => (
-              <li key={call.stepId}>
-                <button
-                  ref={register(call.stepId)}
-                  type="button"
-                  aria-current={selectedStepId === call.stepId ? 'true' : undefined}
-                  aria-label={`查看工具调用详情：${call.label}`}
-                  className={cn(
-                    'grid min-h-11 w-full grid-cols-[1rem_minmax(0,1fr)_1rem] items-start gap-x-2.5 gap-y-0.5 px-1 py-2.5 text-left outline-none transition-colors hover:bg-accent-muted hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground hover:[&_.text-muted-foreground]:text-inherit active:[&_.text-muted-foreground]:text-inherit aria-[current=true]:[&_.text-muted-foreground]:text-inherit focus-visible:ring-3 focus-visible:ring-ring/50',
-                    selectedStepId === call.stepId &&
-                      'bg-accent-muted text-accent-muted-foreground',
-                  )}
-                  onClick={() => onOpenStep(call.stepId)}
-                >
-                  <span className="mt-0.5">{toolStatusIcon(call.status)}</span>
-                  <span className="font-medium">{call.label}</span>
-                  <ChevronRight className="mt-0.5 size-4 text-muted-foreground" />
-                  {call.input ? (
-                    <span className="col-start-2 text-sm text-muted-foreground">
-                      输入：{call.input}
-                    </span>
-                  ) : null}
-                  {call.result ? (
-                    <span className="col-start-2 text-sm text-muted-foreground">
-                      结果：{call.result}
-                    </span>
-                  ) : null}
-                </button>
-              </li>
-            ))}
-          </ol>
+          <div className="relative isolate">
+            <SlidingHighlight className="rounded-none" />
+            <ol className="divide-y border-y">
+              {decision.toolCalls.map((call) => (
+                <li key={call.stepId}>
+                  <button
+                    ref={register(call.stepId)}
+                    data-highlight-item=""
+                    type="button"
+                    aria-current={selectedStepId === call.stepId ? 'true' : undefined}
+                    aria-label={`查看工具调用详情：${call.label}`}
+                    className={cn(
+                      'grid min-h-11 w-full grid-cols-[1rem_minmax(0,1fr)_1rem] items-start gap-x-2.5 gap-y-0.5 px-1 py-2.5 text-left outline-none transition-colors hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground hover:[&_.text-muted-foreground]:text-inherit active:[&_.text-muted-foreground]:text-inherit aria-[current=true]:[&_.text-muted-foreground]:text-inherit focus-visible:ring-3 focus-visible:ring-ring/50',
+                      selectedStepId === call.stepId &&
+                        'bg-accent-muted text-accent-muted-foreground',
+                    )}
+                    onClick={() => onOpenStep(call.stepId)}
+                  >
+                    <span className="mt-0.5">{toolStatusIcon(call.status)}</span>
+                    <span className="font-medium">{call.label}</span>
+                    <ChevronRight className="mt-0.5 size-4 text-muted-foreground" />
+                    {call.input ? (
+                      <span className="col-start-2 text-sm text-muted-foreground">
+                        输入：{call.input}
+                      </span>
+                    ) : null}
+                    {call.result ? (
+                      <span className="col-start-2 text-sm text-muted-foreground">
+                        结果：{call.result}
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
         </section>
       ) : null}
       {decision?.metrics ? (
@@ -676,29 +681,33 @@ function TurnDecision({
               {steps.length}
             </span>
           </summary>
-          <ol className="mt-2">
-            {steps.map((step: PersistentStep) => (
-              <li key={step.id}>
-                <button
-                  ref={register(step.id)}
-                  type="button"
-                  aria-current={selectedStepId === step.id ? 'true' : undefined}
-                  aria-label={`打开步骤：${step.displayTitle}`}
-                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:bg-accent-muted hover:text-accent-muted-foreground hover:[&_.text-muted-foreground]:text-accent-muted-foreground/80 focus-visible:ring-3 focus-visible:ring-ring/50"
-                  onClick={() => onOpenStep(step.id)}
-                >
-                  {stepStatusIcon(step)}
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{step.displayTitle}</span>
-                    <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                      {step.summary}
+          <div className="relative isolate mt-2">
+            <SlidingHighlight className="rounded-lg" />
+            <ol>
+              {steps.map((step: PersistentStep) => (
+                <li key={step.id}>
+                  <button
+                    ref={register(step.id)}
+                    data-highlight-item=""
+                    type="button"
+                    aria-current={selectedStepId === step.id ? 'true' : undefined}
+                    aria-label={`打开步骤：${step.displayTitle}`}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:text-accent-muted-foreground hover:[&_.text-muted-foreground]:text-accent-muted-foreground/80 focus-visible:ring-3 focus-visible:ring-ring/50"
+                    onClick={() => onOpenStep(step.id)}
+                  >
+                    {stepStatusIcon(step)}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{step.displayTitle}</span>
+                      <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                        {step.summary}
+                      </span>
                     </span>
-                  </span>
-                  <ChevronRight className="size-4" />
-                </button>
-              </li>
-            ))}
-          </ol>
+                    <ChevronRight className="size-4" />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
         </details>
       ) : null}
     </>

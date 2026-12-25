@@ -23,6 +23,7 @@ import { Badge, BadgeDot, BadgeLabel } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import {
   Table,
   TableBody,
@@ -497,6 +498,7 @@ export function OverviewDashboard({
             ) : (
               <>
                 <div className={styles.taskSummary}>
+                  <SlidingHighlight className={styles.taskHighlight} />
                   {(
                     [
                       ['需处理', tasks.failed, 'failed', CircleAlert, '生成失败'],
@@ -506,6 +508,7 @@ export function OverviewDashboard({
                   ).map(([label, value, status, Icon, note]) => (
                     <Link
                       key={status}
+                      data-highlight-item=""
                       href={`/dashboard/tasks?status=${status === 'failed' ? 'attention' : status}`}
                       className={`${styles.taskCard} ${status === 'failed' && value ? styles.needsAttention : ''}`}
                     >
@@ -591,6 +594,7 @@ export function OverviewDashboard({
             ) : (
               <>
                 <div className={styles.taskSummary}>
+                  <SlidingHighlight className={styles.taskHighlight} />
                   {[
                     ['基础词条', stock.words, '', '词条库'],
                     ['草稿版本', stock.drafts, null, '待编辑内容'],
@@ -610,6 +614,7 @@ export function OverviewDashboard({
                     ) : (
                       <Link
                         key={label}
+                        data-highlight-item=""
                         href={`/dashboard/words${suffix}`}
                         className={styles.taskCard}
                       >

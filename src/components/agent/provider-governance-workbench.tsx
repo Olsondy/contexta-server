@@ -64,6 +64,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import {
   Table,
   TableBody,
@@ -1025,20 +1026,22 @@ export function ProviderGovernanceWorkbench({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <aside className="max-h-44 shrink-0 overflow-y-auto border-b bg-card p-3 lg:max-h-none lg:w-60 lg:border-r lg:border-b-0">
           <nav
-            className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1"
+            className="relative isolate grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1"
             aria-label="模型厂商分区"
           >
+            <SlidingHighlight className="rounded-lg" />
             {sections.map((item) => {
               const Icon = item.icon
               const href = `/dashboard/settings/generation?environment=${data.environment}&section=${item.id}`
               return (
                 <Link
                   key={item.id}
+                  data-highlight-item=""
                   href={href}
                   onClick={sectionTabs.linkClick(item.id, href)}
                   aria-current={sectionTabs.tab === item.id ? 'page' : undefined}
                   className={cn(
-                    'flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm outline-none hover:bg-accent-muted hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+                    'flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm outline-none hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
                     sectionTabs.tab === item.id &&
                       'bg-accent-muted font-medium text-accent-muted-foreground',
                   )}

@@ -11,6 +11,7 @@ import { DailyGoalSettings } from '@/components/daily-goal-settings'
 import { QuestionXpMatrix, RewardRuleSettings } from '@/components/reward-rule-settings'
 import { StoreMembershipSettings, StoreTierSettings } from '@/components/store-settings'
 import { SystemParameterSettings } from '@/components/system-parameter-settings'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import {
   Table,
   TableBody,
@@ -86,13 +87,18 @@ export function ParameterSettingsWorkbench({
     >
       <h1 className="sr-only">业务配置</h1>
       <aside className="shrink-0 border-b bg-card p-3 lg:w-60 lg:border-r lg:border-b-0">
-        <nav className="grid grid-cols-2 gap-1 lg:grid-cols-1" aria-label="业务配置分区">
+        <nav
+          className="relative isolate grid grid-cols-2 gap-1 lg:grid-cols-1"
+          aria-label="业务配置分区"
+        >
+          <SlidingHighlight className="rounded-lg" />
           {sections.map(({ id, label, icon: Icon }) => (
             <Link
               key={id}
+              data-highlight-item=""
               aria-current={section === id ? 'page' : undefined}
               className={cn(
-                'flex min-h-11 items-center gap-2 rounded-lg px-3 text-left text-sm outline-none hover:bg-accent-muted hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+                'flex min-h-11 items-center gap-2 rounded-lg px-3 text-left text-sm outline-none hover:text-accent-muted-foreground active:bg-accent-muted active:text-accent-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
                 section === id && 'bg-accent-muted font-medium text-accent-muted-foreground',
               )}
               href={`/dashboard/settings/parameters?${new URLSearchParams({ ...Object.fromEntries(params), section: id })}`}

@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { FieldError, FieldLegend, FieldSet } from '@/components/ui/field'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { WordbookCoverImage } from '@/components/wordbook-cover-image'
 import { cn } from '@/lib/utils'
 import {
@@ -75,7 +76,8 @@ export function WordbookCoverPicker({
       </div>
       <div id={`${id}-choices`} hidden={!expanded}>
         {expanded ? (
-          <div className="grid grid-cols-2 gap-3 min-[360px]:grid-cols-3">
+          <div className="relative isolate grid grid-cols-2 gap-3 min-[360px]:grid-cols-3">
+            <SlidingHighlight className="rounded-lg" />
             {wordbookCoverPresets.map((cover) => (
               <label
                 key={cover.key}
@@ -91,7 +93,10 @@ export function WordbookCoverPicker({
                   className="peer sr-only"
                   aria-invalid={Boolean(error)}
                 />
-                <span className="block rounded-lg border border-transparent p-1 transition-colors duration-100 peer-checked:border-accent peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 peer-disabled:opacity-50 motion-reduce:transition-none hover:bg-accent-muted">
+                <span
+                  data-highlight-item=""
+                  className="block rounded-lg border border-transparent p-1 transition-colors duration-100 peer-checked:border-accent peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 peer-disabled:opacity-50 motion-reduce:transition-none"
+                >
                   <WordbookCoverImage cover={cover} className="w-full" />
                 </span>
                 <span className="text-center text-sm">{cover.label}</span>

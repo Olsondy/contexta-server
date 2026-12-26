@@ -13,7 +13,7 @@ import {
 } from '@/modules/content/tts/admin-query'
 import { createTtsJobBatch } from '@/modules/content/tts/batch-service'
 import { defaultFakeTtsExecutionSnapshot } from '@/modules/content/tts/contracts'
-import { retryFailedTtsJobs } from '@/modules/content/tts/service'
+import { createManualTtsJob, retryFailedTtsJobs } from '@/modules/content/tts/service'
 import { extractTtsSourceInputs } from '@/modules/content/tts/source-inputs'
 import { loadAudioTaskGroups, loadAudioTaskIndex } from '@/modules/content/tts/task-groups'
 import { createTestContentTheme } from './fixtures/content-theme'
@@ -420,5 +420,32 @@ describe('bulk audio batches in the task center', () => {
     const [after] = await sql<Array<{ count: number }>>`
       select count(*)::int from tts_job_batches where requested_by_admin_user_id = ${adminId}`
     expect(after?.count).toBe(before?.count)
+  })
+
+  it('fills audio that is stale or whose file is gone, even when its text is unchanged', async () => {
+    const source = inputs.find((input) => input.slotKey === 'card.reading')
+    if (!source) throw new Error('Missing reading audio fixture')
+    const bind = async (revisionId: string, status: string, fileDeleted = false) => {
+      const assetId = randomUUID()
+      await sql`insert into audio_assets(id,storage_backend,bucket_role,object_key,sha256,mime_type,byte_size,duration_ms,source_type,source_ref_id,object_deleted_at)
+        values (${assetId},'fake','media',${`audio/batch/${assetId}.mp3`},${assetId.replaceAll('-', '').padEnd(64, '0')},'audio/mpeg',1,800,'tts_generation',${ownJobId},${fileDeleted ? new Date() : null})`
+      await sql`insert into revision_audio_bindings
+        (word_revision_id,slot_key,slot_instance_key,content_ref,source_text_hash,audio_asset_id,status,bound_by_tts_job_item_id)
+        select ${revisionId},${source.slotKey},${source.slotInstanceKey},${source.contentRef},
+          ${source.sourceTextHash},${assetId},${status},id
+        from tts_job_items where tts_job_id = ${ownJobId} limit 1`
+    }
+    // The usable reading must not vouch for the other two.
+    await bind(third, 'active')
+    await bind(second, 'stale')
+    await bind(fifth, 'active', true)
+
+    const { jobId } = await createManualTtsJob(
+      { revisionIds: [second, third, fifth], mode: 'fill_missing', slotKeys: ['card.reading'] },
+      actor(),
+    )
+    const items = await sql<Array<{ revision: string }>>`
+      select word_revision_id as revision from tts_job_items where tts_job_id = ${jobId}`
+    expect(items.map((item) => item.revision).sort()).toEqual([second, fifth].sort())
   })
 })

@@ -2,7 +2,13 @@ import { and, asc, eq, inArray, ne, not, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
-import { revisionAudioBindings, ttsJobItems, ttsJobs, wordRevisions } from '@/db/schema'
+import {
+  audioAssets,
+  revisionAudioBindings,
+  ttsJobItems,
+  ttsJobs,
+  wordRevisions,
+} from '@/db/schema'
 import { appendAuditLog, type DbTransaction } from '@/modules/audit/service'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
@@ -196,13 +202,10 @@ export async function createManualTtsJob(
           sourceTextHash: revisionAudioBindings.sourceTextHash,
           bindingVersion: revisionAudioBindings.bindingVersion,
           status: revisionAudioBindings.status,
-          available: activeAudioForSlot(
-            revisionAudioBindings.wordRevisionId,
-            revisionAudioBindings.slotInstanceKey,
-            revisionAudioBindings.sourceTextHash,
-          ),
+          objectDeletedAt: audioAssets.objectDeletedAt,
         })
         .from(revisionAudioBindings)
+        .innerJoin(audioAssets, eq(audioAssets.id, revisionAudioBindings.audioAssetId))
         .where(
           and(
             inArray(revisionAudioBindings.wordRevisionId, revisionIds),
@@ -232,7 +235,7 @@ export async function createManualTtsJob(
     const bindingBySlot = new Map(
       currentBindings.map((binding) => [
         `${binding.revisionId}:${binding.slotInstanceKey}`,
-        binding,
+        { ...binding, available: binding.status === 'active' && !binding.objectDeletedAt },
       ]),
     )
     const pronunciationBySlot = new Map(

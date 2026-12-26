@@ -407,7 +407,12 @@ export async function persistTtsJobItemSuccess(input: {
     let currentWordBinding:
       | Awaited<ReturnType<typeof loadCurrentPronunciations>>[number]
       | undefined
-    let currentRevisionBinding: typeof revisionAudioBindings.$inferSelect | undefined
+    let currentRevisionBinding:
+      | {
+          binding: typeof revisionAudioBindings.$inferSelect
+          asset: typeof audioAssets.$inferSelect
+        }
+      | undefined
     if (wordId) {
       const [word] = await lockPronunciationWords([wordId], tx)
       if (
@@ -445,9 +450,10 @@ export async function persistTtsJobItemSuccess(input: {
       if (!currentInput || currentInput.sourceTextHash !== input.item.sourceTextHash) {
         throw new Error('TTS 源文本已经变化')
       }
-      const [binding] = await tx
-        .select()
+      const [row] = await tx
+        .select({ binding: revisionAudioBindings, asset: audioAssets })
         .from(revisionAudioBindings)
+        .innerJoin(audioAssets, eq(audioAssets.id, revisionAudioBindings.audioAssetId))
         .where(
           and(
             eq(revisionAudioBindings.wordRevisionId, revisionId),
@@ -455,12 +461,13 @@ export async function persistTtsJobItemSuccess(input: {
             inArray(revisionAudioBindings.status, ['active', 'stale']),
           ),
         )
-        .for('update')
-      currentRevisionBinding = binding
+        .for('update', { of: revisionAudioBindings })
+      currentRevisionBinding = row
     } else {
       throw new Error('TTS 音频位置缺少目标')
     }
-    const currentBinding = currentWordBinding?.binding ?? currentRevisionBinding
+    const current = currentWordBinding ?? currentRevisionBinding
+    const currentBinding = current?.binding
     const currentBindingVersion = currentBinding?.bindingVersion ?? 0
     if (currentBindingVersion !== input.item.expectedBindingVersion) {
       throw new Error('TTS 音频槽位已经被其他任务更新')
@@ -469,7 +476,7 @@ export async function persistTtsJobItemSuccess(input: {
       input.item.bindingMode === 'fill_missing' &&
       currentBinding?.status === 'active' &&
       currentBinding.sourceTextHash === input.item.sourceTextHash &&
-      !currentWordBinding?.asset.objectDeletedAt
+      !current?.asset.objectDeletedAt
     ) {
       throw new Error('TTS 音频槽位已经补全')
     }
@@ -525,7 +532,7 @@ export async function persistTtsJobItemSuccess(input: {
         await tx
           .update(revisionAudioBindings)
           .set({ status: 'superseded' })
-          .where(eq(revisionAudioBindings.id, currentRevisionBinding.id))
+          .where(eq(revisionAudioBindings.id, currentRevisionBinding.binding.id))
       }
       await tx.insert(revisionAudioBindings).values({
         ...facts,

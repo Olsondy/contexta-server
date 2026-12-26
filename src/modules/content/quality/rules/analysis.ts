@@ -2,8 +2,30 @@ import type { FindingDraft } from '../rule-catalog'
 import { hanCount } from '../text'
 import type { QualityRuleContext } from './context'
 
-const saysFalse = /(?:说法|表述|陈述|命题|该句)(?:是)?(?:错误|不正确|不成立)|(?:为|是)假|判断为错/u
-const saysTrue = /(?:说法|表述|陈述|命题|该句)(?:是)?(?:正确|成立)|(?:为|是)真|判断为对/u
+const verdictSubject =
+  '(?:说法|表述|陈述|命题|该句|判断|改述|改写|理解|题干|解释)(?:是|为|因此|所以|应为|应|判)*'
+const saysFalse = new RegExp(
+  `${verdictSubject}(?:错误|不正确|不成立|不对|有误)|(?:为|是)假|判断为错|(?:^|[。；])(?:错误|不正确|不是)[。，]|与(?:原文|原句|语境)(?:不符|相反|矛盾)`,
+  'u',
+)
+const saysTrue = new RegExp(
+  `${verdictSubject}(?:正确|成立|准确)|(?:为|是)真|判断为对|(?:^|[。；])(?:正确|是的)[。，]|与(?:原文|原句|语境|原意)(?:一致|相符)`,
+  'u',
+)
+const verdictOpening = /^陈述(正确|错误)。/u
+const turn = /但|却|不过|然而/u
+
+/** The verdict a true/false explanation states, or null when it states none or both. */
+function statedVerdict(explanation: string): boolean | null {
+  const opening = verdictOpening.exec(explanation.trim())
+  if (opening) return opening[1] === '正确'
+  const saysItIsTrue = saysTrue.test(explanation)
+  if (saysItIsTrue === saysFalse.test(explanation)) return null
+  // "陈述正确理解了词义，但颠倒了顺序" grants one part and still rejects the statement.
+  if (saysItIsTrue && turn.test(explanation)) return null
+  return saysItIsTrue
+}
+
 const minimumExplanationHan = 12
 
 const optionSubject = String.raw`(?<![A-Za-z])(?<subject>[A-D])(?![A-Za-z])\s*(?:选项|项)?\s*`
@@ -98,10 +120,8 @@ export function analysisRules(context: QualityRuleContext): FindingDraft[] {
     const question = questions.get(item.questionKey)
     if (question?.questionType === 'true-false.v1') {
       const explanation = item.answerExplanationZh
-      const contradicts = question.answer.value
-        ? saysFalse.test(explanation) && !saysTrue.test(explanation)
-        : saysTrue.test(explanation) && !saysFalse.test(explanation)
-      if (contradicts) {
+      const verdict = statedVerdict(explanation)
+      if (verdict !== null && verdict !== question.answer.value) {
         findings.push({
           ruleId: 'AN-TF-CONFLICT',
           locator: { ...locator, field: 'answerExplanationZh' },

@@ -7,6 +7,7 @@ import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import type { GenerationValidationError } from '@/modules/content/generation/validation'
 import type { QualityLocator } from './contracts'
 import type { FindingDraft, QualityRuleId } from './rule-catalog'
+import { analysisRules } from './rules/analysis'
 import { buildRuleContext } from './rules/context'
 import { exerciseRules } from './rules/exercise'
 import { languageRules } from './rules/language'
@@ -19,6 +20,7 @@ import { optionLetterReference } from './text'
  * Pronunciation is checked earlier, inside the generation validation itself.
  */
 const generationGateRules: ReadonlySet<QualityRuleId> = new Set<QualityRuleId>([
+  'AN-TF-CONFLICT',
   'EX-CONTEXT-DUP',
   'EX-OPTION-TARGET',
   'EX-TF-OPEN-QUESTION',
@@ -31,6 +33,8 @@ const statementInstruction =
   '判断题的 prompt 与 promptZh 都改写为可以判断对错的陈述句，不得提问，并与该题答案和解析保持一致'
 
 const repairInstruction: Partial<Record<QualityRuleId, string>> = {
+  'AN-TF-CONFLICT':
+    '保留分配的答案，按语境重新核对：把 prompt 与 promptZh 的陈述改到符合该答案，explanationZh 同步改写',
   'EX-CONTEXT-DUP': '为这道题另写独立语境，不得照搬词卡阅读或其他题目的句子',
   'EX-OPTION-TARGET': '词汇题选项不得出现目标词或其变形，改写为不含目标词的释义',
   'EX-TF-OPEN-QUESTION': statementInstruction,
@@ -42,8 +46,11 @@ const repairInstruction: Partial<Record<QualityRuleId, string>> = {
 
 function outputPath(locator: QualityLocator): string {
   if (locator.relatedWordKey) return `lexical.relatedWords[term=${locator.relatedWordKey}]`
-  // A statement finding covers both languages, so the repair scope must be the whole question.
-  if (locator.questionKey && locator.field === 'statement') {
+  // These findings are fixed across both stems and the explanation, so the scope is the question.
+  if (
+    locator.questionKey &&
+    (locator.field === 'statement' || locator.field === 'answerExplanationZh')
+  ) {
     return `exercise.questions[questionKey=${locator.questionKey}]`
   }
   // Module fields carry an `.en` side; a true/false statement is the generated prompt.
@@ -65,6 +72,7 @@ export function qualityGateErrors(
 ): GenerationValidationError[] {
   const context = buildRuleContext(lemma, modules, null)
   const findings: FindingDraft[] = [
+    ...analysisRules(context),
     ...exerciseRules(context).findings,
     ...relatedRules(context),
     ...languageRules(context),

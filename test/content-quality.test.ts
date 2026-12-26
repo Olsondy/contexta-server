@@ -496,7 +496,7 @@ describe('content quality inspection', () => {
   ])('checks local answer assertions against C: %s', (conclusionZh, wrongLetter) => {
     const report = inspect(modules({ answerPositions: [3, 3, 3, 3], conclusionZh }))
     const findings = report.findings.filter((finding) => finding.ruleId === 'AN-ANSWER-LETTER')
-    expect(report.rulesetVersion).toBe('quality-ruleset.v7')
+    expect(report.rulesetVersion).toBe('quality-ruleset.v8')
     if (wrongLetter) {
       expect(findings).toHaveLength(4)
       expect(findings.map((finding) => finding.messageZh)).toEqual(
@@ -534,7 +534,7 @@ describe('content quality inspection', () => {
         : module,
     )
     const report = inspect(content)
-    expect(report).toMatchObject({ rulesetVersion: 'quality-ruleset.v7', grade: 'A' })
+    expect(report).toMatchObject({ rulesetVersion: 'quality-ruleset.v8', grade: 'A' })
     expect(ruleIds(report)).not.toContain('AN-ANSWER-LETTER')
   })
 
@@ -613,6 +613,60 @@ describe('true/false statement question form', () => {
     ['zh', '指南说明了员工应当如何添加结果。', null],
   ] as const)('reads %s “%s” as %s', (language, text, form) => {
     expect(statementQuestionForm(text, language)).toBe(form)
+  })
+})
+
+describe('true/false explanation verdict', () => {
+  const withExplanation = (value: boolean, explanation: string) =>
+    modules().map((module) => {
+      const { contentHash: _hash, ...envelope } = module
+      if (module.moduleType === 'practice-set') {
+        const questions = module.payload.questions.map((question) =>
+          question.questionKey === 'question-5' && question.questionType === 'true-false.v1'
+            ? { ...question, answer: { value } }
+            : question,
+        )
+        return sealContentModule({ ...envelope, payload: { ...module.payload, questions } })
+      }
+      if (module.moduleType === 'deep-analysis') {
+        const questionAnalyses = module.payload.questionAnalyses.map((analysis) =>
+          analysis.questionKey === 'question-5'
+            ? { ...analysis, answerExplanationZh: explanation }
+            : analysis,
+        )
+        return sealContentModule({ ...envelope, payload: { questionAnalyses } })
+      }
+      return module
+    }) as ContentModule[]
+
+  // The first four are real drafts whose key was wrong.
+  it.each([
+    [false, '判断正确而非题干所要求的错误陈述。account for 在这里表示把较安静成员考虑进去。'],
+    [false, '句子以天气保持干燥为条件，要求使用相同顺序；因此该说法与语境一致。'],
+    [false, '说只要先讨论这些内容，成员就能理解它们；因此该判断正确，不是说只有部分成员会理解。'],
+    [false, '该陈述正确地把 evolution 的主体理解为能源计划，表示计划逐步发生变化。'],
+    [false, '陈述正确。留言要求在送达前搬走箱子，但没有说明由谁搬。'],
+    [true, '陈述错误。通知要求先登记再领取，与语境一致的是登记在前。'],
+  ])('reports a key of %s against “%s”', (value, explanation) => {
+    const content = withExplanation(value, explanation)
+    const report = inspect(content)
+    expect(ruleIds(report)).toContain('AN-TF-CONFLICT')
+    expect(report.grade).toBe('C')
+    expect(qualityGateErrors(lemma, content).map((error) => error.path)).toEqual([
+      'exercise.questions[questionKey=question-5]',
+    ])
+  })
+
+  it.each([
+    [false, '陈述正确理解了 implication 所指的可能影响，但把两件事的顺序颠倒了。'],
+    [false, '题干准确复述了词义，但把发言者换成了参加者。'],
+    [false, '陈述错误。原文说教练评价步速，陈述换成了参加者。'],
+    [true, '陈述正确。留言者只说可能，并没有断言陈述错误的那种结果。'],
+    [true, '帖子明确建议未来比较同时纳入天气、经验和可用时间。'],
+  ])('accepts a key of %s with “%s”', (value, explanation) => {
+    const content = withExplanation(value, explanation)
+    expect(ruleIds(inspect(content))).not.toContain('AN-TF-CONFLICT')
+    expect(qualityGateErrors(lemma, content)).toEqual([])
   })
 })
 

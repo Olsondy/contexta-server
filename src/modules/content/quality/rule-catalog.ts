@@ -326,8 +326,8 @@ export const qualityRuleCatalog = {
   },
   'AN-TF-CONFLICT': {
     dimension: 'analysis',
-    kind: 'heuristic',
-    severity: 'minor',
+    kind: 'determinate',
+    severity: 'major',
     titleZh: '判断题解析与答案矛盾',
   },
   'AN-THIN': {

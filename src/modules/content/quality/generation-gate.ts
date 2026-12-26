@@ -21,13 +21,20 @@ import { optionLetterReference } from './text'
 const generationGateRules: ReadonlySet<QualityRuleId> = new Set<QualityRuleId>([
   'EX-CONTEXT-DUP',
   'EX-OPTION-TARGET',
+  'EX-TF-OPEN-QUESTION',
+  'EX-TF-QUESTION',
   'LANG-EN-CJK',
   'REL-COLLOCATION-NO-TARGET',
 ])
 
+const statementInstruction =
+  '判断题的 prompt 与 promptZh 都改写为可以判断对错的陈述句，不得提问，并与该题答案和解析保持一致'
+
 const repairInstruction: Partial<Record<QualityRuleId, string>> = {
   'EX-CONTEXT-DUP': '为这道题另写独立语境，不得照搬词卡阅读或其他题目的句子',
   'EX-OPTION-TARGET': '词汇题选项不得出现目标词或其变形，改写为不含目标词的释义',
+  'EX-TF-OPEN-QUESTION': statementInstruction,
+  'EX-TF-QUESTION': statementInstruction,
   'LANG-EN-CJK': '该字段必须用英文书写，中文只写在对应的中文字段',
   'REL-COLLOCATION-NO-TARGET':
     '搭配必须是包含目标词的固定组合；同主题词不是搭配，删除或改为包含目标词的搭配',
@@ -35,6 +42,10 @@ const repairInstruction: Partial<Record<QualityRuleId, string>> = {
 
 function outputPath(locator: QualityLocator): string {
   if (locator.relatedWordKey) return `lexical.relatedWords[term=${locator.relatedWordKey}]`
+  // A statement finding covers both languages, so the repair scope must be the whole question.
+  if (locator.questionKey && locator.field === 'statement') {
+    return `exercise.questions[questionKey=${locator.questionKey}]`
+  }
   // Module fields carry an `.en` side; a true/false statement is the generated prompt.
   const field = (locator.field ?? '').replace(/\.en$/u, '').replace(/^statement$/u, 'prompt')
   if (locator.questionKey) {

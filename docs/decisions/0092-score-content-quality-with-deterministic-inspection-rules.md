@@ -14,6 +14,7 @@
 - 实施修订（2026-11-20，`quality-ruleset.v5`）：修复生成安全校验中 `release` 与自身及其他 `release` 互证、压缩文本按子串匹配 `publishing`／`publisher`／`released` 与否定前缀词、跨句近邻误判等问题。候选词保留 `{ term, start, end }`，只匹配完整词且排除相同、重叠片段；发布动作与对象、审批状态与主语按局部词序和连接词判断。对完整的零宽字符、标点拆字及连写词串做有界还原，再保留句界检查；补齐 `release this/the revision/draft/content`，仍不可修复拒绝明确审批／发布决定，不引入目标词白名单，也不整体豁免引号或否定。失败批次 `40c23c04` 的三条 `release` 用法原文已加入精确安全检查和完整 `GenerationInput`／候选回归；不能用存量报告对比代替真实失败原文的回归测试。
 - v5 只读验收（2026-11-20）：以 `contexta_mcp_reader` 在 `REPEATABLE READ READ ONLY` 事务中读取全部现有 v4 报告及对应 Revision，再用 main 与独立 worktree 的纯规则分别计算。覆盖 **1,144 个 Revision／1,144 份 v4 报告**，不限制最新版本或审核状态；`SAFE-WORDING` 均为 5 条，`GATE-SAFETY` 均为 0，新增／消除发现和等级变化清单均为空，无降级。两版等级分布同为 A 902、B 154、C 70、D 18、F 0；报告 hash 过期与存储等级漂移均为 0。输入快照、源码散列、基线隔离自检与完整差异保存在本地 `.local/content-quality/release-decision-v4-v5/`。历史 v3/v4 答案字母对比脚本改为校验已接受 v4 analysis 源码散列，避免被全局版本升级阻断；实跑当前 1,135 个最新 draft/in_review Revision，只消除 hydrogen 1 条，新增 0。本轮仅在独立 worktree 修改代码、测试与文档，未合入运行目录、未启动 Worker、未写入业务库或补算报告；集成测试仅使用 `contexta_test` 隔离 Schema。
 - 实施修订（2026-12-12，`quality-ruleset.v6`）：新增 `LANG-EN-CJK`（determinate / blocker，计入所在模块维度）：主阅读标题与正文、英文释义与例句、题目语境、英文题干、判断陈述、选项英文和相关词条目只要含汉字即命中，评级直接为 F。此前只检查中文字段是否漏译，没有反向检查；开发库 1,440 个当前 Revision 中有 7 个英文字段写成中文仍评为 A（如 numerical 阅读英文标题与中文标题相同、flesh 词汇题选项写成中文释义、trend 判断题陈述整句中文）。同一规则加入生成环节成品规则。
+- 实施修订（2026-12-26，`quality-ruleset.v7`）：判断题必须是可以判断对错的陈述句。新增 `EX-TF-OPEN-QUESTION`（determinate / major）与 `EX-TF-QUESTION`（determinate / minor），中英文任一侧命中即报，并加入生成环节成品规则。此前没有检查判断题的句式，开发库扫描出 50 道写成 What／Why 等提问却标着对错答案的判断题。完整陈述后面附带“True or false?”“这一说法正确吗？”不报。在开发库 8,546 道判断题上实测：修正前的 50 道全部识别为开放式提问；现存题目命中开放式提问 0 道、是非问句 47 道（20 份 Revision）。创作卡同步写明判断题的 `prompt` 与 `promptZh` 只写可以判断对错的陈述句；此前只规定了答案，没有规定题干句式。修正请求的范围取整道题，中英文题干一起改。提示词改动只核对了完整请求，未用真实模型对比效果。
 - 实施修订（2026-11-13）：第 1 阶段实测词性标注库在本地内容上误报过高（见第 1 节），L2 从规则集 v1 移除，不保留依赖；规则目录按实测结果调整为第 3 节所列版本。
 - 范围：内部单词内容的质量评分、等级、建议动作、问题处置与自动巡检；不改变人工审核与发布权限
 - 工单：尚未创建；先审阅本 ADR，再按 GitHub 父子工单拆分
@@ -163,6 +164,8 @@ L2 曾选用 `compromise` 14.19.0（MIT），实现了“语境／例句中目�
 | `EX-OPTION-META` | determinate / minor | 出现 all／none of the above 等元选项 |
 | `EX-OPTION-LENGTH-SPREAD` | heuristic / hint | 选项最长与最短长度之比超过 3 |
 | `EX-ANSWER-COPY` | heuristic / minor | 正确项（≥3 词）逐字出现在语境中，而干扰项均未出现 |
+| `EX-TF-OPEN-QUESTION` | determinate / major | 判断题写成无法判断对错的提问（What、为什么等） |
+| `EX-TF-QUESTION` | determinate / minor | 判断题写成是非问句（Does…？、……吗？）；完整陈述后附“对还是错？”不报 |
 | `EX-TF-VERBATIM` | determinate / major | 判断题命题是语境原句复制 |
 | `EX-TF-ALL-SAME` | heuristic / minor | 判断题 ≥4 道且全真或全假 |
 | `EX-TF-ABSOLUTE` | heuristic / hint | 判断题含 always、never、only 等绝对词 |
@@ -260,10 +263,10 @@ L1 不需要质检 Job、请求合并、容量准入或任务中心页签：
 规则只定义一份，生成与评分共用：
 
 - **音标**：`quality/pronunciation-text.ts` 判断字段是否为单个 IPA（含中文、拼读、多个读音均不合格），生成校验与 `PRON-*` 规则都调用它，替代原先只识别大写拼读的正则。
-- **成品规则**：生成结果通过结构校验后，按将要保存的模块形态执行 `EX-CONTEXT-DUP`、`EX-OPTION-TARGET`、`REL-COLLOCATION-NO-TARGET`、`LANG-EN-CJK`，命中项以 `QUALITY_RULE_VIOLATION` 与结构问题一起交给唯一一次修正调用，不增加修正次数。
+- **成品规则**：生成结果通过结构校验后，按将要保存的模块形态执行 `EX-CONTEXT-DUP`、`EX-OPTION-TARGET`、`EX-TF-OPEN-QUESTION`、`EX-TF-QUESTION`、`REL-COLLOCATION-NO-TARGET`、`LANG-EN-CJK`，命中项以 `QUALITY_RULE_VIOLATION` 与结构问题一起交给唯一一次修正调用，不增加修正次数。
 - **不丢合格草稿**：只因质量问题发起的修正若返回结构不合格的结果，保留修正前的合格结果保存为草稿；质量问题留给等级与人工处理。
 - **答案位置**：保存前由程序把单选正确项按种子顺序均衡分配到四个位置，选项键随位置重排并同步答案、解析与对比引用；同一输入结果固定，恢复执行不改变顺序。重排只改结构化键，不改中文正文，所以提示词要求解析、证据说明、逐项分析和对比不用 A–D 指代选项；模型仍在中文正文里写选项字母的题目保留原顺序，字母因此仍然正确（2026-11-15）。
-- **提示词默认值**：要求音标只保留一个与核心词义对应的读音、题目语境独立于主阅读、词汇题选项不含目标词、选项长度相当、搭配必须包含目标词、解析不用选项字母指代选项。已保存的助手文案版本只覆盖参数，不受影响。
+- **提示词默认值**：要求音标只保留一个与核心词义对应的读音、题目语境独立于主阅读、词汇题选项不含目标词、选项长度相当、搭配必须包含目标词、解析不用选项字母指代选项。判断题题干的句式由创作卡规定，不在可编辑的默认值里。已保存的助手文案版本只覆盖参数，不受影响。
 
 ### 8. 持久化
 
@@ -332,7 +335,7 @@ Schema、索引与约束经 Drizzle 工具生成与验证，遵守现有迁移�
 ## 实施顺序与验收
 
 1. **规则引擎与只读报告（已实施）**：`src/modules/content/quality/` 实现规则目录 v1、评分与等级，`pnpm content:quality-report` 在只读事务中对当前候选输出 `report.md`、`items.csv`、`findings.csv` 与 `report.json`，写入 Git 忽略的 `.local/content-quality/`。报告不显示分数，按等级从差到好排列。本阶段不涉及 migration。结果与证据见[阶段 B2 路线图](../roadmap/stage-b2-content-generation-agent.md)。
-2. **持久化与运营闭环**（部分实施）：已实施 `content_quality_reports`（代码规则集 `quality-ruleset.v6`，2026-12-12 修订升级）、生成／人工新建／草稿编辑／复制后在同一事务的保存点内评级、Worker 每 10 分钟补算所有可查看 Revision（包括 approved 和历史版本）、内容管理子表与任务中心执行记录表的“内容质量等级”列，以及任务中心按等级（含“低质量 D、F”“未评级”）筛选和批次行低质量计数；迁移导入由 Worker 补算。补算只追加质量报告，不改 Revision 状态、审核记录或发布状态。内容管理等级筛选与运营概览“内容质量”区已实施（2026-11-14，[#121](https://github.com/Olsondy/contexta-server/issues/121)、[#122](https://github.com/Olsondy/contexta-server/issues/122)）。2026-11-18 已接入列表“查看原因”、详情质量摘要与右侧只读报告抽屉：展示降级原因、已存发现、证据与建议，定位绑定确切归属及报告快照；过期报告仅提示等待重算，读取和重试不触发评级。未实施：发现与处置表；处置与预填重新生成说明。
+2. **持久化与运营闭环**（部分实施）：已实施 `content_quality_reports`（代码规则集 `quality-ruleset.v7`，2026-12-26 修订升级）、生成／人工新建／草稿编辑／复制后在同一事务的保存点内评级、Worker 每 10 分钟补算所有可查看 Revision（包括 approved 和历史版本）、内容管理子表与任务中心执行记录表的“内容质量等级”列，以及任务中心按等级（含“低质量 D、F”“未评级”）筛选和批次行低质量计数；迁移导入由 Worker 补算。补算只追加质量报告，不改 Revision 状态、审核记录或发布状态。内容管理等级筛选与运营概览“内容质量”区已实施（2026-11-14，[#121](https://github.com/Olsondy/contexta-server/issues/121)、[#122](https://github.com/Olsondy/contexta-server/issues/122)）。2026-11-18 已接入列表“查看原因”、详情质量摘要与右侧只读报告抽屉：展示降级原因、已存发现、证据与建议，定位绑定确切归属及报告快照；过期报告仅提示等待重算，读取和重试不触发评级。未实施：发现与处置表；处置与预填重新生成说明。
 3. **批次信号与校准**：批次／模型分布、批量送审确认中的等级提示、校准报告与分层抽样记录。
 4. **L3 模型独立作答**：其单独 ADR 确认后实施；先用假 Provider 验证泄题隔离与计分，再经用户确认模型与范围后做真实调用校准。
 

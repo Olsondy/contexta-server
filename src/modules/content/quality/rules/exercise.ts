@@ -1,7 +1,14 @@
 import type { PracticeQuestionV1 } from '@/modules/content/generation/content-modules/practice-set-v1'
 import type { ExerciseStatistics } from '../contracts'
 import type { FindingDraft } from '../rule-catalog'
-import { containsTargetForm, nearDuplicate, normalizedContent, sentences, tokens } from '../text'
+import {
+  containsTargetForm,
+  nearDuplicate,
+  normalizedContent,
+  sentences,
+  statementQuestionForm,
+  tokens,
+} from '../text'
 import type { NotApplicable, QualityRuleContext, RuleOutput } from './context'
 
 type SingleChoice = Extract<PracticeQuestionV1, { questionType: 'single-choice.v1' }>
@@ -170,6 +177,23 @@ function trueFalseRules(moduleKey: string, statements: TrueFalse[]): FindingDraf
   for (const question of statements) {
     const locator = { moduleKey, questionKey: question.questionKey, field: 'statement' }
     const statement = normalizedContent(question.statement.en)
+    const asked = (['en', 'zh'] as const).flatMap((language) => {
+      const text = question.statement[language]
+      const form = statementQuestionForm(text, language)
+      return form ? [{ text, form }] : []
+    })
+    const worst = asked.find(({ form }) => form === 'open') ?? asked[0]
+    if (worst) {
+      findings.push({
+        ruleId: worst.form === 'open' ? 'EX-TF-OPEN-QUESTION' : 'EX-TF-QUESTION',
+        locator,
+        evidence: worst.text,
+        messageZh:
+          worst.form === 'open'
+            ? '判断题写成了开放式提问，没有可以判断对错的陈述'
+            : '判断题写成了是非问句，应改为陈述句',
+      })
+    }
     if (
       tokens(question.statement.en).length >= 5 &&
       normalizedContent(question.context.text.en).includes(statement)

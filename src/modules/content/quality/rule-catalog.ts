@@ -245,6 +245,18 @@ export const qualityRuleCatalog = {
     severity: 'minor',
     titleZh: '正确项可从语境原文抄出',
   },
+  'EX-TF-OPEN-QUESTION': {
+    dimension: 'exercise',
+    kind: 'determinate',
+    severity: 'major',
+    titleZh: '判断题是无法判断对错的提问',
+  },
+  'EX-TF-QUESTION': {
+    dimension: 'exercise',
+    kind: 'determinate',
+    severity: 'minor',
+    titleZh: '判断题写成疑问句',
+  },
   'EX-TF-VERBATIM': {
     dimension: 'exercise',
     kind: 'determinate',

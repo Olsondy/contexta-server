@@ -1,6 +1,6 @@
 import type { PartOfSpeech } from './rule-catalog'
 
-export const QUALITY_RULESET_VERSION = 'quality-ruleset.v6'
+export const QUALITY_RULESET_VERSION = 'quality-ruleset.v7'
 
 export const qualityDimensions = [
   'pronunciation',

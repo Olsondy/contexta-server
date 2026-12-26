@@ -32,6 +32,35 @@ export function isTargetForm(token: string, lemma: string): boolean {
   return word.startsWith(stem) && word.length - stem.length <= 4 && word.length > stem.length
 }
 
+const verdictTagEn =
+  /(?<=[.!?,;:”"’)])\s*(?:true or false|is (?:this|that|it)\b[^.?!]*\b(?:true|false|correct|accurate|right|supported)\b[^.?!]*)\?$/iu
+const verdictTagZh =
+  /(?<=[。！？?，；：”」])\s*[^。！？?，]{0,10}(?:正确|准确|属实|成立|支持|对还是错)[^。！？?，]{0,8}[？?]$/u
+const openWordEn = /\b(?:what|which|why|how|who|whom|whose|when|where)\b/iu
+/** A clause that opens with an auxiliary, as in "Does it …?" or "When it rained, did they …?". */
+const yesNoClauseEn =
+  /(?:^|,\s*)(?:do|does|did|is|are|was|were|can|could|will|would|should|has|have|had|may|might|must)\b/iu
+const openWordZh = /什么|为何|哪|谁|如何|怎样|怎么|多少/u
+const yesNoZh = /吗[？?]$|是否/u
+
+/**
+ * How a true/false statement asks instead of stating: `open` cannot be judged true or false,
+ * `yes_no` can. A full statement followed by "True or false?" still states something.
+ */
+export function statementQuestionForm(value: string, language: 'en' | 'zh') {
+  const text = value
+    .trim()
+    .replace(language === 'en' ? verdictTagEn : verdictTagZh, '')
+    .trim()
+  if (!/[?？]$/u.test(text)) return null
+  const question = text.split(/(?<=[.!?。！？])\s*/u).at(-1) || text
+  const open =
+    language === 'en'
+      ? openWordEn.test(question) && !yesNoClauseEn.test(question)
+      : openWordZh.test(question) && !yesNoZh.test(question)
+  return open ? ('open' as const) : ('yes_no' as const)
+}
+
 /** Whether the text contains the target term; multi-word lemmas must match as a whole phrase. */
 export function containsTargetForm(text: string, lemma: string): boolean {
   const lemmaTokens = tokens(lemma)

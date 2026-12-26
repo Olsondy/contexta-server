@@ -11,7 +11,7 @@ import {
   qualityGateErrors,
 } from '@/modules/content/quality/generation-gate'
 import { inspectContentQuality } from '@/modules/content/quality/inspect'
-import { optionLetterReference } from '@/modules/content/quality/text'
+import { optionLetterReference, statementQuestionForm } from '@/modules/content/quality/text'
 import { revisionContentHash } from '@/modules/content/revision-content-hash'
 import { validGenerationInput } from './fixtures/generation-input'
 
@@ -328,6 +328,36 @@ describe('content quality inspection', () => {
     ])
   })
 
+  it.each([
+    {
+      statement: { en: 'What did the team do after checking?', zh: '团队核对记录后做了什么？' },
+      ruleId: 'EX-TF-OPEN-QUESTION',
+      grade: 'C',
+    },
+    {
+      statement: { en: 'The largest increase came last.', zh: '最大增幅发生在最后一个学期吗？' },
+      ruleId: 'EX-TF-QUESTION',
+      grade: 'A',
+    },
+  ])('sends a true/false question to the repair as $ruleId', ({ statement, ruleId, grade }) => {
+    const content = modules().map((module) => {
+      if (module.moduleType !== 'practice-set') return module
+      const { contentHash: _hash, ...envelope } = module
+      const questions = module.payload.questions.map((question) =>
+        question.questionKey === 'question-5' && question.questionType === 'true-false.v1'
+          ? { ...question, statement }
+          : question,
+      )
+      return sealContentModule({ ...envelope, payload: { ...module.payload, questions } })
+    })
+    const report = inspect(content)
+    expect(ruleIds(report).filter((id) => id.endsWith('QUESTION'))).toEqual([ruleId])
+    expect(report.grade).toBe(grade)
+    expect(qualityGateErrors(lemma, content).map((error) => error.path)).toEqual([
+      'exercise.questions[questionKey=question-5]',
+    ])
+  })
+
   it('flags single-choice answers that all share one position and caps the grade at B', () => {
     const report = inspect(modules({ answerPositions: [2, 2, 2, 2] }))
     expect(ruleIds(report)).toContain('EX-ANSWER-SAME-POSITION')
@@ -466,7 +496,7 @@ describe('content quality inspection', () => {
   ])('checks local answer assertions against C: %s', (conclusionZh, wrongLetter) => {
     const report = inspect(modules({ answerPositions: [3, 3, 3, 3], conclusionZh }))
     const findings = report.findings.filter((finding) => finding.ruleId === 'AN-ANSWER-LETTER')
-    expect(report.rulesetVersion).toBe('quality-ruleset.v6')
+    expect(report.rulesetVersion).toBe('quality-ruleset.v7')
     if (wrongLetter) {
       expect(findings).toHaveLength(4)
       expect(findings.map((finding) => finding.messageZh)).toEqual(
@@ -504,7 +534,7 @@ describe('content quality inspection', () => {
         : module,
     )
     const report = inspect(content)
-    expect(report).toMatchObject({ rulesetVersion: 'quality-ruleset.v6', grade: 'A' })
+    expect(report).toMatchObject({ rulesetVersion: 'quality-ruleset.v7', grade: 'A' })
     expect(ruleIds(report)).not.toContain('AN-ANSWER-LETTER')
   })
 
@@ -561,6 +591,28 @@ describe('content quality inspection', () => {
     )
     expect(ruleIds(report).filter((id) => id === 'REL-COLLOCATION-NO-TARGET')).toHaveLength(6)
     expect(report.dimensionScores.related).toBe(92)
+  })
+})
+
+describe('true/false statement question form', () => {
+  it.each([
+    ['en', 'What did the recordings reveal about the two user groups?', 'open'],
+    ['en', 'The message uses “indicator” to refer to what?', 'open'],
+    ['en', 'The email says the change is substantial. What does this mean?', 'open'],
+    ['en', 'Does “budget” here mean to allocate money for a purpose?', 'yes_no'],
+    ['en', 'According to the clause, can a member transfer responsibility?', 'yes_no'],
+    ['en', 'When sales fell, did managers change the allocation?', 'yes_no'],
+    ['en', 'The user will review the update. Is this statement correct?', null],
+    ['en', 'The user will review the update. True or false?', null],
+    ['en', 'What does the user review? True or false?', 'open'],
+    ['en', 'The guide explains what staff should do when adding results.', null],
+    ['zh', '根据采访，委员会为什么要求收集更多数据？', 'open'],
+    ['zh', '这条消息是否表示备用面包车可用？', 'yes_no'],
+    ['zh', '团队会在讨论之前汇总结果。这一说法正确吗？', null],
+    ['zh', '团队会在讨论之前汇总结果。对还是错？', null],
+    ['zh', '指南说明了员工应当如何添加结果。', null],
+  ] as const)('reads %s “%s” as %s', (language, text, form) => {
+    expect(statementQuestionForm(text, language)).toBe(form)
   })
 })
 

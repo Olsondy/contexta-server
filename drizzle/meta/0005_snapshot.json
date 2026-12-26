@@ -5836,6 +5836,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "max_concurrent_calls": {
+          "name": "max_concurrent_calls",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 4
+        },
         "encrypted_api_key": {
           "name": "encrypted_api_key",
           "type": "text",
@@ -6047,6 +6054,10 @@
         "generation_provider_versions_positive_version": {
           "name": "generation_provider_versions_positive_version",
           "value": "\"generation_provider_versions\".\"version\" > 0"
+        },
+        "generation_provider_versions_max_concurrent_calls": {
+          "name": "generation_provider_versions_max_concurrent_calls",
+          "value": "\"generation_provider_versions\".\"max_concurrent_calls\" between 1 and 32"
         },
         "generation_provider_versions_api_key_hint_length": {
           "name": "generation_provider_versions_api_key_hint_length",

@@ -396,3 +396,25 @@ COMMIT;
 验证：`pnpm db:generate` 报告无 Schema 变化，`pnpm db:check` 通过；在 `contexta_test` 的隔离 schema 中用 `captureCatalog` 比对，`origin/main` 旧链加上述 DDL 与新链一致，执行 DDL 前不一致，原迁移账本逐行不变。
 
 开发库 `contexta`、staging 与 production 均尚未执行上述 DDL。
+
+## 补充：2026-12-26 合入模型服务并发上限列
+
+系统仍未上线。`generation_provider_versions.max_concurrent_calls` 列及其 1–32 的检查约束（默认 4）直接并入 `0001_generation_governance.sql` 的建表语句，不保留增量脚本。`0017_provider_max_concurrent_calls` 的 SQL、快照与日志条目删除；`0001`–`0016` 快照中该列与约束的定义取自 Drizzle Kit 为该变更生成的 `0017` 快照，其余内容未改。迁移链恢复为结束于 `0016_share_challenges`，共 17 条。
+
+已有数据的库不重建：
+
+- 已执行 `0017` 的库（开发库）结构不变，只删除账本中该条记录。先核对它是最新一条，且 `created_at` 为 `1797945176284`；执行结果应为 `DELETE 1`。
+- 未执行 `0017` 的库（staging，停在 v0.1.27 的 17 条）账本不变，以 migrator 身份在事务中补齐结构。它同样没有执行过 2026-12-23 补充中的 DDL，两次合并为：
+
+```sql
+BEGIN;
+ALTER TABLE "generation_provider_versions" ADD COLUMN "max_concurrent_calls" integer DEFAULT 4 NOT NULL;
+ALTER TABLE "generation_provider_versions" ADD CONSTRAINT "generation_provider_versions_max_concurrent_calls" CHECK ("generation_provider_versions"."max_concurrent_calls" between 1 and 32);
+ALTER TABLE "generation_provider_calls" ADD COLUMN "reasoning_tokens" integer;
+ALTER TABLE "generation_model_versions" DROP CONSTRAINT "generation_model_versions_thinking_mode";
+ALTER TABLE "generation_model_versions" ADD CONSTRAINT "generation_model_versions_thinking_mode" CHECK ("generation_model_versions"."thinking_mode" in ('default', 'disabled', 'low', 'medium', 'high'));
+COMMIT;
+```
+
+新增列可空或带默认值，约束只放宽，旧版本代码不受影响；启动 v0.1.28 之前必须执行，否则读写模型服务和模型调用会因缺列失败。
+- production 目前是空库，正常执行全部迁移即可。

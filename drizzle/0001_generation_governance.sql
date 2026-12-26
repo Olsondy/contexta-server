@@ -134,6 +134,7 @@ CREATE TABLE "generation_provider_versions" (
 	"base_url" text NOT NULL,
 	"allowed_environments" jsonb NOT NULL,
 	"capabilities" jsonb NOT NULL,
+	"max_concurrent_calls" integer DEFAULT 4 NOT NULL,
 	"encrypted_api_key" text NOT NULL,
 	"api_key_hint" text NOT NULL,
 	"api_key_encryption_version" integer DEFAULT 1 NOT NULL,
@@ -149,6 +150,7 @@ CREATE TABLE "generation_provider_versions" (
 	"created_by_admin_user_id" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "generation_provider_versions_positive_version" CHECK ("generation_provider_versions"."version" > 0),
+	CONSTRAINT "generation_provider_versions_max_concurrent_calls" CHECK ("generation_provider_versions"."max_concurrent_calls" between 1 and 32),
 	CONSTRAINT "generation_provider_versions_api_key_hint_length" CHECK (length("generation_provider_versions"."api_key_hint") <= 4),
 	CONSTRAINT "generation_provider_versions_api_key_encryption_version" CHECK ("generation_provider_versions"."api_key_encryption_version" = 1)
 );

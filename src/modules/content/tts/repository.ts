@@ -15,6 +15,7 @@ import type { RecipeTtsCapability } from '@/modules/content/generation/tts-capab
 import { loadRevisionContentPackage } from '@/modules/content/revision-content-service'
 import { type TtsExecutionSnapshot, ttsExecutionSnapshotSchema } from './contracts'
 import type { StoredAudioObject, TtsSynthesisResult } from './providers'
+import { TTS_UNAVAILABLE_RETRY_MS, ttsRetryDelayMs } from './retry-policy'
 import { extractTtsSourceInputs } from './source-inputs'
 import {
   appendWordPronunciation,
@@ -656,7 +657,7 @@ export async function deferUnavailableTtsJob(
       .set({
         status: 'pending',
         attempts: claim.attempt - 1,
-        availableAt: new Date(now.getTime() + 30_000),
+        availableAt: new Date(now.getTime() + TTS_UNAVAILABLE_RETRY_MS),
         lockedAt: null,
         lockedBy: null,
         lastError: reason,
@@ -710,9 +711,7 @@ export async function completeTtsJob(
       ? 'failed'
       : 'succeeded'
   const now = new Date()
-  const availableAt = shouldRetry
-    ? new Date(now.getTime() + Math.min(30_000, 2 ** Math.max(1, claim.attempt) * 1_000))
-    : now
+  const availableAt = shouldRetry ? new Date(now.getTime() + ttsRetryDelayMs(claim.attempt)) : now
   const completed = await db
     .update(ttsJobs)
     .set({

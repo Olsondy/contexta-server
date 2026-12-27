@@ -16,7 +16,7 @@ import type { ClaimedTtsJob } from '@/modules/content/tts/repository'
 import { ObjectStorageError, sha256Bytes } from '@/modules/object-storage'
 import { resetFakeObjectStorage } from '@/modules/object-storage/fake-provider'
 
-vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn() } }))
+vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }))
 
 const claim: ClaimedTtsJob = {
   jobId: '00000000-0000-4000-8000-000000000001',
@@ -384,6 +384,17 @@ describe('TTS job processor', () => {
     expect(result).toEqual({ status: 'rescheduled', ttsJobId: claim.jobId })
     expect(repository.callStatus).toBe('IFLYTEK_11202')
     expect(repository.itemFailure).toEqual({ code: 'IFLYTEK_11202', retryable: true })
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'IFLYTEK_11202',
+        reason: '讯飞 TTS 当前已达到调用频率或并发限制',
+      }),
+      'Audio item failed',
+    )
+    expect(logger.warn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ttsJobId: claim.jobId, attempt: 1, retryInMs: 2_000 }),
+      'Audio job will retry',
+    )
   })
 
   it('defers the job after a connection failure without trying the remaining items', async () => {
@@ -437,6 +448,10 @@ describe('TTS job processor', () => {
     })
     expect(result).toEqual({ status: 'failed', ttsJobId: claim.jobId })
     expect(repository.itemFailure).toEqual({ code: 'IFLYTEK_11201', retryable: false })
+    expect(logger.error).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ttsJobId: claim.jobId }),
+      'Audio job failed',
+    )
     expect(repository.persisted).toBe(false)
   })
 

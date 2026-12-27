@@ -150,10 +150,17 @@ async function runWorker() {
               const processorIndex = (nextProcessor + offset) % processors.length
               const result = await processors[processorIndex]?.()
               if (result && result.status !== 'idle') {
-                workerLogger.info(
-                  { workerId, processor: processorNames[processorIndex], ...result },
-                  'Worker job processed',
-                )
+                const processor = processorNames[processorIndex] ?? ''
+                // These two log their own outcome, with the reason when a job fails or retries.
+                if (processor !== 'content-generation' && processor !== 'tts') {
+                  const level =
+                    result.status === 'failed'
+                      ? 'error'
+                      : result.status === 'rescheduled'
+                        ? 'warn'
+                        : 'info'
+                  workerLogger[level]({ workerId, processor, ...result }, 'Worker job processed')
+                }
                 nextProcessor = (processorIndex + 1) % processors.length
                 return result
               }
@@ -191,7 +198,7 @@ process.once('disconnect', () => requestShutdown('Worker watcher disconnected'))
 
 runWorker()
   .catch((error: unknown) => {
-    workerLogger.fatal({ error }, 'Contexta worker crashed')
+    workerLogger.fatal({ err: error }, 'Contexta worker crashed')
     process.exitCode = 1
     // Stop other slots if one loop failed; process exit leaves their locks recoverable.
     shutdown.request('Worker loop failed')

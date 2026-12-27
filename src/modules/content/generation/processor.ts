@@ -78,6 +78,25 @@ export type ContentGenerationProcessorResult =
   | { status: 'idle' }
   | { status: 'succeeded' | 'failed' | 'rescheduled' | 'cancelled' | 'superseded'; runId: string }
 
+type GenerationFailure = Parameters<ContentGenerationProcessorRepository['fail']>[1]
+
+/**
+ * Validation messages can quote generated text, so those failures log only codes and field paths.
+ * Other failure messages are written by our own code and safe to print.
+ */
+function failureLogFields(failure: GenerationFailure) {
+  return {
+    stage: failure.stage,
+    code: failure.code,
+    ...(failure.errors
+      ? {
+          issueCount: failure.errors.length,
+          issues: failure.errors.slice(0, 5).map(({ code, path }) => ({ code, path })),
+        }
+      : { reason: failure.message }),
+  }
+}
+
 function retryDelayMs(claim: ClaimedGenerationRun): number {
   const policy = claim.input.routingSnapshot.executionPolicy
   return Math.min(
@@ -104,6 +123,42 @@ export async function processNextContentGenerationJob(input: {
   const claim = await repository.claimNext(input.workerId, now, input.generationRunId)
   if (!claim) return { status: 'idle' }
 
+  const startedAt = Date.now()
+  const runContext = {
+    runId: claim.runId,
+    jobId: claim.jobId,
+    workerId: claim.workerId,
+    word: claim.input.word.normalizedLemma,
+    attempt: claim.attempt,
+    maxAttempts: claim.maxAttempts,
+  }
+  const outcomeContext = () => ({ ...runContext, durationMs: Date.now() - startedAt })
+  logger.info(runContext, 'Content generation started')
+  const fail = async (failure: GenerationFailure) => {
+    await repository.fail(claim, failure)
+    logger.error({ ...outcomeContext(), ...failureLogFields(failure) }, 'Content generation failed')
+    return { status: 'failed' as const, runId: claim.runId }
+  }
+  const cancel = async (failure: GenerationFailure) => {
+    await repository.cancel(claim, failure)
+    logger.info(
+      { ...outcomeContext(), ...failureLogFields(failure) },
+      'Content generation cancelled',
+    )
+    return { status: 'cancelled' as const, runId: claim.runId }
+  }
+  const rescheduled = (failure: GenerationFailure, retryAt: Date) => {
+    logger.warn(
+      { ...outcomeContext(), ...failureLogFields(failure), retryAt: retryAt.toISOString() },
+      'Content generation will retry',
+    )
+    return { status: 'rescheduled' as const, runId: claim.runId }
+  }
+  const superseded = () => {
+    logger.warn(outcomeContext(), 'Content generation lost its job to another Worker')
+    return { status: 'superseded' as const, runId: claim.runId }
+  }
+
   let activeStage: GenerationStage = 'content'
   let answeredCalls = 0
   const trackingProvider: ContentGenerationAdapter = {
@@ -120,7 +175,16 @@ export async function processNextContentGenerationJob(input: {
     context: { runId: claim.runId, jobId: claim.jobId, workerId: claim.workerId },
   })
   const interrupt = async () => {
-    const status = await repository.interrupt(claim, new Date(Date.now() + retryDelayMs(claim)))
+    const retryAt = new Date(Date.now() + retryDelayMs(claim))
+    const status = await repository.interrupt(claim, retryAt)
+    if (status === 'failed') {
+      logger.error(outcomeContext(), 'Content generation interrupted on its last attempt')
+    } else {
+      logger.warn(
+        { ...outcomeContext(), retryAt: retryAt.toISOString() },
+        'Content generation interrupted and will resume',
+      )
+    }
     return { status, runId: claim.runId }
   }
   try {
@@ -129,20 +193,18 @@ export async function processNextContentGenerationJob(input: {
     const resume = await repository.loadResumeState(claim)
     activeStage = 'content'
     if (claim.exhausted && !resume.content) {
-      await repository.fail(claim, {
+      return await fail({
         stage: activeStage,
         code: 'JOB_ATTEMPTS_EXHAUSTED',
         message: 'Stale job reached its maximum attempts and cannot invoke the provider again',
       })
-      return { status: 'failed', runId: claim.runId }
     }
     if (resume.recoveryBlockedStage) {
-      await repository.fail(claim, {
+      return await fail({
         stage: resume.recoveryBlockedStage,
         code: 'PROVIDER_CALL_OUTCOME_UNKNOWN',
         message: 'Recovered provider call cannot be safely repeated without risking duplicate cost',
       })
-      return { status: 'failed', runId: claim.runId }
     }
     const result = await runGenerationStages(claim.input, trackingProvider, {
       signal: input.signal,
@@ -155,43 +217,36 @@ export async function processNextContentGenerationJob(input: {
     })
     if (result.status === 'failed') {
       const firstError = result.errors[0]
-      await repository.fail(claim, {
+      return await fail({
         stage: result.stage,
         code: firstError?.code ?? 'VALIDATION_FAILED',
         message: firstError?.message ?? 'Content validation failed',
         errors: result.errors,
       })
-      return { status: 'failed', runId: claim.runId }
     }
 
     if (input.signal?.aborted) {
-      await repository.cancel(claim, {
+      return await cancel({
         stage: activeStage,
         code: 'PROVIDER_CANCELLED',
         message: 'Content generation was cancelled before Draft persistence',
       })
-      return { status: 'cancelled', runId: claim.runId }
     }
     await repository.persistDraft(claim, result.package)
+    logger.info(outcomeContext(), 'Content generation succeeded')
     return { status: 'succeeded', runId: claim.runId }
   } catch (error) {
     try {
-      if (error instanceof GenerationJobLeaseLostError)
-        return { status: 'superseded', runId: claim.runId }
+      if (error instanceof GenerationJobLeaseLostError) return superseded()
       if (input.shutdownSignal?.aborted) return await interrupt()
       if (error instanceof GenerationExecutionLimitError) {
-        await repository.fail(claim, {
-          stage: error.stage,
-          code: error.code,
-          message: error.message,
-        })
-        return { status: 'failed', runId: claim.runId }
+        return await fail({ stage: error.stage, code: error.code, message: error.message })
       }
       if (!(error instanceof ProviderGenerationError)) {
         // An unexpected error is not retried automatically: a stale reclaim would resume the
         // same stored content and hit it again. Record it so the run leaves the running state.
         logger.error(
-          { err: error, runId: claim.runId },
+          { ...outcomeContext(), err: error },
           'Content generation run failed unexpectedly',
         )
         await repository.fail(claim, {
@@ -207,29 +262,25 @@ export async function processNextContentGenerationJob(input: {
         message: error.message,
       }
       if (error.category === 'cancelled' || input.signal?.aborted) {
-        await repository.cancel(claim, failure)
-        return { status: 'cancelled', runId: claim.runId }
+        return await cancel(failure)
       }
       // Deferring only helps a Run that can start over. Once a call of this attempt was answered,
       // its unsaved candidate cannot be replayed without paying again, so the usual rules apply.
       if (error.unreachable && answeredCalls === 0) {
-        await repository.deferUnreachable(
-          claim,
-          { stage: activeStage, code: 'PROVIDER_UNREACHABLE', message: error.message },
-          new Date(),
+        const unreachable = { ...failure, code: 'PROVIDER_UNREACHABLE' }
+        return rescheduled(
+          unreachable,
+          await repository.deferUnreachable(claim, unreachable, new Date()),
         )
-        return { status: 'rescheduled', runId: claim.runId }
       }
       if (error.retryable && claim.attempt < claim.maxAttempts) {
         const availableAt = new Date(now.getTime() + retryDelayMs(claim))
         await repository.reschedule(claim, failure, availableAt)
-        return { status: 'rescheduled', runId: claim.runId }
+        return rescheduled(failure, availableAt)
       }
-      await repository.fail(claim, failure)
-      return { status: 'failed', runId: claim.runId }
+      return await fail(failure)
     } catch (writeError) {
-      if (writeError instanceof GenerationJobLeaseLostError)
-        return { status: 'superseded', runId: claim.runId }
+      if (writeError instanceof GenerationJobLeaseLostError) return superseded()
       throw writeError
     }
   } finally {

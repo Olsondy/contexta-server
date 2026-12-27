@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { JOB_LOCK_RENEW_INTERVAL_MS } from '@/lib/job-lock-renewal'
+import { logger } from '@/lib/logger'
 import {
   type ContentGenerationAdapter,
   type ProviderGenerateOptions,
@@ -13,6 +14,8 @@ import {
   processNextContentGenerationJob,
 } from '@/modules/content/generation/processor'
 import { validGenerationInput } from './fixtures/generation-input'
+
+vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }))
 
 const inputSnapshot = validGenerationInput
 
@@ -212,6 +215,17 @@ describe('content generation job processor', () => {
       }),
     )
     expect(repository.persistedQuestionCount).toBe(0)
+    // Validation messages may quote generated text, so the log keeps only codes and paths.
+    const [fields] = vi.mocked(logger.error).mock.lastCall ?? []
+    expect(fields).toMatchObject({
+      code: 'SCHEMA_INVALID',
+      issueCount: 2,
+      issues: [
+        { code: 'SCHEMA_INVALID', path: 'lexical' },
+        { code: 'SCHEMA_INVALID', path: 'exercise' },
+      ],
+    })
+    expect(JSON.stringify(fields)).not.toMatch(/"(message|reason)"/)
   })
 
   it('reschedules a retryable provider failure with bounded backoff', async () => {
@@ -234,6 +248,16 @@ describe('content generation job processor', () => {
     expect(result).toMatchObject({ status: 'rescheduled' })
     expect(repository.state).toBe('pending')
     expect(repository.nextAvailableAt?.toISOString()).toBe('2026-08-22T00:00:02.000Z')
+    expect(logger.warn).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        code: 'PROVIDER_UNAVAILABLE',
+        reason: 'temporarily unavailable',
+        attempt: 1,
+        maxAttempts: 3,
+        retryAt: '2026-08-22T00:00:02.000Z',
+      }),
+      'Content generation will retry',
+    )
   })
 
   it('fails terminally when a retryable error reaches the maximum job attempt', async () => {
@@ -253,6 +277,10 @@ describe('content generation job processor', () => {
 
     expect(result).toMatchObject({ status: 'failed' })
     expect(repository.state).toBe('failed')
+    expect(logger.error).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: 'PROVIDER_UNAVAILABLE', reason: 'still unavailable' }),
+      'Content generation failed',
+    )
   })
 
   it.each([1, 3])(

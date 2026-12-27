@@ -2,6 +2,7 @@ import 'dotenv/config'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { readdirSync, statSync, watch } from 'node:fs'
 import path from 'node:path'
+import pretty from 'pino-pretty'
 import { getWorkerEnvironment } from '@/config/worker-env'
 import { WORKER_SHUTDOWN_MESSAGE, type WorkerShutdownMessage } from '@/worker/shutdown'
 
@@ -18,7 +19,23 @@ let restarting = false
 let debounce: ReturnType<typeof setTimeout> | undefined
 let forceExit: ReturnType<typeof setTimeout> | undefined
 
+// A person reads the terminal; a pipe or file keeps the JSON lines that tools parse.
+const terminal = process.stdout.isTTY
+  ? pretty({
+      colorize: true,
+      translateTime: 'SYS:HH:MM:ss',
+      ignore: 'pid,hostname,service,environment,instanceId,workerId,jobId',
+      singleLine: true,
+      destination: 1,
+      sync: true,
+    })
+  : undefined
+
 function log(message: string, detail: Record<string, unknown> = {}) {
+  if (terminal) {
+    terminal.write(`${JSON.stringify({ level: 30, time: Date.now(), msg: message, ...detail })}\n`)
+    return
+  }
   console.info(
     JSON.stringify({ service: 'contexta-worker-watch', pid: process.pid, message, ...detail }),
   )
@@ -27,9 +44,11 @@ function log(message: string, detail: Record<string, unknown> = {}) {
 function start() {
   restarting = false
   child = spawn(process.execPath, ['--conditions=react-server', '--import', 'tsx', entry], {
-    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+    stdio: ['ignore', terminal ? 'pipe' : 'inherit', 'inherit', 'ipc'],
     env: process.env,
   })
+  // The formatter outlives each Worker, so a restart keeps using it.
+  if (terminal) child.stdout?.pipe(terminal, { end: false })
   log('Worker process started', { childPid: child.pid })
   child.once('error', (error) => log('Worker process error', { message: error.message }))
   child.once('exit', (code, signal) => {

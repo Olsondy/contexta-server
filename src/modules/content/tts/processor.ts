@@ -14,6 +14,7 @@ import { encodeWavToMp3 } from './mp3-encoder'
 import { TtsProviderError } from './provider-error'
 import type { StoredAudioObject, TtsProvider, TtsSynthesisResult } from './providers'
 import type { ClaimedTtsJob, ClaimedTtsJobItem, TtsItemFailure } from './repository'
+import { TTS_UNAVAILABLE_RETRY_MS, ttsRetryDelayMs } from './retry-policy'
 
 export type TtsProcessorRepository = {
   claimNext(workerId: string, now: Date): Promise<ClaimedTtsJob | null>
@@ -125,6 +126,56 @@ export async function processNextTtsJob(input: {
   const repository = input.repository ?? (await loadDatabaseRepository())
   const claim = await repository.claimNext(input.workerId, input.now ?? new Date())
   if (!claim) return { status: 'idle' }
+  const startedAt = Date.now()
+  const jobContext = {
+    ttsJobId: claim.jobId,
+    workerId: claim.workerId,
+    provider: claim.execution.provider.providerCode,
+    itemCount: claim.items.length,
+    attempt: claim.attempt,
+    maxAttempts: claim.maxAttempts,
+  }
+  const outcomeContext = () => ({ ...jobContext, durationMs: Date.now() - startedAt })
+  logger.info(jobContext, 'Audio job started')
+  const failItem = async (item: ClaimedTtsJobItem, failure: TtsItemFailure) => {
+    const owned = await repository.failItem(claim, item.id, failure)
+    logger.warn(
+      {
+        ttsJobId: claim.jobId,
+        ttsJobItemId: item.id,
+        slot: item.slotInstanceKey,
+        attempt: claim.attempt,
+        code: failure.code,
+        reason: failure.message,
+        retryable: failure.retryable,
+      },
+      'Audio item failed',
+    )
+    return owned
+  }
+  const complete = async () => {
+    const status = await repository.completeJob(claim)
+    if (status === 'succeeded') logger.info(outcomeContext(), 'Audio job succeeded')
+    else if (status === 'failed') logger.error(outcomeContext(), 'Audio job failed')
+    else {
+      logger.warn(
+        { ...outcomeContext(), retryInMs: ttsRetryDelayMs(claim.attempt) },
+        'Audio job will retry',
+      )
+    }
+    return status
+  }
+  const defer = async (
+    failure: { code: string; message: string },
+    reason?: string,
+  ): Promise<TtsProcessorResult> => {
+    const deferred = await repository.deferUnavailable(claim, reason)
+    const fields = { ...outcomeContext(), code: failure.code, reason: failure.message }
+    if (deferred) {
+      logger.warn({ ...fields, retryInMs: TTS_UNAVAILABLE_RETRY_MS }, 'Audio job will retry')
+    } else logger.error(fields, 'Audio job lost its lock before it could be deferred')
+    return { status: deferred ? 'rescheduled' : 'failed', ttsJobId: claim.jobId }
+  }
   const renewLock = repository.renewLock
   const stopRenewal = renewLock
     ? startJobLockRenewal({
@@ -141,8 +192,10 @@ export async function processNextTtsJob(input: {
       provider = input.provider ?? (await (input.providerResolver ?? loadExecutionProvider)(claim))
     } catch (error) {
       if (error instanceof ObjectStorageError && error.retryable) {
-        const deferred = await repository.deferUnavailable(claim, '等待对象存储恢复')
-        return { status: deferred ? 'rescheduled' : 'failed', ttsJobId: claim.jobId }
+        return await defer(
+          { code: 'OBJECT_STORAGE_UNAVAILABLE', message: error.message },
+          '等待对象存储恢复',
+        )
       }
       const database = ttsDatabaseErrorDetails(error)
       if (database)
@@ -151,9 +204,8 @@ export async function processNextTtsJob(input: {
           'TTS configuration database read failed',
         )
       const failure = executionFailure(error)
-      for (const item of claim.items) await repository.failItem(claim, item.id, failure)
-      const status = await repository.completeJob(claim)
-      return { status, ttsJobId: claim.jobId }
+      for (const item of claim.items) await failItem(item, failure)
+      return { status: await complete(), ttsJobId: claim.jobId }
     }
     if (
       claim.execution.provider.adapterKey !== provider.adapterKey ||
@@ -161,14 +213,22 @@ export async function processNextTtsJob(input: {
       claim.execution.storage.adapterKey !== storage.adapterKey
     ) {
       for (const item of claim.items) {
-        await repository.failItem(claim, item.id, '冻结的 TTS 执行适配器不可用')
+        await failItem(item, {
+          code: 'TTS_ITEM_FAILED',
+          message: '冻结的 TTS 执行适配器不可用',
+          retryable: false,
+        })
       }
-      await repository.completeJob(claim)
+      await complete()
       return { status: 'failed', ttsJobId: claim.jobId }
     }
     for (const item of claim.items) {
       if (input.signal?.aborted) {
-        await repository.failItem(claim, item.id, 'TTS Worker 已停止')
+        await failItem(item, {
+          code: 'TTS_ITEM_FAILED',
+          message: 'TTS Worker 已停止',
+          retryable: false,
+        })
         continue
       }
       let providerCallId: string | null = null
@@ -290,15 +350,13 @@ export async function processNextTtsJob(input: {
           await repository.failProviderCall(providerCallId, failure)
         }
         if (failure.code === 'TTS_PROVIDER_UNREACHABLE' && !providerCallCompleted) {
-          const deferred = await repository.deferUnavailable(claim)
-          return { status: deferred ? 'rescheduled' : 'failed', ttsJobId: claim.jobId }
+          return await defer(failure)
         }
-        const stillOwned = await repository.failItem(claim, item.id, failure)
+        const stillOwned = await failItem(item, failure)
         if (!stillOwned) return { status: 'failed', ttsJobId: claim.jobId }
       }
     }
-    const status = await repository.completeJob(claim)
-    return { status, ttsJobId: claim.jobId }
+    return { status: await complete(), ttsJobId: claim.jobId }
   } finally {
     stopRenewal()
   }

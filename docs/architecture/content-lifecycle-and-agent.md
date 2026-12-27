@@ -213,6 +213,7 @@
 - 中断造成的 `unknown` 调用保留已预留 Token，允许有限重发；其他来源的 `unknown` 阻断自动重发。人工取消和既有终态不自动复活。
 - 审计 `generation_run.interrupted` / `generation_run.recovered` 记录进程身份和次数。
 - 开发入口只在源码新建、删除或内容变化时重启，并等旧进程排空；`pnpm dev:worker:nowatch` 不监视源码。
+- 内容与音频任务的开始、成功、重试和失败各记一条日志：重试为 `warn`，最终失败为 `error`，带错误码、尝试次数和耗时。日志不写生成正文，内容校验失败只记错误码与字段路径。`pnpm dev:worker` 在终端中显示为易读格式，输出到管道或文件时仍为 JSON。
 
 ## 4. 配置与追溯
 

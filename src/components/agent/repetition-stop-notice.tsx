@@ -80,6 +80,13 @@ function useDialogReport(open: boolean, onDialogChange?: (open: boolean) => void
   }, [open, onDialogChange])
 }
 
+/** Whether the batch has stopped or paused runs waiting for someone to continue them. */
+export function canContinueBatch(
+  batch: Pick<GenerationTaskBatchDto, 'pausedCount' | 'repetitionStops' | 'outputStops'>,
+) {
+  return batch.pausedCount > 0 || batch.repetitionStops.length > 0 || batch.outputStops.length > 0
+}
+
 /**
  * Pause while runs are queued, continue once some are stopped or paused. Both confirm first and
  * are never optimistic; the batch row and the batch sheet header share them.
@@ -87,6 +94,7 @@ function useDialogReport(open: boolean, onDialogChange?: (open: boolean) => void
 export function BatchRunControls({
   batch,
   busy,
+  size = 'sm',
   prominent = false,
   onPause,
   onContinue,
@@ -97,7 +105,9 @@ export function BatchRunControls({
     'schemeName' | 'counts' | 'pausedCount' | 'repetitionStops' | 'outputStops'
   >
   busy: boolean
-  /** The sheet header makes continue its primary action. */
+  /** Rows use the compact size; the drawer toolbar matches its neighbours. */
+  size?: 'sm' | 'default'
+  /** Continue is the next step here, so it takes the primary color. */
   prominent?: boolean
   onPause: () => void
   onContinue: () => void
@@ -109,6 +119,7 @@ export function BatchRunControls({
         batchName={batch.schemeName}
         queued={batch.counts.queued}
         busy={busy}
+        size={size}
         onPause={onPause}
         onDialogChange={onDialogChange}
       />
@@ -118,6 +129,7 @@ export function BatchRunControls({
         outputStops={batch.outputStops}
         pausedCount={batch.pausedCount}
         busy={busy}
+        size={size}
         prominent={prominent}
         onContinue={onContinue}
         onDialogChange={onDialogChange}
@@ -131,12 +143,14 @@ function PauseBatchButton({
   batchName,
   queued,
   busy,
+  size,
   onPause,
   onDialogChange,
 }: {
   batchName: string
   queued: number
   busy: boolean
+  size: 'sm' | 'default'
   onPause: () => void
   onDialogChange?: (open: boolean) => void
 }) {
@@ -147,7 +161,7 @@ function PauseBatchButton({
     <>
       <Button
         variant="outline"
-        size="sm"
+        size={size}
         disabled={busy}
         aria-label={`暂停 ${batchName}`}
         onClick={() => setOpen(true)}
@@ -187,6 +201,7 @@ function ContinueRepetitionButton({
   outputStops,
   pausedCount,
   busy,
+  size,
   prominent,
   onContinue,
   onDialogChange,
@@ -196,6 +211,7 @@ function ContinueRepetitionButton({
   outputStops: OutputStops
   pausedCount: number
   busy: boolean
+  size: 'sm' | 'default'
   prominent: boolean
   onContinue: () => void
   onDialogChange?: (open: boolean) => void
@@ -209,7 +225,7 @@ function ContinueRepetitionButton({
     <>
       <Button
         variant={prominent ? 'default' : 'outline'}
-        size="sm"
+        size={size}
         disabled={busy}
         aria-label={`继续生成 ${batchName}`}
         onClick={() => setOpen(true)}

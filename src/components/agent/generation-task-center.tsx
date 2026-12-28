@@ -849,29 +849,15 @@ export function GenerationTaskCenter({
           }
         >
           <SheetHeader className="gap-2 border-b pb-3">
-            <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-8">
-              <div className="min-w-0">
-                <SheetTitle className="wrap-anywhere">
-                  {shownBatch?.schemeName ?? '无法打开批次'}
-                </SheetTitle>
-                {shownBatch ? (
-                  <SheetDescription className="mt-1 text-xs wrap-anywhere">
-                    {contentScopeText(shownBatch.scopes)}
-                  </SheetDescription>
-                ) : null}
-              </div>
-              {shownBatch && canWrite && (
-                <div className="flex shrink-0 items-center gap-2">
-                  <BatchRunControls
-                    batch={shownBatch}
-                    busy={pending || batchLoading}
-                    prominent
-                    onPause={() => pauseBatch(shownBatch)}
-                    onContinue={() => continueRepetition(shownBatch)}
-                    onDialogChange={setConfirming}
-                  />
-                </div>
-              )}
+            <div className="min-w-0 pr-8">
+              <SheetTitle className="wrap-anywhere">
+                {shownBatch?.schemeName ?? '无法打开批次'}
+              </SheetTitle>
+              {shownBatch ? (
+                <SheetDescription className="mt-1 text-xs wrap-anywhere">
+                  {contentScopeText(shownBatch.scopes)}
+                </SheetDescription>
+              ) : null}
             </div>
             {shownBatch && (
               <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1">
@@ -918,6 +904,21 @@ export function GenerationTaskCenter({
                 submittedRunIds={submittedRunIds}
                 feedback={result?.batchId === selectedBatch.id ? feedback : null}
                 busy={pending}
+                runControls={
+                  canWrite
+                    ? (prominent) => (
+                        <BatchRunControls
+                          prominent={prominent}
+                          batch={selectedBatch}
+                          busy={pending}
+                          size="default"
+                          onPause={() => pauseBatch(selectedBatch)}
+                          onContinue={() => continueRepetition(selectedBatch)}
+                          onDialogChange={setConfirming}
+                        />
+                      )
+                    : undefined
+                }
                 pendingRunIds={pendingRunIds}
                 canWrite={canWrite}
                 canViewTechnicalDetails={canViewTechnicalDetails}

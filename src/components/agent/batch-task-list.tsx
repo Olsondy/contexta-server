@@ -13,6 +13,7 @@ import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react'
+import { canContinueBatch } from '@/components/agent/repetition-stop-notice'
 import {
   ContentModelLabel,
   contentModelOptionLabel,
@@ -996,6 +997,7 @@ export function BatchTaskDetails({
   batch,
   query,
   feedback,
+  runControls,
   submittedRunIds,
   onRefresh,
   isRefreshing,
@@ -1004,6 +1006,8 @@ export function BatchTaskDetails({
   batch: GenerationTaskBatchDto
   query: TaskCenterQuery
   feedback?: ReactNode
+  /** Pause and continue for the whole batch; `prominent` makes continue the primary action. */
+  runControls?: (prominent: boolean) => ReactNode
   submittedRunIds?: readonly string[]
   onRefresh?: () => void
   isRefreshing?: boolean
@@ -1149,6 +1153,8 @@ export function BatchTaskDetails({
     retryScope: 'all' as const,
     runPage: 1,
   }
+  // One primary action at a time: waiting runs come first unless records are already picked.
+  const continueFirst = Boolean(runControls) && canContinueBatch(batch) && selectedRuns.length === 0
   function openRepeat() {
     setRepeatScope(
       selectedRuns.length ? 'selected' : pageFailed.length ? 'pageFailed' : 'allFailed',
@@ -1316,6 +1322,7 @@ export function BatchTaskDetails({
             >
               {null}
             </BulkSelectionActions>
+            {runControls?.(continueFirst)}
             {onRefresh && (
               <LoadingButton
                 variant="outline"
@@ -1332,6 +1339,7 @@ export function BatchTaskDetails({
               <Button
                 ref={repeatTriggerRef}
                 type="button"
+                variant={continueFirst ? 'outline' : 'default'}
                 disabled={controls.busy || (!selectedRuns.length && !allFailed.length)}
                 onClick={openRepeat}
               >

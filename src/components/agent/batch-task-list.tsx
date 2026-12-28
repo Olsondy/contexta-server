@@ -1011,7 +1011,10 @@ function BatchDiagnostics({ batch }: { batch: GenerationTaskBatchDto }) {
         render={<Button variant="ghost" size="sm" className="w-full justify-between" />}
       >
         批次诊断摘要
-        <ChevronDown aria-hidden="true" />
+        <ChevronDown
+          aria-hidden="true"
+          className="transition-transform duration-(--duration-normal) ease-(--ease-out) in-aria-expanded:rotate-180 motion-reduce:transition-none"
+        />
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="space-y-4 pt-3 text-xs">

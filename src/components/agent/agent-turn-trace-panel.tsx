@@ -300,7 +300,7 @@ function FactSummary({
     ...(summary.adopted ? [`采纳建议 ${summary.adopted} 项`] : []),
   ]
   return (
-    <Collapsible className="grid gap-2">
+    <Collapsible className="grid">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span>{parts.join('，')}</span>
         {onShowScheme ? (
@@ -329,7 +329,7 @@ function FactSummary({
         ) : null}
       </div>
       {onShowScheme ? null : (
-        <CollapsibleContent>
+        <CollapsibleContent className="pt-2">
           <dl className="grid gap-x-4 gap-y-2 border-y py-2 text-sm sm:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)]">
             {summary.confirmed.map((item) => (
               <div key={`${item.scope ?? ''}:${item.factId}`} className="contents">

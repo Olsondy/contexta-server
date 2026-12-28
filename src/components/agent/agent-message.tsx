@@ -1,6 +1,5 @@
 'use client'
 
-import { Check, Copy } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { AgentActivity, type AgentActivityProps } from '@/components/agent/agent-activity'
 import { AgentTurnStage } from '@/components/agent/agent-turn-stage'
@@ -10,6 +9,7 @@ import {
   assistantAvatarForTurn,
 } from '@/components/agent/avatar/state'
 import { Button } from '@/components/ui/button'
+import { CopyStatusIcon } from '@/components/ui/copy-status-icon'
 import { formatDateTime } from '@/lib/format'
 import type { AgentTurnStage as AgentTurnStageValue } from '@/modules/content/generation/agent-turn-presentation'
 
@@ -86,11 +86,7 @@ export function AgentMessage({
                 : '复制回复内容'
         }
       >
-        {copyState === 'copied' ? (
-          <Check className="size-3 text-success" aria-hidden="true" />
-        ) : (
-          <Copy className="size-3" aria-hidden="true" />
-        )}
+        <CopyStatusIcon copied={copyState === 'copied'} />
       </Button>
       <span className="sr-only" role="status" aria-live="polite">
         {copyState === 'copied'

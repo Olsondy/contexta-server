@@ -22,12 +22,20 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
 }
 
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+type DialogMotion = 'default' | 'none'
+
+function DialogOverlay({
+  className,
+  motion = 'default',
+  ...props
+}: DialogPrimitive.Backdrop.Props & { motion?: DialogMotion }) {
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 isolate z-50 bg-black/10 duration-(--duration-normal) ease-(--ease-out) supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:duration-(--duration-exit) data-closed:ease-(--ease-out) data-closed:animate-out data-closed:fade-out-0',
+        'fixed inset-0 isolate z-50 bg-black/10 supports-backdrop-filter:backdrop-blur-xs',
+        motion === 'default' &&
+          'duration-(--duration-normal) ease-(--ease-out) data-open:animate-in data-open:fade-in-0 data-closed:duration-(--duration-exit) data-closed:ease-(--ease-out) data-closed:animate-out data-closed:fade-out-0',
         className,
       )}
       {...props}
@@ -40,21 +48,30 @@ function DialogContent({
   children,
   showCloseButton = true,
   layer = 'default',
+  motion = 'default',
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
   layer?: 'default' | 'nested'
+  /** `none` for surfaces opened from the keyboard many times a day, such as the command panel. */
+  motion?: DialogMotion
 }) {
   const nested = layer === 'nested'
   return (
     // Raise the portal as a whole: portalled Select/Popover children retain
     // their normal stacking order above the popup in this isolated layer.
     <DialogPortal className={nested ? 'relative isolate z-60' : undefined}>
-      <DialogOverlay forceRender={nested} className={nested ? 'bg-black/35' : undefined} />
+      <DialogOverlay
+        motion={motion}
+        forceRender={nested}
+        className={nested ? 'bg-black/35' : undefined}
+      />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-surface-edge duration-(--duration-normal) ease-(--ease-out) outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:duration-(--duration-exit) data-closed:ease-(--ease-out) data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+          'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-surface-edge outline-none sm:max-w-sm',
+          motion === 'default' &&
+            'duration-(--duration-normal) ease-(--ease-out) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:duration-(--duration-exit) data-closed:ease-(--ease-out) data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           nested && 'shadow-2xl',
           className,
         )}

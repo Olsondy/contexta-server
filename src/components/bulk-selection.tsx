@@ -37,7 +37,10 @@ export function BulkSelectionActions({
 }) {
   if (count === 0) return null
   return (
-    <fieldset aria-label="批量操作" className="contents">
+    <fieldset
+      aria-label="批量操作"
+      className="contents *:animate-in *:fade-in-0 *:duration-(--duration-fast) *:ease-(--ease-out)"
+    >
       <span className="text-sm text-muted-foreground" role="status">
         已选 {count} {unit}
       </span>

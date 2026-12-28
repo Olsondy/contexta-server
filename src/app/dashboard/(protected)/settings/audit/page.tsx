@@ -392,7 +392,7 @@ export default async function AuditLogPage({ searchParams }: { searchParams: Sea
       <div className="flex min-w-0 flex-col gap-4">
         <h1 className="sr-only">审计日志</h1>
         <search aria-label="筛选审计记录">
-          <Collapsible key={String(moreOpen)} defaultOpen={moreOpen} className="grid min-w-0 gap-4">
+          <Collapsible key={String(moreOpen)} defaultOpen={moreOpen} className="grid min-w-0">
             <div className="flex min-w-0 flex-wrap items-end gap-3">
               <FilterSelect
                 name="domain"
@@ -429,7 +429,7 @@ export default async function AuditLogPage({ searchParams }: { searchParams: Sea
                 />
               </CollapsibleTrigger>
             </div>
-            <CollapsibleContent keepMounted>
+            <CollapsibleContent keepMounted className="pt-4">
               <div className="flex min-w-0 flex-wrap gap-3 border-t pt-4">
                 <form
                   key={filters.id ?? ''}

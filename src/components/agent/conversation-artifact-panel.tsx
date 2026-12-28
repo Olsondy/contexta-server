@@ -279,7 +279,7 @@ export function ConversationArtifactPanel({
     <aside
       id="conversation-artifact-panel"
       aria-label="产物面板"
-      className="hidden min-h-0 min-w-0 flex-col border-l bg-background xl:flex"
+      className="hidden min-h-0 min-w-0 flex-col border-l bg-background animate-in fade-in-0 motion-safe:slide-in-from-right-12 duration-(--duration-drawer) ease-(--ease-out) xl:flex"
     >
       {content}
     </aside>

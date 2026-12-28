@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 
 /** Parent link uses group/card-link so hover and keyboard focus share the same feedback. */
 export const interactiveCardClassName =
-  'h-full min-w-0 transition-[box-shadow,transform] duration-200 ease-(--ease-out) group-hover/card-link:-translate-y-0.5 group-hover/card-link:shadow-md group-focus-visible/card-link:-translate-y-0.5 group-focus-visible/card-link:shadow-md motion-reduce:transition-none motion-reduce:group-hover/card-link:translate-y-0 motion-reduce:group-focus-visible/card-link:translate-y-0'
+  'h-full min-w-0 transition-[box-shadow,translate] duration-200 ease-(--ease-out) group-hover/card-link:-translate-y-0.5 group-hover/card-link:shadow-md group-focus-visible/card-link:-translate-y-0.5 group-focus-visible/card-link:shadow-md motion-reduce:transition-none motion-reduce:group-hover/card-link:translate-y-0 motion-reduce:group-focus-visible/card-link:translate-y-0'
 
 function Card({
   className,

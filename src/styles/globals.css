@@ -173,8 +173,13 @@
   --duration-instant: 100ms;
   --duration-fast: 150ms;
   --duration-normal: 200ms;
-  --duration-content: 260ms;
-  --duration-drawer: 240ms;
+  --duration-content: 420ms;
+  --duration-reveal: 320ms;
+  --duration-reveal-exit: 220ms;
+  --duration-progress: 800ms;
+  --duration-drawer: 420ms;
+  --duration-drawer-exit: 260ms;
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --duration-exit: 140ms;
 
   /* shadcn 别名（消费方） */
@@ -430,6 +435,57 @@
   animation: ctxa-admin-content-enter var(--duration-content) var(--ease-out) backwards;
 }
 
+/* A fixed set of cards arrives in reading order. Table rows enter through TableBody instead, because
+   reordering rows re-inserts them and would replay a CSS animation. */
+[data-slot="login-rise"],
+[data-stagger] > * {
+  animation: ctxa-item-enter var(--duration-content) var(--ease-out) var(--enter-delay, 0ms)
+    backwards;
+}
+
+[data-stagger] > :nth-child(2) {
+  --enter-delay: 40ms;
+}
+
+[data-stagger] > :nth-child(3) {
+  --enter-delay: 75ms;
+}
+
+[data-stagger] > :nth-child(4) {
+  --enter-delay: 105ms;
+}
+
+[data-stagger] > :nth-child(5) {
+  --enter-delay: 130ms;
+}
+
+[data-stagger] > :nth-child(n + 6) {
+  --enter-delay: 150ms;
+}
+
+@keyframes ctxa-item-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+}
+
+/* Work in progress keeps moving along its own segment. */
+[data-progress-segment="running"] {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-progress-segment="running"]::after,
+[data-slot="pending-bar"]::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  content: "";
+  transform: translate3d(-100%, 0, 0);
+  animation: ctxa-skeleton-shimmer 1.35s ease-in-out infinite;
+}
+
 .ctxa-skeleton {
   position: relative;
   overflow: hidden;
@@ -499,7 +555,19 @@
   stroke-width: 1.5;
 }
 
+/* Each node lights up as the pulse passes; the shared 12s cycle keeps them in step. */
+[data-slot="loom-workflow-halo"] {
+  fill: var(--accent);
+  opacity: 0;
+  animation: ctxa-loom-halo-pass 12s linear var(--node-delay) infinite;
+}
+
+[data-slot="loom-workflow-node"] {
+  animation: ctxa-loom-node-pass 12s linear var(--node-delay) infinite;
+}
+
 [data-slot="loom-workflow-label"] {
+  animation: ctxa-loom-label-pass 12s linear var(--node-delay) infinite;
   fill: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -667,7 +735,7 @@
 @keyframes ctxa-admin-content-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0);
+    transform: translate3d(0, 16px, 0);
   }
 
   to {
@@ -685,6 +753,41 @@
 @keyframes ctxa-loom-workflow-flow {
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ctxa-loom-halo-pass {
+  3% {
+    opacity: 0.3;
+  }
+
+  14%,
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ctxa-loom-node-pass {
+  3% {
+    fill: var(--accent);
+    stroke: var(--accent);
+  }
+
+  14%,
+  to {
+    fill: var(--ctxa-login-node-background);
+    stroke: var(--ctxa-login-workflow-line);
+  }
+}
+
+@keyframes ctxa-loom-label-pass {
+  3% {
+    fill: var(--foreground);
+  }
+
+  14%,
+  to {
+    fill: var(--muted-foreground);
   }
 }
 
@@ -809,18 +912,29 @@ html:has([data-slot="landing-page"]) {
     --duration-fast: 0.01ms;
     --duration-normal: 0.01ms;
     --duration-content: 0.01ms;
+    --duration-reveal: 0.01ms;
+    --duration-reveal-exit: 0.01ms;
+    --duration-progress: 0.01ms;
     --duration-drawer: 0.01ms;
+    --duration-drawer-exit: 0.01ms;
     --duration-exit: 0.01ms;
   }
 
   [data-slot="admin-page"],
+  [data-stagger] > *,
+  [data-progress-segment="running"]::after,
+  [data-slot="pending-bar"]::after,
   [data-slot="agent-ink"],
   [data-slot="landing-rise"],
   [data-slot="landing-rise-title"],
   [data-slot="landing-reveal"],
   [data-slot="landing-island"],
   .ctxa-skeleton::after,
+  [data-slot="login-rise"],
   [data-slot="loom-ambient-glow"],
+  [data-slot="loom-workflow-halo"],
+  [data-slot="loom-workflow-node"],
+  [data-slot="loom-workflow-label"],
   [data-slot="loom-workflow-pulse"],
   [data-slot="audio-wave"] path {
     animation: none;

@@ -127,13 +127,15 @@ UI-045：2026-12-24 用户对照参考截图指出内容助手 Composer 过于�
 
 UI-046：2026-12-26 用户要求菜单 hover 增加滑动高亮过渡、背景色不变，并应用到其他并列可点击的卡片与表格数据行。新增 `ui/sliding-highlight.tsx`，以 CSS transition 移动单个指示面，不使用 Motion。接入方式：父容器加 `relative isolate` 并放入 `SlidingHighlight`，可点击项标注 `data-highlight-item` 并去掉自身的 hover 底色，圆角或底色不同时通过 `className` 传入；Base UI 浮层使用 `track="highlighted"`，无需标注。DropdownMenu、Select、Table 已内置，Table 通过 `items` 选择器识别数据行；`combobox`、`context-menu`、`menubar` 尚无页面使用，保留原有高亮，启用时按同一方式接入。适用范围见 UI_DESIGN 的[动效与加载](UI_DESIGN.md#动效与加载)。待人工浏览器验收。
 
+UI-047：2026-12-28 用户确认为共享组件补充细节动效。`CollapsibleContent` 以 `grid-template-rows` 过渡高度（不用 Base UI 测得的像素高度，避免扩大的命中区计入 `scrollHeight` 后收尾跳动），仅在移动期间裁切内容；`DialogContent` 新增 `motion="none"`，用于命令面板；新增 `ui/copy-status-icon.tsx`；`Tabs`、`Switch`、`Toggle`、`Progress` 以明确属性取代 `transition-all`；Sidebar 收展改用统一 `--ease-out`；`combobox` 对齐其他浮层的时长与位移；审核队列通过 `hooks/use-departing-rows.ts` 以 Web Animations API 补位。同日用户反馈首版幅度过小并要求深入改造任务中心：新增 `--duration-reveal`、`--duration-drawer`、`--ease-drawer` 等令牌，修正 `Sheet`、`Button`、`Card` 与词本卡片误用 `transform` 导致位移和缩放不过渡的问题；新增 `ui/reveal.tsx`、`ui/use-row-entrance.ts`、`task-progress.tsx`、`task-details-loading.tsx`。不新增依赖；Motion 仍只用于 UI-035 登记的批次行。适用范围见 UI_DESIGN 的[动效与加载](UI_DESIGN.md#动效与加载)。待人工浏览器验收。
+
 ## 本地组件清单
 
 当前 `src/components/ui` 组件按职责列出。该清单描述本地事实，不表示与 v2.0.0 已逐文件等同：
 
 - 基础与表单：`button`、`button-group`、`loading-button`、`calendar`、`date-picker`、`input`、`input-group`、`textarea`、`label`、`field`、`select`、`combobox`、`checkbox`、`radio-group`、`switch`、`toggle`、`toggle-group`、`slider`、`kbd`。
 - 布局与导航：`card`、`separator`、`sidebar`、`breadcrumb`、`tabs`、`sliding-highlight`、`accordion`、`collapsible`、`aspect-ratio`、`scroll-area`。
-- 浮层与反馈：`dialog`、`alert-dialog`、`alert`、`sheet`、`drawer`、`popover`、`dropdown-menu`、`context-menu`、`menubar`、`navigation-menu`、`hover-card`、`tooltip`、`sonner`、`progress`、`skeleton`、`spinner`、`empty`。
+- 浮层与反馈：`dialog`、`alert-dialog`、`alert`、`sheet`、`drawer`、`popover`、`dropdown-menu`、`context-menu`、`menubar`、`navigation-menu`、`hover-card`、`tooltip`、`sonner`、`progress`、`copy-status-icon`、`reveal`、`skeleton`、`spinner`、`empty`。
 - 内容与展示：`chart`、`badge`、`table`、`avatar`、`pagination`、`heading`、`infobar`、`info-button`、`notification-card`、`file-preview`、`attachment`、`item`、`frame`、`direction`、`marker`。
 
 ## 未移植与禁止移植

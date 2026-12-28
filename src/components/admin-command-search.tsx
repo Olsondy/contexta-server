@@ -170,6 +170,7 @@ export function AdminCommandSearch({ role }: { role: AdminRole }) {
       <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent
           showCloseButton={false}
+          motion="none"
           className="top-[12dvh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
         >
           <DialogTitle className="sr-only">搜索页面或按 ID 打开</DialogTitle>

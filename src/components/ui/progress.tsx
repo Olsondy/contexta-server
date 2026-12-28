@@ -67,7 +67,7 @@ function ProgressIndicator({
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
       className={cn(
-        'h-full transition-all',
+        'h-full transition-[width] duration-(--duration-normal) ease-(--ease-out) motion-reduce:transition-none',
         tone === 'accent'
           ? 'bg-accent'
           : tone === 'success'

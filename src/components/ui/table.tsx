@@ -1,8 +1,8 @@
 'use client'
 
 import type * as React from 'react'
-
 import { SlidingHighlight } from '@/components/ui/sliding-highlight'
+import { useRowEntrance } from '@/components/ui/use-row-entrance'
 import { cn } from '@/lib/utils'
 
 /** 仅数据行滑动高亮：表头及跨列的空态、展开详情保留各自表面。 */
@@ -25,9 +25,11 @@ function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
   return <thead data-slot="table-header" className={cn('[&_tr]:border-b', className)} {...props} />
 }
 
-function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
+function TableBody({ className, ref, ...props }: React.ComponentProps<'tbody'>) {
+  const bodyRef = useRowEntrance(ref)
   return (
     <tbody
+      ref={bodyRef}
       data-slot="table-body"
       className={cn('[&_tr:last-child]:border-0', className)}
       {...props}

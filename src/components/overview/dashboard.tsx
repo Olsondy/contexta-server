@@ -197,6 +197,7 @@ export function OverviewDashboard({
         </div>
       </header>
       <section
+        data-stagger=""
         className={styles.metrics}
         style={{ '--metric-count': metrics.length } as CSSProperties}
         aria-label="综合运营数据"

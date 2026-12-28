@@ -3,7 +3,7 @@
 import { RefreshCw, Search, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useTransition } from 'react'
+import { type MouseEvent, useOptimistic, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import {
   cancelProductionRunAction,
@@ -25,10 +25,14 @@ import { FilterChips, FilterForm } from '@/components/filter-form'
 import { FilterSelect } from '@/components/filter-select'
 import { PaginationBar } from '@/components/pagination-bar'
 import {
+  isPlainClick,
+  PendingNavigationScope,
   PendingPanelSkeleton,
+  PendingRegion,
   pendingPanelProps,
   usePendingTabs,
 } from '@/components/pending-navigation'
+import { TaskDetailsLoading } from '@/components/task-details-loading'
 import { TtsBatchSheet } from '@/components/tts-batch-sheet'
 import { TtsExecutionSummary, ttsExecutionReady } from '@/components/tts-execution-summary'
 import {
@@ -155,10 +159,35 @@ export function GenerationTaskCenter({
   const pageFocus = useRef<HTMLDivElement | null>(null)
   const locked = useRef(false)
   const retryKeys = useRef(new Map<string, string>())
-  const sheetOpen = Boolean(query.batch) && !closing
+  // The drawer opens on the click with what the row already knows; its records follow.
+  const [opening, setOpening] = useOptimistic<{
+    batch: string | null
+    ttsJob: string | null
+    ttsRevision: string | null
+    ttsBatch: string | null
+  } | null>(null)
+  const [, startOpening] = useTransition()
+  const batchLoading = Boolean(opening?.batch) && selectedBatch?.id !== opening?.batch
+  const shownBatch = batchLoading
+    ? (batches.find((batch) => batch.id === opening?.batch) ?? null)
+    : selectedBatch
+  const audioLoading = Boolean(opening?.ttsJob) && !query.ttsJob
+  const shownAudioJob = audioLoading
+    ? ttsJobs.find(
+        (job) =>
+          job.id === opening?.ttsJob &&
+          (!opening.ttsRevision || (job.taskRevisionId ?? job.taskWordId) === opening.ttsRevision),
+      )
+    : selectedTtsJob?.job
+  const audioBatchLoading = Boolean(opening?.ttsBatch) && !query.ttsBatch
+  const shownAudioBatch = audioBatchLoading
+    ? (ttsJobs.find((job) => job.batch?.id === opening?.ttsBatch) ?? null)
+    : selectedTtsBatch
+  const sheetOpen = Boolean(query.batch || opening?.batch) && !closing
   // Inside an open batch, a word's audio shows in the batch drawer rather than its own.
-  const audioSheetOpen = Boolean(query.ttsJob) && !query.ttsBatch && !closing
-  const audioBatchOpen = Boolean(query.ttsBatch) && !closing
+  const audioSheetOpen =
+    Boolean(query.ttsJob || opening?.ttsJob) && !query.ttsBatch && !opening?.ttsBatch && !closing
+  const audioBatchOpen = Boolean(query.ttsBatch || opening?.ttsBatch) && !closing
   const audioReturnFocus = useRef<HTMLAnchorElement | null>(null)
   const [audioRetrying, setAudioRetrying] = useState(false)
   const audioRetryLock = useRef(false)
@@ -193,6 +222,7 @@ export function GenerationTaskCenter({
     Boolean(activity.text || activity.audio) &&
       !confirming &&
       !pending &&
+      !opening &&
       audioRetryRows.length === 0,
   )
 
@@ -405,6 +435,22 @@ export function GenerationTaskCenter({
     startTransition(() => router.refresh())
   }
 
+  function openDetails(trigger: HTMLAnchorElement, event: MouseEvent<HTMLAnchorElement>) {
+    if (!isPlainClick(event)) return
+    event.preventDefault()
+    const target = new URL(trigger.href)
+    const params = target.searchParams
+    startOpening(() => {
+      setOpening({
+        batch: params.get('batch'),
+        ttsJob: params.get('ttsJob'),
+        ttsRevision: params.get('ttsRevision'),
+        ttsBatch: params.get('ttsBatch'),
+      })
+      router.push(`${target.pathname}${target.search}${target.hash}`, { scroll: false })
+    })
+  }
+
   function closeSheet() {
     startClosing(() =>
       router.replace(taskCenterHref(query, { batch: undefined, q: '', runPage: 1, view: 'all' }), {
@@ -481,7 +527,7 @@ export function GenerationTaskCenter({
           {...pendingPanelProps(taskTabs.pending, 'flex min-w-0 flex-col gap-4')}
         >
           {textLoaded ? (
-            <>
+            <PendingNavigationScope>
               <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
                 <FilterForm
                   aria-label="筛选文本任务"
@@ -569,27 +615,30 @@ export function GenerationTaskCenter({
                   },
                 ]}
               />
-              <BatchTaskList
-                batches={batches}
-                query={query}
-                canWrite={canWrite}
-                canViewTechnicalDetails={canViewTechnicalDetails}
-                batchControls={
-                  canWrite
-                    ? (batch) => (
-                        <BatchRunControls
-                          batch={batch}
-                          busy={pending}
-                          onPause={() => pauseBatch(batch)}
-                          onContinue={() => continueRepetition(batch)}
-                        />
-                      )
-                    : undefined
-                }
-                onOpen={(element) => {
-                  returnFocus.current = element
-                }}
-              />
+              <PendingRegion>
+                <BatchTaskList
+                  batches={batches}
+                  query={query}
+                  canWrite={canWrite}
+                  canViewTechnicalDetails={canViewTechnicalDetails}
+                  batchControls={
+                    canWrite
+                      ? (batch) => (
+                          <BatchRunControls
+                            batch={batch}
+                            busy={pending}
+                            onPause={() => pauseBatch(batch)}
+                            onContinue={() => continueRepetition(batch)}
+                          />
+                        )
+                      : undefined
+                  }
+                  onOpen={(element, event) => {
+                    returnFocus.current = element
+                    openDetails(element, event)
+                  }}
+                />
+              </PendingRegion>
               <PaginationBar
                 numbered
                 page={query.page}
@@ -609,7 +658,7 @@ export function GenerationTaskCenter({
                   })
                 }
               />
-            </>
+            </PendingNavigationScope>
           ) : (
             // The server renders text batches only for the text tab; this shows while it does.
             <PendingPanelSkeleton />
@@ -620,158 +669,168 @@ export function GenerationTaskCenter({
           motion="slide"
           {...pendingPanelProps(taskTabs.pending, 'flex min-w-0 flex-col gap-4')}
         >
-          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-            <FilterForm
-              aria-label="筛选音频任务"
-              action="/dashboard/tasks"
-              resetParams={audioFilterResetParams}
-              key={`${query.audioSearch}:${query.audioStatus}:${query.audioTrigger}`}
-            >
-              <input type="hidden" data-filter-scope name="tab" value="audio" />
-              <Field className="min-w-0 w-full md:w-64">
-                <FieldLabel htmlFor="audio-search">单词</FieldLabel>
-                <InputGroup>
-                  <InputGroupAddon align="inline-start">
-                    <Search aria-hidden="true" />
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    id="audio-search"
-                    name="audioSearch"
-                    defaultValue={query.audioSearch}
-                    placeholder="搜索单词，多个用逗号分隔"
-                    maxLength={MAX_WORD_SEARCH_LENGTH}
-                  />
-                </InputGroup>
-              </Field>
-              <FilterSelect
-                name="audioStatus"
-                value={query.audioStatus}
-                allValue="all"
-                allLabel="全部状态"
-                ariaLabel="执行状态"
-                className="w-full md:w-48"
-                options={[
-                  { value: 'attention', label: '失败、部分成功或取消' },
-                  { value: 'running', label: '执行中' },
-                  { value: 'pending', label: '排队中' },
-                  { value: 'succeeded', label: '全部成功' },
-                ]}
-              />
-              <FilterSelect
-                name="audioTrigger"
-                value={query.audioTrigger}
-                allValue="all"
-                allLabel="全部来源"
-                ariaLabel="任务来源"
-                className="w-full md:w-40"
-                options={[
-                  { value: 'automatic', label: '自动生成' },
-                  { value: 'manual', label: '手动补全' },
-                  { value: 'external_import', label: '导入' },
-                ]}
-              />
-            </FilterForm>
-            <div className="flex flex-wrap items-center gap-2" data-slot="audio-task-actions">
-              <LoadingButton
-                variant="outline"
-                loading={pending && pendingRunIds.length === 0}
-                disabled={pending}
-                loadingLabel="正在刷新音频任务…"
-                onClick={refresh}
+          <PendingNavigationScope>
+            <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+              <FilterForm
+                aria-label="筛选音频任务"
+                action="/dashboard/tasks"
+                resetParams={audioFilterResetParams}
+                key={`${query.audioSearch}:${query.audioStatus}:${query.audioTrigger}`}
               >
-                <RefreshCw aria-hidden="true" data-icon="inline-start" />
-                刷新
-              </LoadingButton>
-              {canRetryAudio && failedAudioJobs.length > 0 ? (
+                <input type="hidden" data-filter-scope name="tab" value="audio" />
+                <Field className="min-w-0 w-full md:w-64">
+                  <FieldLabel htmlFor="audio-search">单词</FieldLabel>
+                  <InputGroup>
+                    <InputGroupAddon align="inline-start">
+                      <Search aria-hidden="true" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      id="audio-search"
+                      name="audioSearch"
+                      defaultValue={query.audioSearch}
+                      placeholder="搜索单词，多个用逗号分隔"
+                      maxLength={MAX_WORD_SEARCH_LENGTH}
+                    />
+                  </InputGroup>
+                </Field>
+                <FilterSelect
+                  name="audioStatus"
+                  value={query.audioStatus}
+                  allValue="all"
+                  allLabel="全部状态"
+                  ariaLabel="执行状态"
+                  className="w-full md:w-48"
+                  options={[
+                    { value: 'attention', label: '失败、部分成功或取消' },
+                    { value: 'running', label: '执行中' },
+                    { value: 'pending', label: '排队中' },
+                    { value: 'succeeded', label: '全部成功' },
+                  ]}
+                />
+                <FilterSelect
+                  name="audioTrigger"
+                  value={query.audioTrigger}
+                  allValue="all"
+                  allLabel="全部来源"
+                  ariaLabel="任务来源"
+                  className="w-full md:w-40"
+                  options={[
+                    { value: 'automatic', label: '自动生成' },
+                    { value: 'manual', label: '手动补全' },
+                    { value: 'external_import', label: '导入' },
+                  ]}
+                />
+              </FilterForm>
+              <div className="flex flex-wrap items-center gap-2" data-slot="audio-task-actions">
                 <LoadingButton
                   variant="outline"
-                  loading={audioRetrying}
-                  disabled={audioRetrying}
-                  loadingLabel="正在提交音频重试"
-                  onClick={() => setAudioRetryRows(failedAudioJobs)}
+                  loading={pending && pendingRunIds.length === 0}
+                  disabled={pending}
+                  loadingLabel="正在刷新音频任务…"
+                  onClick={refresh}
                 >
-                  重试本页失败任务（{failedAudioJobs.length}）
+                  <RefreshCw aria-hidden="true" data-icon="inline-start" />
+                  刷新
                 </LoadingButton>
-              ) : null}
+                {canRetryAudio && failedAudioJobs.length > 0 ? (
+                  <LoadingButton
+                    variant="outline"
+                    loading={audioRetrying}
+                    disabled={audioRetrying}
+                    loadingLabel="正在提交音频重试"
+                    onClick={() => setAudioRetryRows(failedAudioJobs)}
+                  >
+                    重试本页失败任务（{failedAudioJobs.length}）
+                  </LoadingButton>
+                ) : null}
+              </div>
             </div>
-          </div>
-          <FilterChips
-            resetHref={taskCenterHref(query, {
-              tab: 'audio',
-              audioSearch: '',
-              audioStatus: 'all',
-              audioTrigger: 'all',
-              audioPage: 1,
-              ttsJob: undefined,
-            })}
-            searchParams={Object.fromEntries(
-              new URLSearchParams(taskCenterHref(query).split('?')[1]),
-            )}
-            resetParams={audioFilterResetParams}
-            filters={[
-              {
-                name: 'audioSearch',
-                value: query.audioSearch,
-                label: `单词：${query.audioSearch}`,
-              },
-              {
-                name: 'audioStatus',
-                value: query.audioStatus,
-                defaultValue: 'all',
-                label: `执行状态：${{ attention: '失败、部分成功或取消', running: '执行中', pending: '排队中', succeeded: '全部成功', all: '全部' }[query.audioStatus]}`,
-              },
-              {
-                name: 'audioTrigger',
-                value: query.audioTrigger,
-                defaultValue: 'all',
-                label: `来源：${query.audioTrigger === 'all' ? '全部' : ttsJobTriggerLabels[query.audioTrigger]}`,
-              },
-            ]}
-          />
-          <TtsJobList
-            jobs={ttsJobs}
-            batchHref={(ttsBatch) =>
-              taskCenterHref(query, {
-                ttsBatch,
-                ttsBatchSearch: query.audioSearch,
+            <FilterChips
+              resetHref={taskCenterHref(query, {
+                tab: 'audio',
+                audioSearch: '',
+                audioStatus: 'all',
+                audioTrigger: 'all',
+                audioPage: 1,
                 ttsJob: undefined,
-              })
-            }
-            onRetry={
-              canRetryAudio
-                ? (jobId, revisionId) =>
-                    setAudioRetryRows(
-                      ttsJobs
-                        .filter(
-                          (row) =>
-                            row.id === jobId && (!revisionId || row.taskRevisionId === revisionId),
+              })}
+              searchParams={Object.fromEntries(
+                new URLSearchParams(taskCenterHref(query).split('?')[1]),
+              )}
+              resetParams={audioFilterResetParams}
+              filters={[
+                {
+                  name: 'audioSearch',
+                  value: query.audioSearch,
+                  label: `单词：${query.audioSearch}`,
+                },
+                {
+                  name: 'audioStatus',
+                  value: query.audioStatus,
+                  defaultValue: 'all',
+                  label: `执行状态：${{ attention: '失败、部分成功或取消', running: '执行中', pending: '排队中', succeeded: '全部成功', all: '全部' }[query.audioStatus]}`,
+                },
+                {
+                  name: 'audioTrigger',
+                  value: query.audioTrigger,
+                  defaultValue: 'all',
+                  label: `来源：${query.audioTrigger === 'all' ? '全部' : ttsJobTriggerLabels[query.audioTrigger]}`,
+                },
+              ]}
+            />
+            <PendingRegion>
+              <TtsJobList
+                jobs={ttsJobs}
+                batchHref={(ttsBatch) =>
+                  taskCenterHref(query, {
+                    ttsBatch,
+                    ttsBatchSearch: query.audioSearch,
+                    ttsJob: undefined,
+                  })
+                }
+                onRetry={
+                  canRetryAudio
+                    ? (jobId, revisionId) =>
+                        setAudioRetryRows(
+                          ttsJobs
+                            .filter(
+                              (row) =>
+                                row.id === jobId &&
+                                (!revisionId || row.taskRevisionId === revisionId),
+                            )
+                            .slice(0, 1),
                         )
-                        .slice(0, 1),
-                    )
-                : undefined
-            }
-            retrying={audioRetrying}
-            filtered={Boolean(
-              query.audioSearch || query.audioStatus !== 'all' || query.audioTrigger !== 'all',
-            )}
-            detailHref={(ttsJob, ttsRevision, ttsAttempt) =>
-              taskCenterHref(query, { ttsJob, ttsRevision: ttsRevision ?? undefined, ttsAttempt })
-            }
-            onOpen={(trigger) => {
-              audioReturnFocus.current = trigger
-            }}
-          />
-          <PaginationBar
-            page={query.audioPage}
-            total={audioTotal}
-            pageSize={audioPageSize}
-            unit="条"
-            label="音频任务分页"
-            scroll={false}
-            hrefForPage={(audioPage) =>
-              taskCenterHref(query, { tab: 'audio', audioPage, ttsJob: undefined })
-            }
-          />
+                    : undefined
+                }
+                retrying={audioRetrying}
+                filtered={Boolean(
+                  query.audioSearch || query.audioStatus !== 'all' || query.audioTrigger !== 'all',
+                )}
+                detailHref={(ttsJob, ttsRevision, ttsAttempt) =>
+                  taskCenterHref(query, {
+                    ttsJob,
+                    ttsRevision: ttsRevision ?? undefined,
+                    ttsAttempt,
+                  })
+                }
+                onOpen={(trigger, event) => {
+                  audioReturnFocus.current = trigger
+                  openDetails(trigger, event)
+                }}
+              />
+            </PendingRegion>
+            <PaginationBar
+              page={query.audioPage}
+              total={audioTotal}
+              pageSize={audioPageSize}
+              unit="条"
+              label="音频任务分页"
+              scroll={false}
+              hrefForPage={(audioPage) =>
+                taskCenterHref(query, { tab: 'audio', audioPage, ttsJob: undefined })
+              }
+            />
+          </PendingNavigationScope>
         </TabsContent>
       </Tabs>
 
@@ -790,38 +849,24 @@ export function GenerationTaskCenter({
           }
         >
           <SheetHeader className="gap-2 border-b pb-3">
-            <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-8">
-              <div className="min-w-0">
-                <SheetTitle className="wrap-anywhere">
-                  {selectedBatch?.schemeName ?? '无法打开批次'}
-                </SheetTitle>
-                {selectedBatch ? (
-                  <SheetDescription className="mt-1 text-xs wrap-anywhere">
-                    {contentScopeText(selectedBatch.scopes)}
-                  </SheetDescription>
-                ) : null}
-              </div>
-              {selectedBatch && canWrite && (
-                <div className="flex shrink-0 items-center gap-2">
-                  <BatchRunControls
-                    batch={selectedBatch}
-                    busy={pending}
-                    prominent
-                    onPause={() => pauseBatch(selectedBatch)}
-                    onContinue={() => continueRepetition(selectedBatch)}
-                    onDialogChange={setConfirming}
-                  />
-                </div>
-              )}
+            <div className="min-w-0 pr-8">
+              <SheetTitle className="wrap-anywhere">
+                {shownBatch?.schemeName ?? '无法打开批次'}
+              </SheetTitle>
+              {shownBatch ? (
+                <SheetDescription className="mt-1 text-xs wrap-anywhere">
+                  {contentScopeText(shownBatch.scopes)}
+                </SheetDescription>
+              ) : null}
             </div>
-            {selectedBatch && (
+            {shownBatch && (
               <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1">
                 <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-1 text-xs">
                   <div className="flex flex-wrap gap-x-2">
                     <dt className="text-muted-foreground">提交时间</dt>
                     <dd className="tabular-nums">
-                      <time className="tabular-nums" dateTime={selectedBatch.createdAt}>
-                        {formatExactDateTime(new Date(selectedBatch.createdAt))}
+                      <time className="tabular-nums" dateTime={shownBatch.createdAt}>
+                        {formatExactDateTime(new Date(shownBatch.createdAt))}
                       </time>
                     </dd>
                   </div>
@@ -830,43 +875,62 @@ export function GenerationTaskCenter({
                       <dt className="text-muted-foreground">原定模型</dt>
                       <dd className="min-w-0 wrap-anywhere">
                         {models.find(
-                          (model) => model.modelVersionId === selectedBatch.model.modelVersionId,
+                          (model) => model.modelVersionId === shownBatch.model.modelVersionId,
                         )?.modelDisplayName ??
-                          (selectedBatch.model.model || '未记录')}
+                          (shownBatch.model.model || '未记录')}
                       </dd>
                     </div>
                   )}
                 </dl>
-                {canReadAudit && <AuditLogLink id={selectedBatch.id} />}
+                {canReadAudit && <AuditLogLink id={shownBatch.id} />}
               </div>
             )}
-            {selectedBatch && (
+            {shownBatch && (
               <RepetitionStopStatus
-                stops={selectedBatch.repetitionStops}
-                outputStops={selectedBatch.outputStops}
-                pausedCount={selectedBatch.pausedCount}
+                stops={shownBatch.repetitionStops}
+                outputStops={shownBatch.outputStops}
+                pausedCount={shownBatch.pausedCount}
               />
             )}
           </SheetHeader>
-          {selectedBatch ? (
-            <BatchTaskDetails
-              key={selectedBatch.id}
-              batch={selectedBatch}
-              query={query}
-              submittedRunIds={submittedRunIds}
-              feedback={result?.batchId === selectedBatch.id ? feedback : null}
-              busy={pending}
-              pendingRunIds={pendingRunIds}
-              canWrite={canWrite}
-              canViewTechnicalDetails={canViewTechnicalDetails}
-              canReadAudit={canReadAudit}
-              models={models}
-              onCancel={(id) => execute('cancel', [id])}
-              onRepeat={(ids, note, modelId) => execute('repeat', ids, note, modelId)}
-              onRefresh={refresh}
-              onDialogChange={setConfirming}
-              isRefreshing={pending && pendingRunIds.length === 0}
-            />
+          {batchLoading ? (
+            <TaskDetailsLoading />
+          ) : selectedBatch ? (
+            <PendingNavigationScope>
+              <BatchTaskDetails
+                key={selectedBatch.id}
+                batch={selectedBatch}
+                query={query}
+                submittedRunIds={submittedRunIds}
+                feedback={result?.batchId === selectedBatch.id ? feedback : null}
+                busy={pending}
+                runControls={
+                  canWrite
+                    ? (prominent) => (
+                        <BatchRunControls
+                          prominent={prominent}
+                          batch={selectedBatch}
+                          busy={pending}
+                          size="default"
+                          onPause={() => pauseBatch(selectedBatch)}
+                          onContinue={() => continueRepetition(selectedBatch)}
+                          onDialogChange={setConfirming}
+                        />
+                      )
+                    : undefined
+                }
+                pendingRunIds={pendingRunIds}
+                canWrite={canWrite}
+                canViewTechnicalDetails={canViewTechnicalDetails}
+                canReadAudit={canReadAudit}
+                models={models}
+                onCancel={(id) => execute('cancel', [id])}
+                onRepeat={(ids, note, modelId) => execute('repeat', ids, note, modelId)}
+                onRefresh={refresh}
+                onDialogChange={setConfirming}
+                isRefreshing={pending && pendingRunIds.length === 0}
+              />
+            </PendingNavigationScope>
           ) : (
             <Empty>
               <EmptyTitle>未找到该批次</EmptyTitle>
@@ -915,24 +979,27 @@ export function GenerationTaskCenter({
         </AlertDialogContent>
       </AlertDialog>
 
-      <TtsBatchSheet
-        open={audioBatchOpen}
-        onClose={closeAudioBatchSheet}
-        finalFocus={() =>
-          audioReturnFocus.current?.isConnected ? audioReturnFocus.current : pageFocus.current
-        }
-        query={query}
-        batch={selectedTtsBatch}
-        versions={ttsBatchVersions}
-        selected={query.ttsBatch ? selectedTtsJob : null}
-        canRetry={canRetryAudio}
-        execution={audioExecution}
-        showTechnical={canViewTechnicalDetails}
-        retrying={audioRetrying}
-        onRetry={setAudioRetryRows}
-        refreshing={pending && pendingRunIds.length === 0}
-        onRefresh={refresh}
-      />
+      <PendingNavigationScope>
+        <TtsBatchSheet
+          loading={audioBatchLoading}
+          open={audioBatchOpen}
+          onClose={closeAudioBatchSheet}
+          finalFocus={() =>
+            audioReturnFocus.current?.isConnected ? audioReturnFocus.current : pageFocus.current
+          }
+          query={query}
+          batch={shownAudioBatch}
+          versions={ttsBatchVersions}
+          selected={query.ttsBatch ? selectedTtsJob : null}
+          canRetry={canRetryAudio}
+          execution={audioExecution}
+          showTechnical={canViewTechnicalDetails}
+          retrying={audioRetrying}
+          onRetry={setAudioRetryRows}
+          refreshing={pending && pendingRunIds.length === 0}
+          onRefresh={refresh}
+        />
+      </PendingNavigationScope>
 
       <Sheet
         open={audioSheetOpen}
@@ -948,21 +1015,23 @@ export function GenerationTaskCenter({
         >
           <SheetHeader className="border-b pb-4">
             <SheetTitle>音频任务</SheetTitle>
-            {selectedTtsJob ? (
+            {shownAudioJob ? (
               <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                <span>{ttsJobSourceLabel(selectedTtsJob.job)}</span>
+                <span>{ttsJobSourceLabel(shownAudioJob)}</span>
                 <span className="text-muted-foreground/60">·</span>
                 <span>
-                  {selectedTtsJob.job.wordCount} 个词条 · {selectedTtsJob.job.itemCount} 项音频
+                  {shownAudioJob.wordCount} 个词条 · {shownAudioJob.itemCount} 项音频
                 </span>
                 <span className="text-muted-foreground/60">·</span>
                 <span className="tabular-nums">
-                  提交于 {formatExactDateTime(selectedTtsJob.job.createdAt)}
+                  提交于 {formatExactDateTime(shownAudioJob.createdAt)}
                 </span>
               </SheetDescription>
             ) : null}
           </SheetHeader>
-          {selectedTtsJob ? (
+          {audioLoading ? (
+            <TaskDetailsLoading panes={1} />
+          ) : selectedTtsJob ? (
             <TtsJobItemList
               key={`${selectedTtsJob.job.taskKey ?? selectedTtsJob.job.id}:${query.ttsAttempt ?? 'latest'}`}
               focusAttemptId={query.ttsAttempt}

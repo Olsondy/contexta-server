@@ -52,6 +52,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import { useDepartingRows } from '@/hooks/use-departing-rows'
 import type { ReviewReadinessReasonCode } from '@/modules/content/review-readiness'
 
 type ReviewAction = (state: ContentActionState, data: FormData) => Promise<ContentActionState>
@@ -97,6 +98,8 @@ const readinessLabels: Record<ReviewReadinessReasonCode, string> = {
   client_projection_invalid: '内容暂不符合学习端要求',
 }
 
+const revisionIdOf = (row: ReviewQueueRow) => row.revisionId
+
 export function ReviewQueue({
   rows,
   opened,
@@ -133,6 +136,7 @@ export function ReviewQueue({
   const selectedRows = rows.filter((row) => selectedIds.includes(row.revisionId))
   const approveRows = selectedRows.filter((row) => row.ready)
   const returnNoteId = useId()
+  const { visible, leaving, bodyRef, depart } = useDepartingRows(rows, revisionIdOf)
   const asConfirmItems = (items: ReviewQueueRow[]) =>
     items.map((row) => ({
       id: row.revisionId,
@@ -170,6 +174,7 @@ export function ReviewQueue({
           toast.error(result.error)
         } else if (result.success) {
           toast.success(result.success)
+          depart(ids)
           setSelected((value) => value.filter((id) => !ids.includes(id)))
           setReturnId(null)
           if (openedId) navigateSheet(null)
@@ -320,7 +325,10 @@ export function ReviewQueue({
                   confirmVariant="default"
                   loadingLabel="正在批准所选版本…"
                   action={approveSelectedAction}
-                  onSuccess={() => setSelected([])}
+                  onSuccess={() => {
+                    depart(approveRows.map(revisionIdOf))
+                    setSelected([])
+                  }}
                 >
                   {approveRows.map((row) => (
                     <input
@@ -349,7 +357,10 @@ export function ReviewQueue({
                   confirmVariant="destructive"
                   loadingLabel="正在退回所选版本…"
                   action={returnSelectedAction}
-                  onSuccess={() => setSelected([])}
+                  onSuccess={() => {
+                    depart(selectedRows.map(revisionIdOf))
+                    setSelected([])
+                  }}
                 >
                   {selectedRows.map((row) => (
                     <input
@@ -425,8 +436,8 @@ export function ReviewQueue({
               <TableHead className="text-right">操作</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
+          <TableBody ref={bodyRef}>
+            {visible.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={canApprove ? 10 : 9} className="whitespace-normal">
                   <Empty>
@@ -443,9 +454,13 @@ export function ReviewQueue({
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => (
+              visible.map((row) => (
                 <TableRow
                   key={row.revisionId}
+                  data-row-id={row.revisionId}
+                  data-leaving={leaving.has(row.revisionId) || undefined}
+                  inert={leaving.has(row.revisionId)}
+                  className="data-leaving:translate-x-8 data-leaving:opacity-0 data-leaving:transition-[translate,opacity] data-leaving:duration-(--duration-reveal-exit)"
                   data-state={selectedIds.includes(row.revisionId) ? 'selected' : undefined}
                 >
                   {canApprove ? (

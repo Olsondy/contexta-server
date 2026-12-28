@@ -39,6 +39,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Empty, EmptyTitle } from '@/components/ui/empty'
+import { RevealTableRow } from '@/components/ui/reveal'
 import {
   Select,
   SelectContent,
@@ -871,42 +872,40 @@ export function WordLibraryTable({
                       </Button>
                     </TableCell>
                   </TableRow>
-                  {expanded ? (
-                    <TableRow id={`scopes-${word.id}`} className="hover:bg-transparent">
-                      <TableCell
-                        colSpan={canManageWordbooks || canGenerateTts ? 7 : 6}
-                        className="bg-muted/30 p-4 whitespace-normal"
-                      >
-                        {rows.length ? (
-                          <WordContentScopeTable
-                            wordId={word.id}
-                            rows={rows}
-                            rememberList={rememberList}
-                            returnHref={returnHref}
-                            canGenerateTts={canGenerateTts && !word.archivedAt}
-                            ttsExecution={ttsExecution}
-                            selection={
-                              canManageWordbooks || canGenerateTts
-                                ? {
-                                    lemma: word.lemma,
-                                    chosen: selection[word.id] ?? [],
-                                    disabled: Boolean(word.archivedAt),
-                                    onChange: (revisionId, checked) =>
-                                      setSelection((current) =>
-                                        selectLine(current, word.id, revisionId, checked),
-                                      ),
-                                  }
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <Empty>
-                            <EmptyTitle>暂无内容</EmptyTitle>
-                          </Empty>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
+                  <RevealTableRow
+                    open={expanded}
+                    colSpan={canManageWordbooks || canGenerateTts ? 7 : 6}
+                    className="bg-muted/30 p-4"
+                    id={`scopes-${word.id}`}
+                  >
+                    {rows.length ? (
+                      <WordContentScopeTable
+                        wordId={word.id}
+                        rows={rows}
+                        rememberList={rememberList}
+                        returnHref={returnHref}
+                        canGenerateTts={canGenerateTts && !word.archivedAt}
+                        ttsExecution={ttsExecution}
+                        selection={
+                          canManageWordbooks || canGenerateTts
+                            ? {
+                                lemma: word.lemma,
+                                chosen: selection[word.id] ?? [],
+                                disabled: Boolean(word.archivedAt),
+                                onChange: (revisionId, checked) =>
+                                  setSelection((current) =>
+                                    selectLine(current, word.id, revisionId, checked),
+                                  ),
+                              }
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <Empty>
+                        <EmptyTitle>暂无内容</EmptyTitle>
+                      </Empty>
+                    )}
+                  </RevealTableRow>
                 </Fragment>
               )
             })}

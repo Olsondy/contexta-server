@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import Link from 'next/link'
+import { PendingLink } from '@/components/pending-navigation'
 import { Button } from '@/components/ui/button'
 import {
   Pagination,
@@ -86,7 +86,7 @@ export function PaginationBar({
                 aria-label="上一页"
                 render={
                   page > 1 ? (
-                    <Link prefetch={false} scroll={scroll} href={href(page - 1)} />
+                    <PendingLink prefetch={false} scroll={scroll} href={href(page - 1)} />
                   ) : undefined
                 }
               >
@@ -101,7 +101,7 @@ export function PaginationBar({
                     variant="navigation"
                     size="icon-sm"
                     render={
-                      <Link
+                      <PendingLink
                         prefetch={false}
                         scroll={scroll}
                         href={href(item)}
@@ -125,7 +125,7 @@ export function PaginationBar({
                 aria-label="下一页"
                 render={
                   page < totalPages ? (
-                    <Link prefetch={false} scroll={scroll} href={href(page + 1)} />
+                    <PendingLink prefetch={false} scroll={scroll} href={href(page + 1)} />
                   ) : undefined
                 }
               >

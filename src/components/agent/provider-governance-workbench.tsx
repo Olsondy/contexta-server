@@ -854,7 +854,10 @@ function CallDetails({
       </dl>
       <Collapsible className="border-t pt-4">
         <CollapsibleTrigger render={<Button variant="outline" />}>
-          <ChevronDown />
+          <ChevronDown
+            aria-hidden="true"
+            className="transition-transform duration-(--duration-normal) ease-(--ease-out) in-aria-expanded:rotate-180 motion-reduce:transition-none"
+          />
           调用标识与配置版本
         </CollapsibleTrigger>
         <CollapsibleContent>
@@ -871,7 +874,10 @@ function CallDetails({
       {diagnostics ? (
         <Collapsible className="border-t pt-4">
           <CollapsibleTrigger render={<Button variant="outline" />}>
-            <ChevronDown />
+            <ChevronDown
+              aria-hidden="true"
+              className="transition-transform duration-(--duration-normal) ease-(--ease-out) in-aria-expanded:rotate-180 motion-reduce:transition-none"
+            />
             模型响应与校验结果
           </CollapsibleTrigger>
           <CollapsibleContent>

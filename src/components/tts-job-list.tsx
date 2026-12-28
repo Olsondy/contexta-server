@@ -11,12 +11,9 @@ import {
 } from '@/app/dashboard/actions/tts'
 import { ContentScopeCell } from '@/components/content-scope-cell'
 import { TaskRevisionBadge } from '@/components/status-badges'
-import {
-  AudioProgress,
-  audioElapsed,
-  audioSegments,
-  OutcomeBadge,
-} from '@/components/tts-audio-status'
+import type { OpenDetails } from '@/components/task-details-loading'
+import { TaskProgress, taskSegments } from '@/components/task-progress'
+import { audioElapsed, OutcomeBadge } from '@/components/tts-audio-status'
 import { TtsBatchRow } from '@/components/tts-batch-row'
 import { ExecutionNode, TtsTaskAttempts } from '@/components/tts-execution-history'
 import { TtsExecutionSummary, ttsExecutionReady } from '@/components/tts-execution-summary'
@@ -32,6 +29,7 @@ import {
 import { Badge, BadgeDot, BadgeLabel } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Reveal, RevealTableRow } from '@/components/ui/reveal'
 import {
   Table,
   TableBody,
@@ -216,7 +214,7 @@ function ItemProgress({ job }: { job: TtsJobListItem }) {
       </span>
     )
   return (
-    <AudioProgress
+    <TaskProgress
       counts={audioItemCounts(job)}
       total={job.itemCount}
       unit="项音频"
@@ -265,7 +263,7 @@ export function TtsJobList({
   detailHref: (jobId: string, revisionId?: string | null, attemptId?: string) => string
   /** Opens a bulk operation (#273); its row stands for every word it covered. */
   batchHref?: (batchId: string) => string
-  onOpen?: (trigger: HTMLAnchorElement) => void
+  onOpen?: OpenDetails
   filtered?: boolean
   onRetry?: (jobId: string, revisionId?: string | null) => void
   retrying?: boolean
@@ -363,148 +361,138 @@ export function TtsJobList({
                 )}
               </button>
             </h2>
-            {open && (
-              <div id={id} className="min-w-0 rounded-lg border bg-card">
-                <Table className="min-w-6xl table-fixed">
-                  <TableCaption className="sr-only">{group.label}的音频任务</TableCaption>
-                  <AudioTableHeader />
-                  <TableBody>
-                    {group.jobs.map((job) => {
-                      const activity = audioLatestActivity(job)
-                      const key = job.taskKey ?? job.id
-                      const expanded = expandedTasks.has(key)
-                      const panelId = `audio-task-attempts-${key}`
-                      if (job.batch && batchHref)
-                        return (
-                          <TtsBatchRow
-                            key={key}
-                            job={job}
-                            batch={job.batch}
-                            href={batchHref(job.batch.id)}
-                            onOpen={onOpen}
-                            onRetry={onRetry ? () => onRetry(job.id, null) : undefined}
-                            retrying={retrying}
-                          />
-                        )
+            <Reveal open={open} id={id} className="min-w-0 rounded-lg border bg-card">
+              <Table className="min-w-6xl table-fixed">
+                <TableCaption className="sr-only">{group.label}的音频任务</TableCaption>
+                <AudioTableHeader />
+                <TableBody>
+                  {group.jobs.map((job) => {
+                    const activity = audioLatestActivity(job)
+                    const key = job.taskKey ?? job.id
+                    const expanded = expandedTasks.has(key)
+                    const panelId = `audio-task-attempts-${key}`
+                    if (job.batch && batchHref)
                       return (
-                        <Fragment key={key}>
-                          <TableRow>
-                            <TableCell>
-                              <TtsJobWords
-                                job={job}
-                                expanded={expanded}
-                                panelId={panelId}
-                                onToggle={() => toggleTask(key)}
-                              />
-                            </TableCell>
-                            <TableCell className="whitespace-normal">
-                              <ContentScopeCell scopes={job.words} />
-                            </TableCell>
-                            <TableCell>
-                              <div
-                                className="flex flex-col gap-1"
-                                title={
-                                  !job.failureResolved
-                                    ? (job.failureReason ?? undefined)
-                                    : undefined
-                                }
-                              >
-                                <ItemProgress job={job} />
-                                {job.waitingForProvider &&
-                                  job.status === 'pending' &&
-                                  !job.failureResolved && (
-                                    <span className="text-xs text-muted-foreground">
-                                      等待语音服务恢复
-                                    </span>
-                                  )}
-                              </div>
-                            </TableCell>
-                            <TableCell className="whitespace-normal tabular-nums">
-                              <div className="flex min-w-0 flex-col gap-1 text-xs">
-                                <span className={activity.failed ? 'text-destructive' : undefined}>
-                                  {activity.text}
-                                </span>
-                                <time
-                                  dateTime={activity.at.toISOString()}
-                                  title={formatExactDateTime(activity.at)}
-                                  className="text-muted-foreground tabular-nums"
-                                >
-                                  {formatDateTime(activity.at)}
-                                </time>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-xs text-muted-foreground tabular-nums">
-                              {audioElapsed(
-                                activity.latest.startedAt,
-                                activity.latest.completedAt,
-                                activity.active,
-                              )}
-                            </TableCell>
-                            <TableCell className="whitespace-normal text-xs text-muted-foreground tabular-nums">
+                        <TtsBatchRow
+                          key={key}
+                          job={job}
+                          batch={job.batch}
+                          href={batchHref(job.batch.id)}
+                          onOpen={onOpen}
+                          onRetry={onRetry ? () => onRetry(job.id, null) : undefined}
+                          retrying={retrying}
+                        />
+                      )
+                    return (
+                      <Fragment key={key}>
+                        <TableRow>
+                          <TableCell>
+                            <TtsJobWords
+                              job={job}
+                              expanded={expanded}
+                              panelId={panelId}
+                              onToggle={() => toggleTask(key)}
+                            />
+                          </TableCell>
+                          <TableCell className="whitespace-normal">
+                            <ContentScopeCell scopes={job.words} />
+                          </TableCell>
+                          <TableCell>
+                            <div
+                              className="flex flex-col gap-1"
+                              title={
+                                !job.failureResolved ? (job.failureReason ?? undefined) : undefined
+                              }
+                            >
+                              <ItemProgress job={job} />
+                              {job.waitingForProvider &&
+                                job.status === 'pending' &&
+                                !job.failureResolved && (
+                                  <span className="text-xs text-muted-foreground">
+                                    等待语音服务恢复
+                                  </span>
+                                )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="whitespace-normal tabular-nums">
+                            <div className="flex min-w-0 flex-col gap-1 text-xs">
+                              <span className={activity.failed ? 'text-destructive' : undefined}>
+                                {activity.text}
+                              </span>
                               <time
-                                className="tabular-nums"
-                                dateTime={new Date(job.createdAt).toISOString()}
+                                dateTime={activity.at.toISOString()}
+                                title={formatExactDateTime(activity.at)}
+                                className="text-muted-foreground tabular-nums"
                               >
-                                {formatDateTime(job.createdAt)}
+                                {formatDateTime(activity.at)}
                               </time>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex flex-wrap items-center justify-end gap-2">
-                                {job.status === 'failed' &&
-                                !job.failureResolved &&
-                                (job.failedCount > 0 || job.failureReason) &&
-                                onRetry ? (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={retrying || Boolean(job.retryBlockedReason)}
-                                    title={job.retryBlockedReason ?? undefined}
-                                    onClick={() =>
-                                      onRetry(job.id, job.taskRevisionId ?? job.taskWordId)
-                                    }
-                                  >
-                                    重试
-                                  </Button>
-                                ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground tabular-nums">
+                            {audioElapsed(
+                              activity.latest.startedAt,
+                              activity.latest.completedAt,
+                              activity.active,
+                            )}
+                          </TableCell>
+                          <TableCell className="whitespace-normal text-xs text-muted-foreground tabular-nums">
+                            <time
+                              className="tabular-nums"
+                              dateTime={new Date(job.createdAt).toISOString()}
+                            >
+                              {formatDateTime(job.createdAt)}
+                            </time>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              {job.status === 'failed' &&
+                              !job.failureResolved &&
+                              (job.failedCount > 0 || job.failureReason) &&
+                              onRetry ? (
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  render={
-                                    <Link
-                                      href={detailHref(
-                                        job.id,
-                                        job.taskRevisionId ?? job.taskWordId,
-                                      )}
-                                      scroll={false}
-                                      aria-haspopup="dialog"
-                                      aria-label={`查看 ${job.words.map((word) => word.lemma).join('、') || '音频任务'} 的音频执行明细`}
-                                      onClick={(event) => onOpen?.(event.currentTarget)}
-                                    />
+                                  disabled={retrying || Boolean(job.retryBlockedReason)}
+                                  title={job.retryBlockedReason ?? undefined}
+                                  onClick={() =>
+                                    onRetry(job.id, job.taskRevisionId ?? job.taskWordId)
                                   }
                                 >
-                                  查看
+                                  重试
                                 </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                          {expanded && (
-                            <TableRow id={panelId} className="hover:bg-transparent">
-                              <TableCell colSpan={7} className="whitespace-normal bg-muted/30 p-3">
-                                <TtsTaskAttempts
-                                  job={job}
-                                  detailHref={detailHref}
-                                  onOpen={onOpen}
-                                />
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </Fragment>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
+                              ) : null}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                render={
+                                  <Link
+                                    href={detailHref(job.id, job.taskRevisionId ?? job.taskWordId)}
+                                    scroll={false}
+                                    aria-haspopup="dialog"
+                                    aria-label={`查看 ${job.words.map((word) => word.lemma).join('、') || '音频任务'} 的音频执行明细`}
+                                    onClick={(event) => onOpen?.(event.currentTarget, event)}
+                                  />
+                                }
+                              >
+                                查看
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                        <RevealTableRow
+                          open={expanded}
+                          colSpan={7}
+                          className="bg-muted/30 p-3"
+                          id={panelId}
+                        >
+                          <TtsTaskAttempts job={job} detailHref={detailHref} onOpen={onOpen} />
+                        </RevealTableRow>
+                      </Fragment>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </Reveal>
           </section>
         )
       })}
@@ -739,7 +727,7 @@ export function TtsJobItemList({
           <h3 className="text-sm font-medium">音频项概况</h3>
           <span className="text-xs text-muted-foreground tabular-nums">
             成功 {detail.job.succeededCount} / {detail.job.itemCount} 项
-            {audioSegments
+            {taskSegments
               .filter((segment) => segment.key !== 'succeeded' && counts[segment.key] > 0)
               .map((segment) => (
                 <span key={segment.key}>

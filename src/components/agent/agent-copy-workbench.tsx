@@ -37,6 +37,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { LoadingButton } from '@/components/ui/loading-button'
+import { RevealTableRow } from '@/components/ui/reveal'
 import {
   Select,
   SelectContent,
@@ -952,13 +953,9 @@ function FactRows({
           </Button>
         </TableCell>
       </TableRow>
-      {open ? (
-        <TableRow>
-          <TableCell colSpan={6} id={panelId} className="bg-muted/40 p-4 whitespace-normal">
-            {children}
-          </TableCell>
-        </TableRow>
-      ) : null}
+      <RevealTableRow open={open} colSpan={6} id={panelId} className="bg-muted/40 p-4">
+        {children}
+      </RevealTableRow>
     </>
   )
 }

@@ -45,7 +45,7 @@ export function TaskOperationFeedback({
   return (
     <Alert
       role={hasErrors ? 'alert' : 'status'}
-      className="gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+      className="animate-in fade-in-0 slide-in-from-top-4 duration-(--duration-reveal) ease-(--ease-out) gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
     >
       <AlertTitle className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pr-8 font-normal">
         <AlertStatus tone={status.tone}>{status.label}</AlertStatus>

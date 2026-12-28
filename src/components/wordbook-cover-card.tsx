@@ -112,7 +112,7 @@ export function WordbookCoverCard({
               />
             ) : (
               <ArrowRight
-                className="mt-1 size-4 shrink-0 text-muted-foreground transition-[color,transform] duration-150 ease-(--ease-out) group-hover/card-link:translate-x-0.5 group-hover/card-link:text-accent group-focus-visible/card-link:translate-x-0.5 group-focus-visible/card-link:text-accent motion-reduce:transition-none motion-reduce:group-hover/card-link:translate-x-0 motion-reduce:group-focus-visible/card-link:translate-x-0"
+                className="mt-1 size-4 shrink-0 text-muted-foreground transition-[color,translate] duration-150 ease-(--ease-out) group-hover/card-link:translate-x-0.5 group-hover/card-link:text-accent group-focus-visible/card-link:translate-x-0.5 group-focus-visible/card-link:text-accent motion-reduce:transition-none motion-reduce:group-hover/card-link:translate-x-0 motion-reduce:group-focus-visible/card-link:translate-x-0"
                 aria-hidden="true"
               />
             )}

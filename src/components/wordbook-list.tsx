@@ -174,7 +174,7 @@ function WordbookGrid({
   summaryOf,
 }: { items: WordbookCardDto[] } & CardProps) {
   return (
-    <div className={gridClassName}>
+    <div data-stagger="" className={gridClassName}>
       {items.map((wordbook) => (
         <WordbookCoverCard
           key={wordbook.id}
@@ -229,7 +229,7 @@ function WordbookPurposeGroup({ group, ...cardProps }: { group: WordbookGroup } 
     <Collapsible
       defaultOpen
       render={<section aria-label={group.purposeName} data-wordbook-group={group.purposeCode} />}
-      className="flex min-w-0 flex-col gap-1"
+      className="flex min-w-0 flex-col"
     >
       <div className="flex min-w-0 items-center gap-3">
         {cardProps.selecting ? (
@@ -261,7 +261,7 @@ function WordbookPurposeGroup({ group, ...cardProps }: { group: WordbookGroup } 
           </CollapsibleTrigger>
         </h2>
       </div>
-      <CollapsibleContent>
+      <CollapsibleContent className="pt-1">
         <WordbookGrid items={group.items} {...cardProps} />
       </CollapsibleContent>
     </Collapsible>

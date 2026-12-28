@@ -12,7 +12,8 @@ import {
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react'
+import { canContinueBatch } from '@/components/agent/repetition-stop-notice'
 import {
   ContentModelLabel,
   contentModelOptionLabel,
@@ -28,6 +29,8 @@ import { pendingPanelProps, usePendingTabs } from '@/components/pending-navigati
 import { QualityGrade } from '@/components/quality-grade'
 import { SheetActions } from '@/components/sheet-layout'
 import { TaskRevisionBadge, TaskStatusBadge } from '@/components/status-badges'
+import type { OpenDetails } from '@/components/task-details-loading'
+import { TaskProgress } from '@/components/task-progress'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -60,7 +63,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { LoadingButton } from '@/components/ui/loading-button'
-import { ProgressRoot, ProgressTrack } from '@/components/ui/progress'
+import { Reveal, RevealTableRow } from '@/components/ui/reveal'
 import {
   Select,
   SelectContent,
@@ -129,68 +132,17 @@ function useReportDialog(open: boolean, onDialogChange?: (open: boolean) => void
   }, [open, onDialogChange])
 }
 
-/** Word-task states in bar order; queued tasks leave the track itself showing. */
-const progressSegments = [
-  { key: 'succeeded', label: '成功', bar: 'bg-accent', tone: 'success' },
-  { key: 'running', label: '生成中', bar: 'bg-accent/40', tone: 'accent' },
-  { key: 'failed', label: '失败', bar: 'bg-destructive', tone: 'destructive' },
-  { key: 'cancelled', label: '取消', bar: 'bg-muted-foreground/50', tone: 'neutral' },
-  { key: 'queued', label: '排队', bar: '', tone: 'neutral' },
-] as const
-
 function BatchProgress({ batch }: { batch: GenerationTaskBatchDto }) {
-  const { succeeded, failed, cancelled, total } = batch.counts
-  if (total === 0) {
+  if (batch.counts.total === 0) {
     return <span className="text-xs text-muted-foreground">暂无生成任务</span>
   }
-  const completed = succeeded + failed + cancelled
-  const percent = completed === total ? 100 : Math.min(99, Math.round((completed / total) * 100))
-  const results = progressSegments.filter((segment) => batch.counts[segment.key] > 0)
   return (
-    <ProgressRoot
-      value={percent}
-      max={100}
-      tone="accent"
-      aria-label={`${batch.schemeName}执行进度`}
-      aria-valuetext={`已处理 ${completed} / ${total} 项词条任务`}
-      className="min-w-0 flex-col gap-1.5 text-xs tabular-nums"
-    >
-      <span className="flex items-baseline justify-between gap-2">
-        <span>
-          已处理 {completed} / {total}
-        </span>
-        <span className="text-muted-foreground">{percent}%</span>
-      </span>
-      <ProgressTrack className="h-1.5">
-        {progressSegments.map((segment) =>
-          segment.bar && batch.counts[segment.key] > 0 ? (
-            <span
-              key={segment.key}
-              data-progress-segment={segment.key}
-              className={`h-full shrink-0 ${segment.bar}`}
-              style={{ width: `${(batch.counts[segment.key] / total) * 100}%` }}
-            />
-          ) : null,
-        )}
-      </ProgressTrack>
-      {results.length > 0 && (
-        <span className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-muted-foreground">
-          {results.map((segment) => (
-            <span
-              key={segment.key}
-              data-task-count={segment.key}
-              className="inline-flex items-center gap-1"
-            >
-              <BadgeDot
-                tone={segment.tone}
-                active={segment.key === 'running' || segment.key === 'queued'}
-              />
-              {segment.label} {batch.counts[segment.key]}
-            </span>
-          ))}
-        </span>
-      )}
-    </ProgressRoot>
+    <TaskProgress
+      counts={batch.counts}
+      total={batch.counts.total}
+      unit="项词条任务"
+      label={`${batch.schemeName}执行进度`}
+    />
   )
 }
 
@@ -516,7 +468,7 @@ export function BatchWordTasks({
 }: {
   batch: GenerationTaskBatchDto
   detailsHref: string
-  onOpen?: (element: HTMLAnchorElement) => void
+  onOpen?: OpenDetails
 }) {
   const shown = batch.tasks.slice(0, BATCH_TASK_PREVIEW)
   const multiPurpose = batch.taskSummary.purposeCount > 1
@@ -559,7 +511,7 @@ export function BatchWordTasks({
               scroll={false}
               href={detailsHref}
               aria-haspopup="dialog"
-              onClick={(event) => onOpen?.(event.currentTarget)}
+              onClick={(event) => onOpen?.(event.currentTarget, event)}
             />
           }
         >
@@ -618,7 +570,7 @@ function BatchRows({
   canViewTechnicalDetails: boolean
   controls?: ReactNode
   onToggle: () => void
-  onOpen?: (element: HTMLAnchorElement) => void
+  onOpen?: OpenDetails
 }) {
   const panelId = `batch-${batch.id}-tasks`
   const detailsHref = taskCenterHref(query, {
@@ -701,7 +653,7 @@ function BatchRows({
                   href={detailsHref}
                   aria-haspopup="dialog"
                   aria-label={`查看 ${batch.schemeName} 的执行明细`}
-                  onClick={(event) => onOpen?.(event.currentTarget)}
+                  onClick={(event) => onOpen?.(event.currentTarget, event)}
                 />
               }
             >
@@ -710,17 +662,16 @@ function BatchRows({
           </span>
         </TableCell>
       </MotionTableRow>
-      {expanded && (
-        <MotionTableRow
-          {...motionProps}
-          layoutId={reduceMotion ? undefined : `task-batch-${batch.id}-tasks`}
-          id={panelId}
-        >
-          <TableCell colSpan={BATCH_COLUMNS} className="whitespace-normal">
-            <BatchWordTasks batch={batch} detailsHref={detailsHref} onOpen={onOpen} />
-          </TableCell>
-        </MotionTableRow>
-      )}
+      <RevealTableRow
+        {...motionProps}
+        row={MotionTableRow as ComponentProps<typeof RevealTableRow>['row']}
+        open={expanded}
+        colSpan={BATCH_COLUMNS}
+        className="p-2"
+        id={panelId}
+      >
+        <BatchWordTasks batch={batch} detailsHref={detailsHref} onOpen={onOpen} />
+      </RevealTableRow>
     </>
   )
 }
@@ -740,7 +691,7 @@ export function BatchTaskList({
   canViewTechnicalDetails?: boolean
   /** Pause and continue for one batch, beside its details link. */
   batchControls?: (batch: GenerationTaskBatchDto) => ReactNode
-  onOpen?: (element: HTMLAnchorElement) => void
+  onOpen?: OpenDetails
 }) {
   const reduceMotion = useReducedMotion() ?? false
   const arrived = useArrivedBatches(batches)
@@ -830,29 +781,27 @@ export function BatchTaskList({
                   )}
                 </button>
               </h2>
-              {open && (
-                <div id={tableId} className="min-w-0 rounded-lg border bg-card">
-                  <Table className="min-w-5xl table-fixed">
-                    <BatchTableHeader />
-                    <TableBody>
-                      {group.batches.map((batch) => (
-                        <BatchRows
-                          key={batch.id}
-                          batch={batch}
-                          query={query}
-                          expanded={expanded.has(batch.id)}
-                          arrived={arrived.has(batch.id)}
-                          reduceMotion={reduceMotion}
-                          canViewTechnicalDetails={canViewTechnicalDetails}
-                          controls={batchControls?.(batch)}
-                          onToggle={() => setExpanded((ids) => toggle(ids, batch.id))}
-                          onOpen={onOpen}
-                        />
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
+              <Reveal open={open} id={tableId} className="min-w-0 rounded-lg border bg-card">
+                <Table className="min-w-5xl table-fixed">
+                  <BatchTableHeader />
+                  <TableBody>
+                    {group.batches.map((batch) => (
+                      <BatchRows
+                        key={batch.id}
+                        batch={batch}
+                        query={query}
+                        expanded={expanded.has(batch.id)}
+                        arrived={arrived.has(batch.id)}
+                        reduceMotion={reduceMotion}
+                        canViewTechnicalDetails={canViewTechnicalDetails}
+                        controls={batchControls?.(batch)}
+                        onToggle={() => setExpanded((ids) => toggle(ids, batch.id))}
+                        onOpen={onOpen}
+                      />
+                    ))}
+                  </TableBody>
+                </Table>
+              </Reveal>
             </motion.section>
           )
         })}
@@ -1011,7 +960,10 @@ function BatchDiagnostics({ batch }: { batch: GenerationTaskBatchDto }) {
         render={<Button variant="ghost" size="sm" className="w-full justify-between" />}
       >
         批次诊断摘要
-        <ChevronDown aria-hidden="true" />
+        <ChevronDown
+          aria-hidden="true"
+          className="transition-transform duration-(--duration-normal) ease-(--ease-out) in-aria-expanded:rotate-180 motion-reduce:transition-none"
+        />
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="space-y-4 pt-3 text-xs">
@@ -1045,6 +997,7 @@ export function BatchTaskDetails({
   batch,
   query,
   feedback,
+  runControls,
   submittedRunIds,
   onRefresh,
   isRefreshing,
@@ -1053,6 +1006,8 @@ export function BatchTaskDetails({
   batch: GenerationTaskBatchDto
   query: TaskCenterQuery
   feedback?: ReactNode
+  /** Pause and continue for the whole batch; `prominent` makes continue the primary action. */
+  runControls?: (prominent: boolean) => ReactNode
   submittedRunIds?: readonly string[]
   onRefresh?: () => void
   isRefreshing?: boolean
@@ -1158,6 +1113,21 @@ export function BatchTaskDetails({
     row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
   }, [batch, query, scopedRunIds])
+  const recordId = diagnosticRun?.runId
+  const shownRecord = useRef(recordId)
+  useEffect(() => {
+    if (shownRecord.current === recordId) return
+    shownRecord.current = recordId
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // The record arrives from the list it was picked in; open sections inside it stay open.
+    recordScrollRef.current?.firstElementChild?.animate(
+      [
+        { opacity: 0, transform: 'translateX(-24px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 320, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    )
+  }, [recordId])
   const countQuery = { ...query, q: '', runStatus: 'all' as const, runGrade: 'all' as const }
   const attentionCount = taskRunList(batch, { ...countQuery, view: 'attention' }).total
   const allCount = taskRunList(batch, { ...countQuery, view: 'all' }).total
@@ -1183,6 +1153,8 @@ export function BatchTaskDetails({
     retryScope: 'all' as const,
     runPage: 1,
   }
+  // One primary action at a time: waiting runs come first unless records are already picked.
+  const continueFirst = Boolean(runControls) && canContinueBatch(batch) && selectedRuns.length === 0
   function openRepeat() {
     setRepeatScope(
       selectedRuns.length ? 'selected' : pageFailed.length ? 'pageFailed' : 'allFailed',
@@ -1350,6 +1322,7 @@ export function BatchTaskDetails({
             >
               {null}
             </BulkSelectionActions>
+            {runControls?.(continueFirst)}
             {onRefresh && (
               <LoadingButton
                 variant="outline"
@@ -1366,6 +1339,7 @@ export function BatchTaskDetails({
               <Button
                 ref={repeatTriggerRef}
                 type="button"
+                variant={continueFirst ? 'outline' : 'default'}
                 disabled={controls.busy || (!selectedRuns.length && !allFailed.length)}
                 onClick={openRepeat}
               >

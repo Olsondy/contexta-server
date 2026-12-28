@@ -1,8 +1,8 @@
 'use client'
 
-import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { CopyStatusIcon } from '@/components/ui/copy-status-icon'
 import { cn } from '@/lib/utils'
 
 /** A labelled identifier that operators can copy into another page or a bug report. */
@@ -50,11 +50,7 @@ export function CopyableId({
         onClick={() => void handleCopy()}
         aria-label={copyState === 'failed' ? `复制 ${label} 失败，重试` : `复制 ${label}`}
       >
-        {copyState === 'copied' ? (
-          <Check className="size-3 text-success" aria-hidden="true" />
-        ) : (
-          <Copy className="size-3" aria-hidden="true" />
-        )}
+        <CopyStatusIcon copied={copyState === 'copied'} />
       </Button>
       <span className="sr-only" role="status" aria-live="polite">
         {copyState === 'copied' ? `已复制 ${label}` : copyState === 'failed' ? '复制失败' : null}

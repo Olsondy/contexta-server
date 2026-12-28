@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import type { OpenDetails } from '@/components/task-details-loading'
 import { audioElapsed, OutcomeBadge } from '@/components/tts-audio-status'
 import { Badge, BadgeLabel } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -75,7 +76,7 @@ export function TtsTaskAttempts({
 }: {
   job: TtsJobListItem
   detailHref: AudioDetailHref
-  onOpen?: (trigger: HTMLAnchorElement) => void
+  onOpen?: OpenDetails
 }) {
   const attempts = job.attempts?.length ? job.attempts : [job]
   const open = (row: HTMLTableRowElement) =>
@@ -97,7 +98,7 @@ export function TtsTaskAttempts({
               href={detailHref(job.id, job.taskRevisionId)}
               scroll={false}
               aria-haspopup="dialog"
-              onClick={(event) => onOpen?.(event.currentTarget)}
+              onClick={(event) => onOpen?.(event.currentTarget, event)}
             />
           }
         >
@@ -199,7 +200,7 @@ export function TtsTaskAttempts({
                         scroll={false}
                         aria-haspopup="dialog"
                         aria-label={`查看${title}的音频明细`}
-                        onClick={(event) => onOpen?.(event.currentTarget)}
+                        onClick={(event) => onOpen?.(event.currentTarget, event)}
                       />
                     }
                   >

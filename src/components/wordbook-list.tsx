@@ -174,7 +174,7 @@ function WordbookGrid({
   summaryOf,
 }: { items: WordbookCardDto[] } & CardProps) {
   return (
-    <div className={gridClassName}>
+    <div data-stagger="" className={gridClassName}>
       {items.map((wordbook) => (
         <WordbookCoverCard
           key={wordbook.id}

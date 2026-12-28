@@ -460,7 +460,7 @@ export function ReviewQueue({
                   data-row-id={row.revisionId}
                   data-leaving={leaving.has(row.revisionId) || undefined}
                   inert={leaving.has(row.revisionId)}
-                  className="data-leaving:opacity-0 data-leaving:transition-opacity data-leaving:duration-(--duration-exit)"
+                  className="data-leaving:translate-x-8 data-leaving:opacity-0 data-leaving:transition-[translate,opacity] data-leaving:duration-(--duration-reveal-exit)"
                   data-state={selectedIds.includes(row.revisionId) ? 'selected' : undefined}
                 >
                   {canApprove ? (

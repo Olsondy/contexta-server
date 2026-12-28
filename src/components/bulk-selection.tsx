@@ -39,7 +39,7 @@ export function BulkSelectionActions({
   return (
     <fieldset
       aria-label="批量操作"
-      className="contents *:animate-in *:fade-in-0 *:duration-(--duration-fast) *:ease-(--ease-out)"
+      className="contents *:animate-in *:fade-in-0 *:slide-in-from-right-4 *:duration-(--duration-reveal) *:ease-(--ease-out)"
     >
       <span className="text-sm text-muted-foreground" role="status">
         已选 {count} {unit}

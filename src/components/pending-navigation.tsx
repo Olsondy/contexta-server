@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
+  type ComponentProps,
   createContext,
   type MouseEvent,
   type ReactNode,
@@ -56,7 +58,7 @@ export function usePendingNavigation() {
   return { pending, navigate }
 }
 
-function isPlainClick(event: MouseEvent<HTMLAnchorElement>) {
+export function isPlainClick(event: MouseEvent<HTMLAnchorElement>) {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 }
 
@@ -86,6 +88,75 @@ export function usePendingTabs<T extends string>(current: T) {
     }
   }
   return { tab, switching, pending, select, linkClick, navigate }
+}
+
+const runNow = (action: () => void) => action()
+
+/** Starts a navigation inside the nearest scope, or directly when there is none. */
+export function useScopedNavigationStart(): (action: () => void) => void {
+  return useContext(NavigationScopeContext)?.startNavigation ?? runNow
+}
+
+type PendingLinkProps = ComponentProps<typeof Link> & { href: string }
+
+function ScopedLink({
+  startNavigation,
+  onClick,
+  ...props
+}: PendingLinkProps & { startNavigation: TransitionStartFunction }) {
+  const router = useRouter()
+  return (
+    <Link
+      {...props}
+      onClick={(event) => {
+        onClick?.(event)
+        if (event.defaultPrevented || !isPlainClick(event)) return
+        event.preventDefault()
+        startNavigation(() => router.push(props.href, { scroll: props.scroll ?? true }))
+      }}
+    />
+  )
+}
+
+/** A link that reports its loading time to the nearest scope; without one it is a plain link. */
+export function PendingLink(props: PendingLinkProps) {
+  const scope = useContext(NavigationScopeContext)
+  return scope ? (
+    <ScopedLink {...props} startNavigation={scope.startNavigation} />
+  ) : (
+    <Link {...props} />
+  )
+}
+
+/** Dims results and runs a line along their top edge while the nearest scope is loading new ones. */
+export function PendingRegion({
+  children,
+  className,
+}: {
+  children: ReactNode
+  className?: string
+}) {
+  const pending = useContext(NavigationScopeContext)?.pending ?? false
+  return (
+    <div className="relative min-w-0" aria-busy={pending || undefined}>
+      {pending ? (
+        <span
+          data-slot="pending-bar"
+          aria-hidden="true"
+          className="absolute inset-x-0 -top-2 z-10 h-0.5 overflow-hidden rounded-full bg-accent-muted"
+        />
+      ) : null}
+      <div
+        className={cn(
+          'transition-opacity duration-(--duration-normal)',
+          pending && 'pointer-events-none opacity-50',
+          className,
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  )
 }
 
 /** Dims a panel whose content is being replaced by a navigation. */

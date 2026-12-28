@@ -53,10 +53,10 @@ export function AgentClarificationFocusedCard({
   const enterClassName =
     direction &&
     cn(
-      'animate-in fade-in-0 duration-(--duration-fast) ease-(--ease-out)',
+      'animate-in fade-in-0 duration-(--duration-reveal) ease-(--ease-out)',
       direction === 'forward'
-        ? 'motion-safe:slide-in-from-right-2'
-        : 'motion-safe:slide-in-from-left-2',
+        ? 'motion-safe:slide-in-from-right-8'
+        : 'motion-safe:slide-in-from-left-8',
     )
   const question = questions[index]
   if (!question) return null

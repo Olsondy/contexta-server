@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-/** Matches --duration-exit, --duration-normal and --ease-out; WAAPI cannot read CSS variables. */
-const EXIT_MS = 140
-const SHIFT_MS = 200
+/** Matches --duration-reveal-exit, --duration-reveal and --ease-out; WAAPI cannot read CSS variables. */
+const EXIT_MS = 220
+const SHIFT_MS = 320
 const SHIFT_EASING = 'cubic-bezier(0.23, 1, 0.32, 1)'
 
 export type Departure<T> = {

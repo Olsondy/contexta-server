@@ -1,9 +1,9 @@
 'use client'
 
 import { X } from 'lucide-react'
-import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { type ComponentProps, createContext, useContext, useRef } from 'react'
+import { PendingLink, useScopedNavigationStart } from '@/components/pending-navigation'
 import { cn } from '@/lib/utils'
 
 const DEFAULT_RESET_PARAMS = ['page']
@@ -42,6 +42,7 @@ export function FilterForm({
   resetParams?: string[]
 }) {
   const router = useRouter()
+  const startNavigation = useScopedNavigationStart()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const observed = searchParams.toString()
@@ -54,7 +55,7 @@ export function FilterForm({
     const targetPath = typeof props.action === 'string' ? props.action : pathname
     const href = filterHref(targetPath, pending.current.params, changes, fieldResetParams)
     pending.current.params = new URLSearchParams(href.split('?')[1])
-    router.push(href, { scroll: false })
+    startNavigation(() => router.push(href, { scroll: false }))
   }
 
   return (
@@ -135,10 +136,10 @@ export function FilterChips({
         return (
           <li
             key={names.join(':')}
-            className="inline-flex min-w-0 max-w-full items-center rounded-full border bg-card pl-3 text-sm"
+            className="inline-flex min-w-0 max-w-full animate-in items-center rounded-full border fade-in-0 zoom-in-90 duration-(--duration-reveal) ease-(--ease-out) bg-card pl-3 text-sm"
           >
             <span className="min-w-0 wrap-anywhere">{filter.label}</span>
-            <Link
+            <PendingLink
               href={filterHref(
                 pathname,
                 new URLSearchParams(searchParams),
@@ -150,18 +151,18 @@ export function FilterChips({
               className="inline-grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent-muted hover:text-accent-muted-foreground dark:hover:text-accent-muted-foreground focus-visible:outline-2 focus-visible:outline-ring md:size-7 pointer-coarse:size-11"
             >
               <X aria-hidden="true" className="size-3.5" />
-            </Link>
+            </PendingLink>
           </li>
         )
       })}
       <li>
-        <Link
+        <PendingLink
           href={resetHref}
           scroll={false}
           className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-accent-muted hover:text-accent-muted-foreground dark:hover:text-accent-muted-foreground focus-visible:outline-2 focus-visible:outline-ring md:min-h-8 pointer-coarse:min-h-11"
         >
           清除全部
-        </Link>
+        </PendingLink>
       </li>
     </ul>
   )

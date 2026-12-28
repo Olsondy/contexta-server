@@ -60,7 +60,7 @@ function TabsList({
         <TabsPrimitive.Indicator
           data-slot="tabs-indicator"
           className={cn(
-            'pointer-events-none absolute z-0 transition-[transform,translate,width,height] duration-(--duration-normal) ease-out motion-reduce:transition-none',
+            'pointer-events-none absolute z-0 transition-[translate,width,height] duration-(--duration-reveal) ease-out motion-reduce:transition-none',
             textAppearance
               ? 'bg-accent-strong ease-(--ease-out) group-data-horizontal/tabs:bottom-0 group-data-horizontal/tabs:left-0 group-data-horizontal/tabs:h-px group-data-horizontal/tabs:w-(--active-tab-width) group-data-horizontal/tabs:translate-x-(--active-tab-left) group-data-vertical/tabs:top-0 group-data-vertical/tabs:right-0 group-data-vertical/tabs:h-(--active-tab-height) group-data-vertical/tabs:w-px group-data-vertical/tabs:translate-y-(--active-tab-top)'
               : 'top-0 left-0 h-(--active-tab-height) w-(--active-tab-width) rounded-md border border-transparent bg-accent-muted shadow-sm',
@@ -106,7 +106,7 @@ function TabsContent({
       className={cn(
         'flex-1 text-sm outline-none',
         motion === 'slide' &&
-          'transition-[translate,opacity] duration-(--duration-fast) ease-(--ease-out) data-starting-style:opacity-0 data-[activation-direction=none]:data-starting-style:opacity-100 motion-safe:data-[activation-direction=right]:data-starting-style:translate-x-2 motion-safe:data-[activation-direction=left]:data-starting-style:-translate-x-2 motion-safe:data-[activation-direction=down]:data-starting-style:translate-y-2 motion-safe:data-[activation-direction=up]:data-starting-style:-translate-y-2 data-ending-style:hidden motion-reduce:transition-none motion-reduce:data-starting-style:opacity-100',
+          'transition-[translate,opacity] duration-(--duration-reveal) ease-(--ease-out) data-starting-style:opacity-0 data-[activation-direction=none]:data-starting-style:opacity-100 motion-safe:data-[activation-direction=right]:data-starting-style:translate-x-8 motion-safe:data-[activation-direction=left]:data-starting-style:-translate-x-8 motion-safe:data-[activation-direction=down]:data-starting-style:translate-y-8 motion-safe:data-[activation-direction=up]:data-starting-style:-translate-y-8 data-ending-style:hidden motion-reduce:transition-none motion-reduce:data-starting-style:opacity-100',
         motion === 'fade' &&
           'transition-opacity duration-(--duration-fast) ease-(--ease-out) data-starting-style:opacity-0 data-ending-style:hidden motion-reduce:transition-none motion-reduce:data-starting-style:opacity-100',
         className,

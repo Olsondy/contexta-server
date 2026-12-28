@@ -3,7 +3,9 @@
 import { Layers } from 'lucide-react'
 import Link from 'next/link'
 import { ContentScopeCell } from '@/components/content-scope-cell'
-import { AudioProgress, audioElapsed } from '@/components/tts-audio-status'
+import type { OpenDetails } from '@/components/task-details-loading'
+import { TaskProgress } from '@/components/task-progress'
+import { audioElapsed } from '@/components/tts-audio-status'
 import { Badge, BadgeLabel } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
@@ -32,7 +34,7 @@ export function TtsBatchRow({
   job: TtsJobListItem
   batch: TtsJobBatchSummary
   href: string
-  onOpen?: (trigger: HTMLAnchorElement) => void
+  onOpen?: OpenDetails
   onRetry?: () => void
   retrying: boolean
 }) {
@@ -65,7 +67,7 @@ export function TtsBatchRow({
                 scroll={false}
                 aria-haspopup="dialog"
                 aria-label={`查看批量音频任务：${source}，${ttsBatchAction(batch)}`}
-                onClick={(event) => onOpen?.(event.currentTarget)}
+                onClick={(event) => onOpen?.(event.currentTarget, event)}
                 className="min-w-0 truncate font-medium underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-ring"
                 title={source}
               >
@@ -82,7 +84,7 @@ export function TtsBatchRow({
         <ContentScopeCell scopes={batch.scopes} />
       </TableCell>
       <TableCell>
-        <AudioProgress
+        <TaskProgress
           counts={ttsBatchWordCounts(batch)}
           total={batch.wordCounts.total}
           unit="个词条"
@@ -138,7 +140,7 @@ export function TtsBatchRow({
                 scroll={false}
                 aria-haspopup="dialog"
                 aria-label={`查看 ${source} 的批量音频任务`}
-                onClick={(event) => onOpen?.(event.currentTarget)}
+                onClick={(event) => onOpen?.(event.currentTarget, event)}
               />
             }
           >

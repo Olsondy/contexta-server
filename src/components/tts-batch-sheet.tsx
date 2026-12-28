@@ -8,6 +8,7 @@ import { FilterForm } from '@/components/filter-form'
 import { PaginationBar } from '@/components/pagination-bar'
 import { pendingPanelProps, usePendingTabs } from '@/components/pending-navigation'
 import { TaskRevisionBadge, TaskStatusBadge } from '@/components/status-badges'
+import { TaskDetailsLoading } from '@/components/task-details-loading'
 import { audioElapsed } from '@/components/tts-audio-status'
 import { TtsJobItemList } from '@/components/tts-job-list'
 import { Empty, EmptyDescription, EmptyTitle } from '@/components/ui/empty'
@@ -68,6 +69,7 @@ const wordStates: Record<
  */
 export function TtsBatchSheet({
   open,
+  loading = false,
   onClose,
   finalFocus,
   query,
@@ -83,6 +85,8 @@ export function TtsBatchSheet({
   onRefresh,
 }: {
   open: boolean
+  /** Opened from a row whose words are still being read. */
+  loading?: boolean
   onClose: () => void
   finalFocus: () => HTMLElement | null
   query: TaskCenterQuery
@@ -149,7 +153,9 @@ export function TtsBatchSheet({
             </>
           ) : null}
         </SheetHeader>
-        {batch && summary ? (
+        {loading ? (
+          <TaskDetailsLoading />
+        ) : batch && summary ? (
           <>
             <Tabs
               value={viewTabs.tab}

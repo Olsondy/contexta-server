@@ -25,7 +25,7 @@ function CollapsibleContent({
   return (
     <CollapsiblePrimitive.Panel
       data-slot="collapsible-content"
-      className="grid grid-cols-1 grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-(--duration-normal) ease-(--ease-out) data-ending-style:grid-rows-[0fr] data-ending-style:opacity-0 data-ending-style:duration-(--duration-exit) data-starting-style:grid-rows-[0fr] data-starting-style:opacity-0 motion-reduce:transition-opacity [&:not([style*='auto'])>*]:overflow-y-clip"
+      className="grid grid-cols-1 grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-(--duration-reveal) ease-(--ease-out) data-ending-style:grid-rows-[0fr] data-ending-style:opacity-0 data-ending-style:duration-(--duration-reveal-exit) data-starting-style:grid-rows-[0fr] data-starting-style:opacity-0 motion-reduce:transition-opacity [&:not([style*='auto'])>*]:overflow-y-clip"
       {...props}
     >
       <div className={cn('flow-root min-h-0 min-w-0', className)}>{children}</div>

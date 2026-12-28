@@ -23,24 +23,26 @@ import {
   saveAgentHandoffDraft,
 } from '@/components/agent/agent-handoff-draft'
 import { createAgentInkSession } from '@/components/agent/agent-ink-reveal'
-import { AgentMessage } from '@/components/agent/agent-message'
-import { AgentProposalCard } from '@/components/agent/agent-proposal-card'
+import { AgentUserMessage } from '@/components/agent/agent-message'
+import { AgentProposalCard, proposalPresentation } from '@/components/agent/agent-proposal-card'
 import { AgentQueryResult } from '@/components/agent/agent-query-result'
 import { AgentResponse } from '@/components/agent/agent-response'
 import { agentTransportErrorMessage } from '@/components/agent/agent-transport-error'
+import { AgentTurn } from '@/components/agent/agent-turn'
 import {
-  persistedActivityGroups,
+  type ConversationThreadTurn,
+  conversationThread,
   persistedCompletedStages,
   persistedQueryResults,
   persistedTerminalStages,
-  readingOrderMessages,
+  turnEntryKey,
 } from '@/components/agent/agent-turn-history'
 import { waitForAgentTurnSettlement } from '@/components/agent/agent-turn-stop'
 import { AgentTurnTracePanel } from '@/components/agent/agent-turn-trace-panel'
 import { AgentWordRecommendation } from '@/components/agent/agent-word-recommendation'
 import { AssistantAvatar } from '@/components/agent/assistant-avatar'
-import { assistantAvatarForTurn } from '@/components/agent/avatar/state'
 import { ConversationArtifactPanel } from '@/components/agent/conversation-artifact-panel'
+import { ConversationAvatar } from '@/components/agent/conversation-avatar'
 import { ConversationListItem } from '@/components/agent/conversation-list-item'
 import { conversationModelLabel } from '@/components/agent/conversation-model-label'
 import {
@@ -48,6 +50,9 @@ import {
   ConversationTurnNavigator,
   conversationTurnAnchorId,
 } from '@/components/agent/conversation-turn-navigator'
+import { InputSwap } from '@/components/agent/input-swap'
+import { PendingProposalBar } from '@/components/agent/pending-proposal-bar'
+import { conversationAvatar, type TurnFacts, type TurnNeed } from '@/components/agent/turn-progress'
 import { useAgentReplyReveal } from '@/components/agent/use-agent-reply-reveal'
 import { useConversationScroll } from '@/components/agent/use-conversation-scroll'
 import { Button } from '@/components/ui/button'
@@ -83,6 +88,7 @@ import {
 import type {
   SchemeWorkbenchApprovedSchemeDto,
   SchemeWorkbenchDto,
+  SchemeWorkbenchMessageDto,
 } from '@/modules/content/generation/workbench-service'
 
 function hrefFor(
@@ -236,6 +242,7 @@ export function AgentWorkbench({
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const messageScrollRef = useRef<HTMLDivElement>(null)
   const readingLaneRef = useRef<HTMLDivElement>(null)
+  const avatarSeatRef = useRef<HTMLDivElement>(null)
   const messageCanvasRef = useRef<HTMLElement>(null)
   const artifactTriggerRef = useRef<HTMLButtonElement | null>(null)
   const artifactPanelToggleRef = useRef<HTMLButtonElement | null>(null)
@@ -312,6 +319,10 @@ export function AgentWorkbench({
   const [actionPending, startAction] = useTransition()
   const [actionKey, setActionKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string>()
+  // Set only after the server created the task; the refreshed history follows a moment later.
+  const [appliedProposal, setAppliedProposal] = useState<{ id: string; turnId?: string } | null>(
+    null,
+  )
   const [activeView, setActiveView] = useState<'chat' | 'trace'>(
     focusTurnId || focusStepId ? 'trace' : 'chat',
   )
@@ -462,11 +473,10 @@ export function AgentWorkbench({
   useEffect(() => {
     if (!isMobile) setMobileConversationsOpen(false)
   }, [isMobile])
-  const activityGroups = useMemo(() => persistedActivityGroups(data.messages), [data.messages])
   const completedStages = useMemo(() => persistedCompletedStages(data.messages), [data.messages])
   const terminalStages = useMemo(() => persistedTerminalStages(data.agentTurns), [data.agentTurns])
   const queryResults = useMemo(() => persistedQueryResults(data.messages), [data.messages])
-  const orderedMessages = useMemo(() => readingOrderMessages(data.messages), [data.messages])
+  const savedThread = useMemo(() => conversationThread(data.messages), [data.messages])
   const clarificationAnswers = useMemo(
     () => clarificationAnswerRecords(data.messages),
     [data.messages],
@@ -637,6 +647,7 @@ export function AgentWorkbench({
       clearConversation?: boolean
       continueFromMessageId?: string
     }>,
+    onSuccess?: () => void,
   ) {
     setActionKey(key)
     setActionError(undefined)
@@ -648,6 +659,7 @@ export function AgentWorkbench({
         toast.error(result.error)
         return
       }
+      onSuccess?.()
       if (result.success) toast.success(result.success)
       if (result.continueFromMessageId) {
         // The action already revalidated the history; refreshing again could clear the stream.
@@ -868,6 +880,365 @@ export function AgentWorkbench({
     .find((objective) =>
       ['understanding', 'clarifying', 'awaiting_confirmation'].includes(objective.status),
     )
+  /** Each purpose has its own recommendation; only its latest one can still be confirmed. */
+  function wordRecommendationCard(message: SchemeWorkbenchMessageDto) {
+    const parsed = wordRecommendationSchema.safeParse(message.structuredContent)
+    if (!parsed.success || message.role !== 'assistant') return null
+    const recommendation = parsed.data
+    const scopeKey = purposeScopeKey(recommendation.purpose)
+    const latest = !data.messages.some((candidate) => {
+      if (candidate.objectiveId !== message.objectiveId || candidate.sequence <= message.sequence) {
+        return false
+      }
+      const later = wordRecommendationSchema.safeParse(candidate.structuredContent)
+      return later.success && purposeScopeKey(later.data.purpose) === scopeKey
+    })
+    const targetWords = data.facts.find(
+      (fact) =>
+        fact.objectiveId === message.objectiveId &&
+        fact.factId === 'targetWords' &&
+        fact.scopeKey === scopeKey &&
+        fact.state === 'confirmed',
+    )?.value
+    return {
+      recommendation,
+      awaitingConfirmation:
+        latest &&
+        currentObjective?.id === message.objectiveId &&
+        !recommendationIsConfirmed(recommendation.words, targetWords),
+    }
+  }
+
+  /** What a stored Turn still waits for, read from its cards rather than from its reply. */
+  function needOfTurn(turn: ConversationThreadTurn<SchemeWorkbenchMessageDto>): TurnNeed | null {
+    let need: TurnNeed | null = null
+    for (const card of turn.cards) {
+      if (card.kind === 'proposal_reference') {
+        const proposal = data.proposals.find(
+          (candidate) => candidate.id === card.structuredContent?.proposalId,
+        )
+        if (proposal?.status !== 'pending' || proposal.id === appliedProposal?.id) continue
+        need = {
+          kind:
+            actionPending && actionKey === `proposal:${proposal.id}:apply`
+              ? 'creating'
+              : 'confirmation',
+          actionable: data.canWrite && data.canApprove,
+        }
+      } else if (wordRecommendationCard(card)?.awaitingConfirmation) {
+        need = { kind: 'confirmation', actionable: data.canWrite }
+      } else if (
+        questionSet &&
+        card.structuredContent?.questionSetId === questionSet.questionSetId
+      ) {
+        need = { kind: 'input', actionable: data.canWrite }
+      }
+    }
+    return need
+  }
+
+  // Saved and streamed Turns form one list. A Turn keeps its key when its stream is replaced by the
+  // saved reply, so the moon, the steps and the fold state carry over.
+  type ThreadTurn = {
+    kind: 'turn'
+    key: string
+    turnId?: string
+    saved?: ConversationThreadTurn<SchemeWorkbenchMessageDto>
+    live?: ContextaAgentUIMessage
+    facts: TurnFacts
+  }
+  type ThreadEntry =
+    | Exclude<(typeof savedThread)[number], { kind: 'turn' }>
+    | { kind: 'live-user'; key: string; message: ContextaAgentUIMessage }
+    | ThreadTurn
+  const thread: ThreadEntry[] = savedThread.map((entry) => {
+    if (entry.kind !== 'turn') return entry
+    const { reply } = entry
+    const presenting = Boolean(reply) && reply?.id === savedReply?.id && replyReveal.active
+    const stored =
+      reply &&
+      (terminalStages.get(reply.id) ??
+        completedStages.get(reply.id) ??
+        (reply.status === 'interrupted' ? { phase: 'interrupted' as const } : undefined))
+    return {
+      kind: 'turn',
+      key: entry.key,
+      turnId: entry.turnId,
+      saved: entry,
+      facts: {
+        stage: presenting ? presentationStage : stored,
+        activities: entry.activities,
+        running: presenting && replyReveal.pending,
+        need: needOfTurn(entry),
+        unfinished: !reply,
+      },
+    }
+  })
+  function putLiveTurn(turnId: string | undefined, live?: ContextaAgentUIMessage) {
+    const last = !live || live.id === liveMessages.at(-1)?.id
+    const presenting = live !== undefined && live.id === liveReply?.id && replyReveal.active
+    const stage = presenting
+      ? presentationStage
+      : live?.parts.flatMap((part) => (part.type === 'data-stage' ? [part.data] : [])).at(-1)
+    const running = (chatBusy && last) || (presenting && replyReveal.pending)
+    const intervention = stage?.phase === 'completed' ? stage.intervention : 'none'
+    const key = turnId ? turnEntryKey(turnId) : 'turn:live'
+    const index = thread.findIndex((candidate) => candidate.key === key)
+    const stored = thread[index]
+    // Steps and cards can be stored, and refreshed, before their Turn has ended.
+    const saved = stored?.kind === 'turn' ? stored.saved : undefined
+    const streamed =
+      live?.parts.flatMap((part) => (part.type === 'data-activity' ? [part.data] : [])) ?? []
+    const entry: ThreadTurn = {
+      kind: 'turn',
+      key,
+      turnId,
+      saved,
+      live,
+      facts: {
+        stage,
+        activities: streamed.length ? streamed : (saved?.activities ?? []),
+        running,
+        requestFailed: last && Boolean(chat.error) && !stopState,
+        need:
+          intervention === 'none'
+            ? null
+            : {
+                kind: intervention === 'input_required' ? 'input' : 'confirmation',
+                actionable:
+                  data.canWrite &&
+                  (data.canApprove ||
+                    stage?.phase !== 'completed' ||
+                    stage.artifactKind !== 'scheme'),
+              },
+      },
+    }
+    if (index >= 0) thread[index] = entry
+    else thread.push(entry)
+  }
+  let liveTurnId = continuationTurn?.turnId
+  for (const message of liveMessages) {
+    if (message.role === 'user') {
+      liveTurnId = message.id
+      thread.push({ kind: 'live-user', key: message.id, message })
+    } else putLiveTurn(liveTurnId, message)
+  }
+  if (
+    !streamIsSaved &&
+    (chatBusy || chat.error) &&
+    liveMessages.at(-1)?.role !== 'assistant' &&
+    !savedReply
+  ) {
+    putLiveTurn(liveMessages.length ? liveTurnId : (presentedTurnId ?? liveTurnId))
+  }
+
+  const threadTurns = thread.filter((entry): entry is ThreadTurn => entry.kind === 'turn')
+  const presentedTurn = presentedTurnId
+    ? threadTurns.find((turn) => turn.turnId === presentedTurnId)
+    : undefined
+  const avatarPose = conversationAvatar({
+    empty: conversationIsEmpty,
+    turn: presentedTurn?.facts,
+    need: threadTurns.flatMap(({ facts }) => (facts.need?.actionable ? [facts.need] : [])).at(-1),
+    created: Boolean(
+      appliedProposal &&
+        appliedProposal.turnId === presentedTurnId &&
+        data.proposals.some((proposal) => proposal.id === appliedProposal.id),
+    ),
+  })
+  const reminderProposal =
+    data.canWrite && data.canApprove
+      ? [...data.proposals]
+          .reverse()
+          .find(
+            (proposal) =>
+              proposal.status === 'pending' &&
+              proposal.id !== appliedProposal?.id &&
+              data.messages.some(
+                (message) => message.structuredContent?.proposalId === proposal.id,
+              ),
+          )
+      : undefined
+  const composerAvailable = Boolean(data.selectedConversation) || data.canWrite
+
+  function renderCard(message: SchemeWorkbenchMessageDto) {
+    if (message.kind === 'proposal_reference') {
+      const proposal = data.proposals.find(
+        (candidate) => candidate.id === message.structuredContent?.proposalId,
+      )
+      const approvedScheme = conversationSchemes.find(
+        (scheme) => scheme.proposalId === proposal?.id,
+      )
+      const sourceModelMessage = [...data.messages]
+        .reverse()
+        .find(
+          (candidate) =>
+            candidate.objectiveId === proposal?.objectiveId &&
+            candidate.sequence < message.sequence &&
+            candidate.role === 'user' &&
+            candidate.kind === 'text' &&
+            candidate.modelSelection,
+        )
+      const sourceModelVersionId =
+        typeof proposal?.inputSummary.sourceModelVersionId === 'string'
+          ? proposal.inputSummary.sourceModelVersionId
+          : (sourceModelMessage?.modelSelection?.modelVersionId ?? null)
+      return proposal ? (
+        <AgentProposalCard
+          key={message.id}
+          proposal={proposal}
+          canWrite={data.canWrite}
+          canApprove={data.canApprove}
+          executionModels={data.executionModels}
+          sourceModelVersionId={sourceModelVersionId}
+          audioOptions={data.audioOptions}
+          productionCandidates={data.productionCandidates}
+          pending={actionPending && Boolean(actionKey?.startsWith(`proposal:${proposal.id}:`))}
+          approvedTitle={
+            approvedScheme
+              ? schemeArtifactTitle(
+                  approvedScheme,
+                  objectiveSequences.get(approvedScheme.objectiveId),
+                )
+              : undefined
+          }
+          approvedSchemeId={approvedScheme?.id}
+          onOpenArtifact={openArtifact}
+          onApply={(execution) =>
+            runAction(
+              `proposal:${proposal.id}:apply`,
+              () =>
+                applySchemeProposalAction({
+                  proposalId: proposal.id,
+                  expectedContentHash: proposal.contentHash,
+                  expectedTargetVersion: proposal.expectedTargetVersion ?? undefined,
+                  ...execution,
+                }),
+              () => setAppliedProposal({ id: proposal.id, turnId: presentedTurnId }),
+            )
+          }
+          onReject={() =>
+            runAction(`proposal:${proposal.id}:reject`, () =>
+              rejectSchemeProposalAction(proposal.id),
+            )
+          }
+        />
+      ) : null
+    }
+    const card = wordRecommendationCard(message)
+    if (!card) return null
+    const { recommendation, awaitingConfirmation } = card
+    const { purpose } = recommendation
+    return (
+      <AgentWordRecommendation
+        key={message.id}
+        purpose={purpose}
+        words={recommendation.words}
+        unregisteredWords={recommendation.unregisteredWords}
+        awaitingConfirmation={awaitingConfirmation}
+        active={data.canWrite && awaitingConfirmation}
+        pending={chatBusy || actionPending}
+        onAdopt={() => {
+          if (!modelVersionId || chatBusy) return
+          const id = randomUuid()
+          setPresentationTurn({ id, conversationId })
+          void chat.sendMessage({
+            id,
+            role: 'user',
+            parts: [
+              {
+                type: 'text',
+                text: `我确认“${purpose}”采用刚才推荐词表中的全部 ${recommendation.words.length} 个词。不要替换或增加单词，其他内容要求保持不变。`,
+              },
+            ],
+          })
+        }}
+        onAdjust={(words) => {
+          updateComposer(
+            words.length
+              ? `请替换“${purpose}”推荐词表中的 ${words.join('、')}，保留其他单词和总数。替换方向：`
+              : `请调整“${purpose}”的推荐词表，调整方向：`,
+          )
+          composerRef.current?.focus()
+        }}
+      />
+    )
+  }
+
+  function renderTurn(turn: ThreadTurn) {
+    const reply = turn.saved?.reply
+    const presenting =
+      replyReveal.active &&
+      (reply ? reply.id === savedReply?.id : Boolean(turn.live) && turn.live?.id === liveReply?.id)
+    const rawText =
+      reply?.content ??
+      turn.live?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('') ??
+      ''
+    const queryResult = reply
+      ? queryResults.get(reply.id)
+      : turn.live?.parts
+          .flatMap((part) => (part.type === 'data-queryResult' ? [part.data] : []))
+          .at(-1)
+    const text = presenting ? replyReveal.text : presentContentOperationsResponse(rawText)
+    const interrupted = turn.facts.stage?.phase === 'interrupted'
+    const cards = turn.saved?.cards.flatMap((card) => renderCard(card) ?? []) ?? []
+    return (
+      <AgentTurn
+        key={turn.key}
+        {...turn.facts}
+        latest={Boolean(presentedTurnId) && turn.turnId === presentedTurnId}
+        modelLabel={
+          reply
+            ? persistedAssistantModelLabels.get(reply.id)
+            : turn.live || turn.facts.running || turn.facts.requestFailed
+              ? selectedTurnModel && conversationModelLabel(selectedTurnModel.modelDisplayName)
+              : undefined
+        }
+        startedAt={turn.saved?.startedAt}
+        createdAt={reply?.createdAt}
+        copyText={turn.facts.running ? undefined : text || undefined}
+        cards={cards.length ? cards : undefined}
+      >
+        {queryResult ? (
+          <AgentQueryResult result={queryResult} />
+        ) : rawText ? (
+          <AgentResponse
+            format="markdown"
+            interrupted={interrupted}
+            streaming={turn.facts.running}
+            ink={presenting ? replyInk : undefined}
+          >
+            {text}
+          </AgentResponse>
+        ) : null}
+      </AgentTurn>
+    )
+  }
+
+  function clarificationCard(set: SchemeClarificationQuestionSet) {
+    return (
+      <AgentClarificationCard
+        key={set.questionSetId}
+        questionSet={set}
+        disabled={!data.canWrite}
+        pending={actionPending && actionKey === `clarification:${set.questionSetId}`}
+        error={actionError}
+        agentBusy={chatBusy}
+        onSubmit={(answers) =>
+          runAction(`clarification:${set.questionSetId}`, () =>
+            submitClarificationAnswersAction({
+              conversationId: data.selectedConversation?.id ?? '',
+              questionSetId: set.questionSetId,
+              idempotencyKey: randomUuid(),
+              answers,
+              modelVersionId,
+            }),
+          )
+        }
+      />
+    )
+  }
+
   const conversationListContent = (headingId: string) => (
     <>
       <div className="flex min-h-16 shrink-0 items-center justify-between px-5 py-2">
@@ -1096,6 +1467,7 @@ export function AgentWorkbench({
                     className={cn(
                       'min-h-0 min-w-0 flex-1 overflow-y-scroll overscroll-contain px-4 pt-5 pb-8 md:px-8 xl:px-10',
                       conversationTurns.length > 1 && '@3xl/chat:px-12',
+                      reminderProposal && 'pb-16',
                     )}
                     aria-live="polite"
                   >
@@ -1110,334 +1482,42 @@ export function AgentWorkbench({
                       <div className="grid w-full gap-7 md:gap-9">
                         {conversationIsEmpty ? (
                           <div className="mx-auto flex min-h-[48svh] w-full max-w-2xl flex-col items-center justify-center py-6 text-center">
-                            <AssistantAvatar size={72} animated followPointer className="mb-4" />
+                            {/* With an input area the resident avatar floats over this seat. */}
+                            <div ref={avatarSeatRef} className="mb-4 size-18">
+                              {composerAvailable ? null : <AssistantAvatar size={72} />}
+                            </div>
                             <p className="text-base text-muted-foreground">描述你的内容需求</p>
                           </div>
                         ) : null}
-                        {orderedMessages.map((message) => {
-                          const process = activityGroups.get(message.id)
-                          if (message.kind === 'activity') {
-                            return process ? (
-                              <AgentMessage
-                                key={message.id}
-                                messageRole="assistant"
-                                createdAt={message.createdAt}
-                                activity={process}
-                              />
+                        {thread.map((entry) => {
+                          if (entry.kind === 'turn') return renderTurn(entry)
+                          if (entry.kind === 'answers') {
+                            const answers = clarificationAnswers.get(entry.message.id)
+                            return answers ? (
+                              <AgentClarificationAnswers key={entry.key} entries={answers} />
                             ) : null
                           }
-                          if (message.kind === 'proposal_reference') {
-                            const proposal = data.proposals.find(
-                              (candidate) => candidate.id === message.structuredContent?.proposalId,
-                            )
-                            const approvedScheme = conversationSchemes.find(
-                              (scheme) => scheme.proposalId === proposal?.id,
-                            )
-                            const sourceModelMessage = [...data.messages]
-                              .reverse()
-                              .find(
-                                (candidate) =>
-                                  candidate.objectiveId === proposal?.objectiveId &&
-                                  candidate.sequence < message.sequence &&
-                                  candidate.role === 'user' &&
-                                  candidate.kind === 'text' &&
-                                  candidate.modelSelection,
-                              )
-                            const sourceModelVersionId =
-                              typeof proposal?.inputSummary.sourceModelVersionId === 'string'
-                                ? proposal.inputSummary.sourceModelVersionId
-                                : (sourceModelMessage?.modelSelection?.modelVersionId ?? null)
-                            return proposal ? (
-                              <AgentProposalCard
-                                key={message.id}
-                                proposal={proposal}
-                                canWrite={data.canWrite}
-                                canApprove={data.canApprove}
-                                executionModels={data.executionModels}
-                                sourceModelVersionId={sourceModelVersionId}
-                                audioOptions={data.audioOptions}
-                                productionCandidates={data.productionCandidates}
-                                pending={actionPending && actionKey === `proposal:${proposal.id}`}
-                                approvedTitle={
-                                  approvedScheme
-                                    ? schemeArtifactTitle(
-                                        approvedScheme,
-                                        objectiveSequences.get(approvedScheme.objectiveId),
-                                      )
-                                    : undefined
-                                }
-                                approvedSchemeId={approvedScheme?.id}
-                                onOpenArtifact={openArtifact}
-                                onApply={(execution) =>
-                                  runAction(`proposal:${proposal.id}`, () =>
-                                    applySchemeProposalAction({
-                                      proposalId: proposal.id,
-                                      expectedContentHash: proposal.contentHash,
-                                      expectedTargetVersion:
-                                        proposal.expectedTargetVersion ?? undefined,
-                                      ...execution,
-                                    }),
-                                  )
-                                }
-                                onReject={() =>
-                                  runAction(`proposal:${proposal.id}`, () =>
-                                    rejectSchemeProposalAction(proposal.id),
-                                  )
-                                }
-                              />
-                            ) : null
-                          }
-                          if (message.kind === 'clarification') {
-                            const answerEntries = clarificationAnswers.get(message.id)
-                            if (answerEntries) {
-                              return (
-                                <AgentClarificationAnswers
-                                  key={message.id}
-                                  entries={answerEntries}
-                                />
-                              )
-                            }
-                            const recommendation = wordRecommendationSchema.safeParse(
-                              message.structuredContent,
-                            )
-                            if (!recommendation.success || message.role !== 'assistant') return null
-                            // Each purpose has its own recommendation and confirmed word list.
-                            const purpose = recommendation.data.purpose
-                            const scopeKey = purposeScopeKey(purpose)
-                            const latest = !data.messages.some((candidate) => {
-                              if (
-                                candidate.objectiveId !== message.objectiveId ||
-                                candidate.sequence <= message.sequence
-                              ) {
-                                return false
-                              }
-                              const later = wordRecommendationSchema.safeParse(
-                                candidate.structuredContent,
-                              )
-                              return (
-                                later.success && purposeScopeKey(later.data.purpose) === scopeKey
-                              )
-                            })
-                            const targetWords = data.facts.find(
-                              (fact) =>
-                                fact.objectiveId === message.objectiveId &&
-                                fact.factId === 'targetWords' &&
-                                fact.scopeKey === scopeKey &&
-                                fact.state === 'confirmed',
-                            )?.value
-                            const awaitingConfirmation =
-                              latest &&
-                              currentObjective?.id === message.objectiveId &&
-                              !recommendationIsConfirmed(recommendation.data.words, targetWords)
-                            return (
-                              <AgentWordRecommendation
-                                key={message.id}
-                                purpose={purpose}
-                                words={recommendation.data.words}
-                                unregisteredWords={recommendation.data.unregisteredWords}
-                                awaitingConfirmation={awaitingConfirmation}
-                                active={data.canWrite && awaitingConfirmation}
-                                pending={chatBusy || actionPending}
-                                onAdopt={() => {
-                                  if (!modelVersionId || chatBusy) return
-                                  const id = randomUuid()
-                                  setPresentationTurn({ id, conversationId })
-                                  void chat.sendMessage({
-                                    id,
-                                    role: 'user',
-                                    parts: [
-                                      {
-                                        type: 'text',
-                                        text: `我确认“${purpose}”采用刚才推荐词表中的全部 ${recommendation.data.words.length} 个词。不要替换或增加单词，其他内容要求保持不变。`,
-                                      },
-                                    ],
-                                  })
-                                }}
-                                onAdjust={(words) => {
-                                  updateComposer(
-                                    words.length
-                                      ? `请替换“${purpose}”推荐词表中的 ${words.join('、')}，保留其他单词和总数。替换方向：`
-                                      : `请调整“${purpose}”的推荐词表，调整方向：`,
-                                  )
-                                  composerRef.current?.focus()
-                                }}
-                              />
-                            )
-                          }
-                          const role = message.role === 'user' ? 'user' : 'assistant'
-                          const rawContent = message.content ?? undefined
-                          const queryResult = queryResults.get(message.id)
-                          const historicalStage =
-                            completedStages.get(message.id) ?? terminalStages.get(message.id)
-                          const presenting = message.id === savedReply?.id && replyReveal.active
-                          const displayedContent =
-                            role === 'assistant' && rawContent
-                              ? presentContentOperationsResponse(rawContent)
-                              : rawContent
+                          const text =
+                            entry.kind === 'live-user'
+                              ? entry.message.parts
+                                  .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                                  .join('')
+                              : (entry.message.content ?? '')
                           return (
-                            <AgentMessage
-                              key={message.id}
-                              messageRole={role}
-                              createdAt={message.createdAt}
-                              modelLabel={persistedAssistantModelLabels.get(message.id)}
-                              copyText={
-                                presenting && replyReveal.pending ? undefined : displayedContent
+                            <AgentUserMessage
+                              key={entry.key}
+                              createdAt={
+                                entry.kind === 'user' ? entry.message.createdAt : undefined
                               }
-                              activity={role === 'assistant' ? process : undefined}
-                              stage={
-                                presenting
-                                  ? presentationStage
-                                  : role === 'assistant'
-                                    ? historicalStage
-                                    : undefined
-                              }
-                              stageLive={presenting}
-                              pending={presenting && replyReveal.pending}
-                              avatar={
-                                presenting
-                                  ? assistantAvatarForTurn({
-                                      stage: presentationStage,
-                                      current: true,
-                                      busy: replyReveal.pending,
-                                    })
-                                  : undefined
-                              }
-                              anchorId={
-                                role === 'user' ? conversationTurnAnchorId(message.id) : undefined
-                              }
+                              copyText={text}
+                              anchorId={conversationTurnAnchorId(entry.message.id)}
                             >
-                              {queryResult ? (
-                                <AgentQueryResult result={queryResult} />
-                              ) : (
-                                <AgentResponse
-                                  format={role === 'assistant' ? 'markdown' : 'text'}
-                                  interrupted={historicalStage?.phase === 'interrupted'}
-                                  streaming={presenting && replyReveal.pending}
-                                  ink={presenting ? replyInk : undefined}
-                                  className={role === 'user' ? 'text-inherit' : undefined}
-                                >
-                                  {presenting ? replyReveal.text : displayedContent}
-                                </AgentResponse>
-                              )}
-                            </AgentMessage>
+                              <AgentResponse format="text" className="text-inherit">
+                                {text}
+                              </AgentResponse>
+                            </AgentUserMessage>
                           )
                         })}
-                        {liveMessages.map((message) => {
-                          const role = message.role === 'user' ? 'user' : 'assistant'
-                          const activities = message.parts.flatMap((part) =>
-                            part.type === 'data-activity' ? [part.data] : [],
-                          )
-                          const presenting = message.id === liveReply?.id && replyReveal.active
-                          const stage = presenting
-                            ? presentationStage
-                            : message.parts
-                                .flatMap((part) => (part.type === 'data-stage' ? [part.data] : []))
-                                .at(-1)
-                          const queryResult = message.parts
-                            .flatMap((part) =>
-                              part.type === 'data-queryResult' ? [part.data] : [],
-                            )
-                            .at(-1)
-                          const text = message.parts
-                            .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-                            .join('')
-                          const messageBusy =
-                            (chatBusy && message.id === liveMessages.at(-1)?.id) ||
-                            (presenting && replyReveal.pending)
-                          const displayedText = presenting
-                            ? replyReveal.text
-                            : role === 'assistant'
-                              ? presentContentOperationsResponse(text)
-                              : text
-                          return (
-                            <AgentMessage
-                              key={message.id}
-                              messageRole={role}
-                              anchorId={
-                                role === 'user' ? conversationTurnAnchorId(message.id) : undefined
-                              }
-                              copyText={
-                                role === 'assistant' && messageBusy
-                                  ? undefined
-                                  : displayedText || undefined
-                              }
-                              modelLabel={
-                                role === 'assistant' && selectedTurnModel
-                                  ? conversationModelLabel(selectedTurnModel.modelDisplayName)
-                                  : undefined
-                              }
-                              activity={
-                                role === 'assistant' && stage?.phase === 'acting'
-                                  ? { activities, busy: true }
-                                  : role === 'assistant' && activities.length > 0
-                                    ? { activities, busy: false }
-                                    : role === 'assistant' && !stage && messageBusy
-                                      ? { activities, busy: true }
-                                      : undefined
-                              }
-                              stage={role === 'assistant' ? stage : undefined}
-                              stageLive={role === 'assistant' && Boolean(stage)}
-                              pending={role === 'assistant' && messageBusy}
-                              avatar={{
-                                ...assistantAvatarForTurn({
-                                  stage,
-                                  current:
-                                    message.id === liveMessages.at(-1)?.id &&
-                                    (message.id !== liveReply?.id ||
-                                      replyReveal.active ||
-                                      chatBusy),
-                                  busy: messageBusy,
-                                  stopping: stopState !== null,
-                                  failed: Boolean(chat.error),
-                                }),
-                                followPointer:
-                                  !messageBusy &&
-                                  !chat.error &&
-                                  (message.id !== liveReply?.id || replyReveal.active) &&
-                                  message.id === liveMessages.at(-1)?.id,
-                              }}
-                            >
-                              {text && !queryResult ? (
-                                <AgentResponse
-                                  format={role === 'assistant' ? 'markdown' : 'text'}
-                                  interrupted={stage?.phase === 'interrupted'}
-                                  ink={presenting ? replyInk : undefined}
-                                  streaming={
-                                    messageBusy &&
-                                    role === 'assistant' &&
-                                    stage?.phase !== 'completed' &&
-                                    stage?.phase !== 'failed' &&
-                                    stage?.phase !== 'interrupted'
-                                  }
-                                  className={role === 'user' ? 'text-inherit' : undefined}
-                                >
-                                  {displayedText}
-                                </AgentResponse>
-                              ) : null}
-                              {queryResult ? <AgentQueryResult result={queryResult} /> : null}
-                            </AgentMessage>
-                          )
-                        })}
-                        {!streamIsSaved &&
-                        (chatBusy || chat.error) &&
-                        liveMessages.at(-1)?.role !== 'assistant' ? (
-                          <AgentMessage
-                            messageRole="assistant"
-                            modelLabel={
-                              selectedTurnModel
-                                ? conversationModelLabel(selectedTurnModel.modelDisplayName)
-                                : undefined
-                            }
-                            stage={{ phase: chat.error && !stopState ? 'failed' : 'understanding' }}
-                            avatar={assistantAvatarForTurn({
-                              current: true,
-                              busy: chatBusy,
-                              stopping: stopState !== null,
-                              failed: Boolean(chat.error),
-                            })}
-                            stageLive
-                          />
-                        ) : null}
                         {chat.error ? (
                           <p role="alert" className="text-sm text-destructive">
                             {agentTransportErrorMessage(chat.error)}
@@ -1446,7 +1526,7 @@ export function AgentWorkbench({
                       </div>
                     </div>
                   </div>
-                  {data.selectedConversation || data.canWrite ? (
+                  {composerAvailable ? (
                     <div
                       className={cn(
                         'shrink-0 px-4 pt-3 pb-4 md:px-8 md:pb-6 xl:px-10',
@@ -1456,118 +1536,121 @@ export function AgentWorkbench({
                       <div className="pr-(--agent-scrollbar-width)">
                         {/* Messages fade out just above the input instead of being cut off. */}
                         <div className="relative mx-auto w-full max-w-220 before:pointer-events-none before:absolute before:inset-x-0 before:-top-11 before:h-8 before:bg-linear-to-t before:from-card before:to-transparent">
-                          {questionSet &&
-                          (questionSet.schemaVersion !== 'scheme-clarification.v5' || !chatBusy) ? (
-                            <div>
-                              <AgentClarificationCard
-                                key={questionSet.questionSetId}
-                                questionSet={questionSet}
-                                disabled={!data.canWrite}
-                                pending={
-                                  actionPending &&
-                                  actionKey === `clarification:${questionSet.questionSetId}`
-                                }
-                                error={actionError}
-                                agentBusy={chatBusy}
-                                onSubmit={(answers) =>
-                                  runAction(`clarification:${questionSet.questionSetId}`, () =>
-                                    submitClarificationAnswersAction({
-                                      conversationId: data.selectedConversation?.id ?? '',
-                                      questionSetId: questionSet.questionSetId,
-                                      idempotencyKey: randomUuid(),
-                                      answers,
-                                      modelVersionId,
-                                    }),
-                                  )
-                                }
-                              />
-                            </div>
+                          {reminderProposal ? (
+                            <PendingProposalBar
+                              key={reminderProposal.id}
+                              proposalId={reminderProposal.id}
+                              title={proposalPresentation(reminderProposal.inputSummary).title}
+                              viewportRef={messageScrollRef}
+                              contentRef={readingLaneRef}
+                              onNavigate={pauseConversationFollowing}
+                            />
                           ) : null}
-                          {!awaitingStructuredClarification ? (
-                            <div className="grid gap-2">
-                              {stopState === 'stopping' && (
-                                <p role="status" className="text-sm text-muted-foreground">
-                                  正在停止…
-                                </p>
-                              )}
-                              {stopState === 'unconfirmed' && (
-                                <div
-                                  role="alert"
-                                  className="flex items-center gap-2 text-sm text-destructive"
-                                >
-                                  停止状态尚未确认
-                                  <Button variant="ghost" onClick={() => void stopReply()}>
-                                    重试
-                                  </Button>
-                                </div>
-                              )}
-                              <AgentComposer
-                                value={composer}
-                                onChange={updateComposer}
-                                onSend={sendMessage}
-                                onQueue={queueMessage}
-                                queued={queuedMessage}
-                                onWithdrawQueued={withdrawQueuedMessage}
-                                onCancel={() => void stopReply()}
-                                stopping={stopState !== null}
-                                busy={chatBusy}
-                                disabled={!data.canWrite || actionPending || !modelVersionId}
-                                suggestions={showQuickSuggestions ? quickSuggestions : undefined}
-                                onSelectSuggestion={(prompt) => {
-                                  updateComposer(prompt)
-                                  composerRef.current?.focus()
-                                }}
-                                controls={
-                                  <Select
-                                    items={data.models.map((model) => ({
-                                      value: model.modelVersionId,
-                                      label: conversationModelLabel(model.modelDisplayName),
-                                    }))}
-                                    value={modelVersionId || null}
-                                    onValueChange={(value) => setModelVersionId(value ?? '')}
-                                    disabled={chatBusy || actionPending || !data.canWrite}
-                                  >
-                                    <SelectTrigger
-                                      id="scheme-turn-model"
-                                      className="min-w-0 max-w-full rounded-full! border-transparent bg-muted px-3 font-normal text-foreground/80 shadow-none hover:bg-accent-muted hover:text-accent-muted-foreground dark:bg-muted dark:hover:bg-accent-muted dark:hover:text-accent-muted-foreground hover:[&_svg]:text-accent-muted-foreground"
-                                      aria-label="选择本轮对话模型"
-                                      title={
-                                        selectedTurnModel
-                                          ? `${selectedTurnModel.providerDisplayName} · ${selectedTurnModel.modelDisplayName}`
-                                          : undefined
-                                      }
-                                    >
-                                      <SelectValue
-                                        className="min-w-0 truncate font-normal"
-                                        placeholder="选择模型"
-                                      />
-                                    </SelectTrigger>
-                                    <SelectContent
-                                      align="start"
-                                      className="w-max max-w-[calc(100vw-2rem)] sm:max-w-md"
-                                    >
-                                      <SelectGroup>
-                                        {data.models.map((model) => (
-                                          <SelectItem
-                                            key={model.modelVersionId}
-                                            value={model.modelVersionId}
-                                            title={`${model.providerDisplayName} · ${model.modelDisplayName}`}
-                                          >
-                                            {model.providerDisplayName} · {model.modelDisplayName}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectGroup>
-                                    </SelectContent>
-                                  </Select>
-                                }
-                                textareaRef={composerRef}
-                              />
-                              {data.models.length === 0 ? (
-                                <p role="alert" className="text-sm text-destructive">
-                                  当前无法使用内容运营助手，请联系管理员检查模型服务。
-                                </p>
-                              ) : null}
+                          {stopState === 'stopping' && (
+                            <p role="status" className="pb-2 text-sm text-muted-foreground">
+                              正在停止…
+                            </p>
+                          )}
+                          {stopState === 'unconfirmed' && (
+                            <div
+                              role="alert"
+                              className="flex items-center gap-2 pb-2 text-sm text-destructive"
+                            >
+                              停止状态尚未确认
+                              <Button variant="ghost" onClick={() => void stopReply()}>
+                                重试
+                              </Button>
                             </div>
+                          )}
+                          {questionSet && questionSet.schemaVersion !== 'scheme-clarification.v5'
+                            ? clarificationCard(questionSet)
+                            : null}
+                          <div className="relative">
+                            <InputSwap
+                              slotKey={
+                                questionSet && awaitingStructuredClarification
+                                  ? questionSet.questionSetId
+                                  : 'composer'
+                              }
+                              scope={conversationId}
+                            >
+                              {questionSet && awaitingStructuredClarification ? (
+                                clarificationCard(questionSet)
+                              ) : (
+                                <AgentComposer
+                                  value={composer}
+                                  onChange={updateComposer}
+                                  onSend={sendMessage}
+                                  onQueue={queueMessage}
+                                  queued={queuedMessage}
+                                  onWithdrawQueued={withdrawQueuedMessage}
+                                  onCancel={() => void stopReply()}
+                                  stopping={stopState !== null}
+                                  busy={chatBusy}
+                                  disabled={!data.canWrite || actionPending || !modelVersionId}
+                                  suggestions={showQuickSuggestions ? quickSuggestions : undefined}
+                                  onSelectSuggestion={(prompt) => {
+                                    updateComposer(prompt)
+                                    composerRef.current?.focus()
+                                  }}
+                                  controls={
+                                    <Select
+                                      items={data.models.map((model) => ({
+                                        value: model.modelVersionId,
+                                        label: conversationModelLabel(model.modelDisplayName),
+                                      }))}
+                                      value={modelVersionId || null}
+                                      onValueChange={(value) => setModelVersionId(value ?? '')}
+                                      disabled={chatBusy || actionPending || !data.canWrite}
+                                    >
+                                      <SelectTrigger
+                                        id="scheme-turn-model"
+                                        className="min-w-0 max-w-full rounded-full! border-transparent bg-muted px-3 font-normal text-foreground/80 shadow-none hover:bg-accent-muted hover:text-accent-muted-foreground dark:bg-muted dark:hover:bg-accent-muted dark:hover:text-accent-muted-foreground hover:[&_svg]:text-accent-muted-foreground"
+                                        aria-label="选择本轮对话模型"
+                                        title={
+                                          selectedTurnModel
+                                            ? `${selectedTurnModel.providerDisplayName} · ${selectedTurnModel.modelDisplayName}`
+                                            : undefined
+                                        }
+                                      >
+                                        <SelectValue
+                                          className="min-w-0 truncate font-normal"
+                                          placeholder="选择模型"
+                                        />
+                                      </SelectTrigger>
+                                      <SelectContent
+                                        align="start"
+                                        className="w-max max-w-[calc(100vw-2rem)] sm:max-w-md"
+                                      >
+                                        <SelectGroup>
+                                          {data.models.map((model) => (
+                                            <SelectItem
+                                              key={model.modelVersionId}
+                                              value={model.modelVersionId}
+                                              title={`${model.providerDisplayName} · ${model.modelDisplayName}`}
+                                            >
+                                              {model.providerDisplayName} · {model.modelDisplayName}
+                                            </SelectItem>
+                                          ))}
+                                        </SelectGroup>
+                                      </SelectContent>
+                                    </Select>
+                                  }
+                                  textareaRef={composerRef}
+                                />
+                              )}
+                            </InputSwap>
+                            <ConversationAvatar
+                              pose={avatarPose}
+                              scope={conversationId}
+                              empty={conversationIsEmpty}
+                              seatRef={avatarSeatRef}
+                            />
+                          </div>
+                          {!awaitingStructuredClarification && data.models.length === 0 ? (
+                            <p role="alert" className="pt-2 text-sm text-destructive">
+                              当前无法使用内容运营助手，请联系管理员检查模型服务。
+                            </p>
                           ) : null}
                         </div>
                       </div>

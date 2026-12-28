@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  persistedActivityGroups,
+  conversationThread,
   persistedCompletedStages,
   persistedQueryResults,
   persistedTerminalStages,
   publicActivityLines,
-  readingOrderMessages,
+  turnEntryKey,
 } from '@/components/agent/agent-turn-history'
 import type { SchemeAgentToolActivity } from '@/modules/content/generation/scheme-chat-contracts'
 
@@ -21,14 +21,21 @@ function activity(
   }
 }
 
-type ProcessMessage = Parameters<typeof persistedActivityGroups>[0][number]
+type ProcessMessage = Parameters<typeof conversationThread>[0][number]
 function message(
   id: string,
   role: ProcessMessage['role'],
   kind: ProcessMessage['kind'] = 'text',
   structuredContent: ProcessMessage['structuredContent'] = null,
 ): ProcessMessage {
-  return { id, role, kind, structuredContent, status: 'completed' }
+  return {
+    id,
+    role,
+    kind,
+    structuredContent,
+    status: 'completed',
+    createdAt: '2026-10-05T00:00:00.000Z',
+  }
 }
 
 describe('public Agent process', () => {
@@ -238,12 +245,12 @@ describe('public Agent process', () => {
         result: '要做一本雅思写作词本',
         points: ['20 个词'],
         callId: 'understand',
-        offsetMs: 900,
+        durationMs: 900,
       },
       { tool: 'next_step', status: 'completed', summary: '下一步', result: '请确认学习目标' },
     ])
     expect(lines.map((line) => line.tool)).toEqual(['understand_request', 'next_step'])
-    expect(lines[0]).toMatchObject({ points: ['20 个词'], offsetMs: 900 })
+    expect(lines[0]).toMatchObject({ points: ['20 个词'], durationMs: 900 })
   })
 
   it('pairs legacy starts and completions without inventing missing steps', () => {
@@ -256,8 +263,11 @@ describe('public Agent process', () => {
     expect(publicActivityLines([])).toEqual([])
   })
 
+  const turnsOf = (messages: ProcessMessage[]) =>
+    conversationThread(messages).flatMap((entry) => (entry.kind === 'turn' ? [entry] : []))
+
   it('uses structured activity facts once per reply and isolates adjacent Turns', () => {
-    const groups = persistedActivityGroups([
+    const turns = turnsOf([
       message('user-1', 'user'),
       message('activity-1', 'tool', 'activity', activity('started', 'call-1')),
       message('activity-2', 'tool', 'activity', activity('completed', 'call-1')),
@@ -267,67 +277,55 @@ describe('public Agent process', () => {
       message('activity-3', 'tool', 'activity', activity('failed', 'call-2')),
       { ...message('reply-2', 'assistant'), status: 'interrupted' },
     ])
-    expect([...groups.keys()]).toEqual(['reply-1', 'reply-2'])
-    expect(groups.get('reply-1')?.activities).toHaveLength(2)
-    expect(groups.get('reply-1')?.interrupted).toBe(false)
-    expect(groups.get('reply-2')?.activities[0]?.status).toBe('failed')
-    expect(groups.get('reply-2')?.interrupted).toBe(true)
+    expect(turns.map((turn) => turn.reply?.id)).toEqual(['reply-1', 'reply-2'])
+    expect(turns[0]?.activities).toHaveLength(2)
+    expect(turns[0]?.cards.map((card) => card.id)).toEqual(['proposal'])
+    expect(turns[1]?.activities[0]?.status).toBe('failed')
+    expect(turns[1]?.cards).toEqual([])
   })
 
   it('preserves unfinished activity when the public reply has not been persisted', () => {
-    const groups = persistedActivityGroups([
+    const [turn] = turnsOf([
       message('user', 'user'),
       message('activity', 'tool', 'activity', activity('started', 'call')),
     ])
-    expect([...groups.keys()]).toEqual(['activity'])
-    expect(groups.get('activity')?.activities[0]?.status).toBe('started')
+    expect(turn?.reply).toBeUndefined()
+    expect(turn?.activities[0]?.status).toBe('started')
   })
 
   it('ignores malformed or reasoning payloads instead of fabricating completed activity', () => {
-    const groups = persistedActivityGroups([
+    const thread = conversationThread([
       message('user', 'user'),
       message('invalid', 'tool', 'activity', { thinking: 'private', status: 'completed' }),
-      message('reply', 'assistant'),
     ])
-    expect(groups.size).toBe(0)
+    expect(thread.map((entry) => entry.kind)).toEqual(['user'])
   })
 
-  it('reads a word recommendation after the reply of its own Turn', () => {
-    type WorkbenchMessage = Parameters<typeof readingOrderMessages>[0][number]
-    const stored = (
-      id: string,
-      sequence: number,
-      role: WorkbenchMessage['role'],
-      kind: WorkbenchMessage['kind'],
-      idempotencyKey: string,
-    ): WorkbenchMessage => ({
-      id,
-      objectiveId: 'objective',
-      idempotencyKey,
-      sequence,
-      role,
-      kind,
-      status: 'completed',
-      content: id,
-      structuredContent: null,
-      modelSelection: null,
-      modelSelectionHash: null,
-      createdAt: '2026-10-05T00:00:00.000Z',
-    })
-    const ordered = readingOrderMessages([
-      stored('ask-1', 1, 'user', 'text', 'turn-1'),
-      stored('card-1', 2, 'assistant', 'clarification', 'word-recommendation:turn-1:academic'),
-      stored('reply-1', 3, 'assistant', 'text', 'assistant:turn-1'),
-      stored('ask-2', 4, 'user', 'text', 'turn-2'),
-      stored('card-2', 5, 'assistant', 'clarification', 'word-recommendation:turn-2:academic'),
-    ])
+  it('keeps one key for a Turn from its first stored step to its saved reply', () => {
+    const step = {
+      ...message('step', 'tool', 'activity', activity('completed', 'call')),
+      idempotencyKey: 'activity:turn-1:call:completed:1',
+    }
+    const reply = { ...message('reply', 'assistant'), idempotencyKey: 'assistant:turn-1' }
+    const before = turnsOf([message('user', 'user'), step])
+    const after = turnsOf([message('user', 'user'), step, reply])
+    expect(before[0]?.key).toBe(turnEntryKey('turn-1'))
+    expect(after.map((turn) => turn.key)).toEqual([turnEntryKey('turn-1')])
+  })
 
-    expect(ordered.map((item) => item.id)).toEqual([
-      'ask-1',
-      'reply-1',
-      'card-1',
-      'ask-2',
-      'card-2',
+  it('starts a Turn of its own after submitted answers and dates it from them', () => {
+    const answers = {
+      ...message('answers', 'user', 'clarification'),
+      createdAt: '2026-10-05T00:01:00.000Z',
+    }
+    const thread = conversationThread([
+      message('ask', 'user'),
+      { ...message('question', 'assistant', 'clarification') },
+      { ...message('reply-1', 'assistant'), idempotencyKey: 'assistant:turn-1' },
+      answers,
+      { ...message('reply-2', 'assistant'), idempotencyKey: 'assistant:turn-2' },
     ])
+    expect(thread.map((entry) => entry.kind)).toEqual(['user', 'turn', 'answers', 'turn'])
+    expect(thread.at(-1)).toMatchObject({ turnId: 'turn-2', startedAt: answers.createdAt })
   })
 })

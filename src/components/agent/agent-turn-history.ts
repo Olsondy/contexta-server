@@ -26,7 +26,7 @@ export function publicActivityLines(activities: SchemeAgentToolActivity[]) {
     result?: string
     points?: string[]
     status: SchemeAgentToolActivity['status']
-    offsetMs?: number
+    durationMs?: number
   }> = []
   for (const [index, activity] of activities.entries()) {
     if (!publicAgentActivityKeys.has(activity.tool)) continue
@@ -48,7 +48,7 @@ export function publicActivityLines(activities: SchemeAgentToolActivity[]) {
       ...(activity.result ? { result: activity.result } : {}),
       ...(activity.points?.length ? { points: activity.points } : {}),
       status: activity.status,
-      ...(activity.offsetMs !== undefined ? { offsetMs: activity.offsetMs } : {}),
+      ...(activity.durationMs !== undefined ? { durationMs: activity.durationMs } : {}),
     }
     if (existing >= 0) lines[existing] = line
     else lines.push(line)
@@ -61,37 +61,80 @@ type ProcessMessage = Pick<
   'id' | 'role' | 'kind' | 'status' | 'structuredContent'
 >
 
-/** Attach one process block to the public reply, or the first activity if no reply exists. */
-export function persistedActivityGroups(messages: ProcessMessage[]) {
-  const groups = new Map<string, { activities: SchemeAgentToolActivity[]; interrupted: boolean }>()
-  let firstActivityId: string | undefined
-  let replyId: string | undefined
-  let activities: SchemeAgentToolActivity[] = []
-  let interrupted = false
-  function flush() {
-    const anchor = replyId ?? firstActivityId
-    if (anchor && activities.length) groups.set(anchor, { activities, interrupted })
-    firstActivityId = undefined
-    replyId = undefined
-    activities = []
-    interrupted = false
-  }
+type ThreadMessage = ProcessMessage &
+  Pick<SchemeWorkbenchMessageDto, 'idempotencyKey' | 'createdAt'>
+
+export type ConversationThreadTurn<Message> = {
+  kind: 'turn'
+  key: string
+  turnId?: string
+  /** When the message that started the Turn was stored. */
+  startedAt?: string
+  reply?: Message
+  activities: SchemeAgentToolActivity[]
+  /** Proposals, word recommendations and question sets, in stored order. */
+  cards: Message[]
+}
+
+export type ConversationThreadEntry<Message> =
+  | { kind: 'user' | 'answers'; key: string; message: Message }
+  | ConversationThreadTurn<Message>
+
+/** One key per Turn, shared by its streamed and its saved form, so saving does not remount it. */
+export function turnEntryKey(turnId: string) {
+  return `turn:${turnId}`
+}
+
+function storedTurnId(message: Pick<ThreadMessage, 'idempotencyKey'>) {
+  return message.idempotencyKey?.match(/^(?:assistant|activity|word-recommendation):([^:]+)/u)?.[1]
+}
+
+/**
+ * Groups stored messages into what the thread shows: operator messages, submitted answers and one
+ * entry per Turn. Cards are stored before the reply text of their Turn but read after it.
+ */
+export function conversationThread<Message extends ThreadMessage>(
+  messages: Message[],
+): ConversationThreadEntry<Message>[] {
+  const entries: ConversationThreadEntry<Message>[] = []
+  let turn: ConversationThreadTurn<Message> | undefined
+  let startedAt: string | undefined
   for (const message of messages) {
-    if (message.role === 'user' && message.kind === 'text') flush()
-    if (message.kind === 'activity') {
-      const parsed = schemeAgentToolActivitySchema.safeParse(message.structuredContent)
-      if (parsed.success) {
-        firstActivityId ??= message.id
-        activities.push(parsed.data)
+    if (message.role === 'user') {
+      entries.push({
+        kind: message.kind === 'clarification' ? 'answers' : 'user',
+        key: message.id,
+        message,
+      })
+      turn = undefined
+      startedAt = message.createdAt
+      continue
+    }
+    const activity =
+      message.kind === 'activity'
+        ? schemeAgentToolActivitySchema.safeParse(message.structuredContent)
+        : undefined
+    if (activity && !activity.success) continue
+    if (!turn || (message.kind === 'text' && turn.reply)) {
+      turn = {
+        kind: 'turn',
+        key: message.id,
+        ...(turn ? {} : { startedAt }),
+        activities: [],
+        cards: [],
       }
+      entries.push(turn)
     }
-    if (message.role === 'assistant' && message.kind === 'text') {
-      replyId ??= message.id
-      interrupted ||= message.status === 'interrupted'
+    const turnId = turn.turnId ?? storedTurnId(message)
+    if (turnId) {
+      turn.turnId = turnId
+      turn.key = turnEntryKey(turnId)
     }
+    if (activity) turn.activities.push(activity.data)
+    else if (message.kind === 'text') turn.reply = message
+    else turn.cards.push(message)
   }
-  flush()
-  return groups
+  return entries
 }
 
 export function persistedCompletedStages(messages: ProcessMessage[]): Map<string, AgentTurnStage> {
@@ -149,36 +192,6 @@ export function persistedTurnsByAssistantMessage(
   }
 
   return turnsByAssistantMessageId
-}
-
-/**
- * Word recommendations are stored before the turn's reply text, so read order places each
- * card right after the reply of the same turn. Cards without a stored reply keep their place.
- */
-export function readingOrderMessages(
-  messages: SchemeWorkbenchMessageDto[],
-): SchemeWorkbenchMessageDto[] {
-  const turnOf = (message: SchemeWorkbenchMessageDto) =>
-    message.role === 'assistant' && message.kind === 'clarification'
-      ? message.idempotencyKey?.match(/^word-recommendation:([^:]+):/u)?.[1]
-      : undefined
-  const repliedTurns = new Set(
-    messages.flatMap((message) =>
-      message.role === 'assistant' && message.kind === 'text' && message.idempotencyKey
-        ? [message.idempotencyKey.replace(/^assistant:/u, '')]
-        : [],
-    ),
-  )
-  const deferred = (turnId: string | undefined) => Boolean(turnId && repliedTurns.has(turnId))
-  return messages.flatMap((message) => {
-    if (deferred(turnOf(message))) return []
-    const turnId =
-      message.role === 'assistant' && message.kind === 'text'
-        ? message.idempotencyKey?.replace(/^assistant:/u, '')
-        : undefined
-    if (!turnId) return [message]
-    return [message, ...messages.filter((candidate) => turnOf(candidate) === turnId)]
-  })
 }
 
 export function transientTurnWasPersisted(

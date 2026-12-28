@@ -705,6 +705,35 @@
   }
 }
 
+/* A band of ink passes through the live line of a running Turn. */
+[data-slot="turn-live-label"][data-running] {
+  background:
+    linear-gradient(
+      100deg,
+      var(--muted-foreground) 38%,
+      var(--foreground) 50%,
+      var(--muted-foreground) 62%
+    )
+    100% 0 / 300% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: ctxa-turn-label-sweep 1.9s linear infinite;
+}
+
+@keyframes ctxa-turn-label-sweep {
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  [data-slot="turn-live-label"][data-running] {
+    background: none;
+    color: inherit;
+    animation: none;
+  }
+}
+
 /* Ink settles within each new grapheme; existing text never blurs as a block. */
 [data-slot="agent-ink"] {
   animation-name: ctxa-agent-ink-settle;

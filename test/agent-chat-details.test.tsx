@@ -3,12 +3,11 @@ import { resolve } from 'node:path'
 import { createRef } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { AgentActivity } from '@/components/agent/agent-activity'
 import { AgentComposer } from '@/components/agent/agent-composer'
-import { AgentMessage } from '@/components/agent/agent-message'
+import { AgentUserMessage } from '@/components/agent/agent-message'
 import { AgentQueryResult } from '@/components/agent/agent-query-result'
 import { AgentResponse } from '@/components/agent/agent-response'
-import { AgentTurnStage } from '@/components/agent/agent-turn-stage'
+import { AgentTurn } from '@/components/agent/agent-turn'
 import { conversationModelLabel } from '@/components/agent/conversation-model-label'
 import {
   ConversationTurnNavigator,
@@ -16,61 +15,37 @@ import {
   conversationTurnMarkerScale,
   conversationTurnPreview,
 } from '@/components/agent/conversation-turn-navigator'
+import type { AgentTurnStage } from '@/modules/content/generation/agent-turn-presentation'
 
 describe('content assistant chat details', () => {
-  it('keeps busy stages readable without a redundant completion receipt', () => {
-    const understanding = renderToStaticMarkup(
-      <AgentTurnStage stage={{ phase: 'understanding' }} live />,
-    )
-    const composing = renderToStaticMarkup(
-      <AgentTurnStage stage={{ phase: 'composing', artifactKind: 'text', intervention: 'none' }} />,
-    )
-    const completed = renderToStaticMarkup(
-      <AgentTurnStage stage={{ phase: 'completed', artifactKind: 'text', intervention: 'none' }} />,
-    )
-
-    expect(understanding).toContain('正在理解你的需求')
-    expect(understanding).toContain('aria-live="polite"')
-    expect(composing).toContain('正在组织回复')
-    expect(composing).not.toContain('即将输出')
-    expect(composing).not.toContain('bg-accent-muted/30')
-    expect(completed).toBe('')
-
-    const busyMessage = renderToStaticMarkup(
-      <AgentMessage
-        messageRole="assistant"
-        stage={{ phase: 'understanding' }}
-        stageLive
-        modelLabel={conversationModelLabel('codex/gpt-6-astra')}
-      />,
-    )
-    const header = busyMessage.slice(
-      busyMessage.indexOf('<header'),
-      busyMessage.indexOf('</header>'),
-    )
-    expect(busyMessage).not.toContain('<time')
-    expect(busyMessage).not.toContain('<footer')
-    expect(busyMessage).not.toContain('刚刚')
-    expect(header.indexOf('正在理解你的需求')).toBeLessThan(header.indexOf('Codex · gpt-6-astra'))
-    expect(conversationModelLabel('gemini-3.8-flash-high')).toBe('gemini-3.8-flash-high')
-  })
-
-  it('shows the timestamp only after the reply has finished displaying', () => {
-    const message = (pending: boolean, createdAt?: string) =>
+  it('names the running stage and leaves time, model and copy to the end line', () => {
+    const turn = (stage: AgentTurnStage, running: boolean) =>
       renderToStaticMarkup(
-        <AgentMessage
-          messageRole="assistant"
-          stage={{ phase: 'completed', artifactKind: 'text', intervention: 'none' }}
-          pending={pending}
-          createdAt={createdAt}
+        <AgentTurn
+          activities={[]}
+          stage={stage}
+          running={running}
+          latest
+          modelLabel={conversationModelLabel('codex/gpt-6-astra')}
+          startedAt="2026-10-22T11:59:52.000Z"
+          createdAt="2026-10-22T12:00:00.000Z"
+          copyText="回复"
         >
-          <AgentResponse>正在逐步展示的回复</AgentResponse>
-        </AgentMessage>,
+          <AgentResponse>回复</AgentResponse>
+        </AgentTurn>,
       )
-    expect(message(true)).not.toContain('<time')
-    expect(message(true, '2026-10-22T12:00:00.000Z')).not.toContain('<time')
-    expect(message(false)).toContain('刚刚</time>')
-    expect(message(false, '2026-10-22T12:00:00.000Z')).toContain('20:00</time>')
+    const running = turn({ phase: 'composing', artifactKind: 'text', intervention: 'none' }, true)
+    const done = turn({ phase: 'completed', artifactKind: 'text', intervention: 'none' }, false)
+
+    expect(running).toContain('正在组织回复')
+    expect(running).toContain('role="status"')
+    expect(running).not.toContain('<time')
+    expect(running).not.toContain('复制回复内容')
+    expect(running).not.toContain('Codex')
+    expect(done).toContain('用时 8.0 秒 · Codex · gpt-6-astra')
+    expect(done).toContain('20:00</time>')
+    expect(done).toContain('data-mode="done"')
+    expect(conversationModelLabel('gemini-3.8-flash-high')).toBe('gemini-3.8-flash-high')
   })
 
   it('renders structured query metrics as the approved completion artifact', () => {
@@ -102,73 +77,64 @@ describe('content assistant chat details', () => {
     expect(html).toContain('lg:grid-cols-3')
   })
 
-  it('leaves intervention to the artifact card instead of the reply text', () => {
-    const opening = '已按日常英语整理了内容要求。请再确认阅读篇幅。'
-    const clarification = renderToStaticMarkup(
-      <AgentMessage
-        messageRole="assistant"
+  it('reads as steps, reply, cards, then what the Turn waits for', () => {
+    const html = renderToStaticMarkup(
+      <AgentTurn
+        latest
+        running={false}
         stage={{
           phase: 'completed',
-          artifactKind: 'clarification',
-          intervention: 'input_required',
-        }}
-      >
-        <AgentResponse>{opening}</AgentResponse>
-      </AgentMessage>,
-    )
-    const composing = renderToStaticMarkup(
-      <AgentTurnStage
-        stage={{
-          phase: 'composing',
           artifactKind: 'scheme',
           intervention: 'confirmation_required',
         }}
-      />,
+        need={{ kind: 'confirmation', actionable: true }}
+        activities={[
+          {
+            callId: 'call-1',
+            tool: 'get_wordbook_summary',
+            status: 'completed',
+            summary: '查询词本',
+            result: '雅思核心词汇：320 个成员',
+          },
+        ]}
+        cards={<div>方案卡</div>}
+      >
+        <AgentResponse>方案整理好了。</AgentResponse>
+      </AgentTurn>,
     )
-
-    expect(clarification).toContain(opening)
-    expect(clarification.indexOf('内容运营助手')).toBeLessThan(clarification.indexOf(opening))
-    expect(clarification).not.toContain('需要补充信息')
-    expect(clarification).not.toContain('本轮已完成')
-    expect(composing).toContain('正在整理方案')
-    expect(composing).not.toContain('等待确认')
+    const order = ['内容运营助手', '320 个成员', '方案整理好了。', '方案卡', '等待你确认']
+    const positions = order.map((text) => html.indexOf(text))
+    expect(positions).not.toContain(-1)
+    expect(positions).toEqual([...positions].sort((left, right) => left - right))
   })
 
   it('renders failure and interruption as distinct accessible terminal states', () => {
-    const failed = renderToStaticMarkup(<AgentTurnStage stage={{ phase: 'failed' }} live />)
-    const interrupted = renderToStaticMarkup(
-      <AgentTurnStage stage={{ phase: 'interrupted' }} live />,
-    )
-    const interruptedMessage = renderToStaticMarkup(
-      <AgentMessage
-        messageRole="assistant"
-        stage={{ phase: 'interrupted' }}
-        activity={{
-          activities: [
-            {
-              tool: 'get_scheme_context',
-              status: 'completed',
-              summary: '已读取方案事实。',
-            },
-          ],
-        }}
-      >
-        <div>已保留的部分回复</div>
-      </AgentMessage>,
-    )
+    const turn = (phase: 'failed' | 'interrupted') =>
+      renderToStaticMarkup(
+        <AgentTurn latest running={false} stage={{ phase }} activities={[]}>
+          <div>已保留的部分回复</div>
+        </AgentTurn>,
+      )
+    expect(turn('failed')).toContain('role="alert"')
+    expect(turn('failed')).toContain('本轮处理失败')
+    expect(turn('failed')).toContain('可检查提示后重新发送')
+    expect(turn('interrupted')).toContain('role="status"')
+    expect(turn('interrupted')).toContain('本轮已停止')
+    expect(turn('interrupted')).toContain('已保留的部分回复')
+  })
 
-    expect(failed).toContain('aria-live="assertive"')
-    expect(failed).toContain('本轮处理失败')
-    expect(failed).not.toContain('本轮已完成')
-    expect(failed).not.toContain('runtime failed')
-    expect(interrupted).toContain('本轮已停止')
-    expect(interrupted).toContain('wrap-break-word')
-    expect(interruptedMessage.indexOf('处理过程')).toBeLessThan(
-      interruptedMessage.indexOf('本轮已停止'),
+  it('folds the steps of earlier Turns behind one named control', () => {
+    const html = renderToStaticMarkup(
+      <AgentTurn
+        running={false}
+        activities={[
+          { callId: 'a', tool: 'list_wordbooks', status: 'completed', summary: '查询词本' },
+        ]}
+      />,
     )
-    expect(interruptedMessage.indexOf('本轮已停止')).toBeLessThan(
-      interruptedMessage.indexOf('已保留的部分回复'),
-    )
+    expect(html).toContain('aria-label="展开处理过程"')
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).not.toContain('查询词本')
   })
 
   it('keeps scheme artifacts available without opening them automatically', () => {
@@ -194,87 +160,21 @@ describe('content assistant chat details', () => {
     expect(artifactPanel).not.toContain('在任务中心查看')
   })
 
-  it('places copy actions in message metadata for user and assistant text', () => {
+  it('offers a copy action for operator and assistant text only', () => {
     const user = renderToStaticMarkup(
-      <AgentMessage messageRole="user" copyText="用户消息">
-        用户消息
-      </AgentMessage>,
-    )
-    const assistant = renderToStaticMarkup(
-      <AgentMessage messageRole="assistant" copyText="助手回复">
-        助手回复
-      </AgentMessage>,
+      <AgentUserMessage copyText="用户消息">用户消息</AgentUserMessage>,
     )
     const cardOnly = renderToStaticMarkup(
-      <AgentMessage messageRole="assistant">
-        <div>结构化卡片</div>
-      </AgentMessage>,
+      <AgentTurn activities={[]} running={false} cards={<div>结构化卡片</div>} />,
     )
-    const withProcess = renderToStaticMarkup(
-      <AgentMessage
-        messageRole="assistant"
-        modelLabel="DeepSeek V4 Flash"
-        activity={{
-          busy: true,
-          activities: [
-            {
-              callId: 'call-1',
-              tool: 'get_wordbook_summary',
-              status: 'completed',
-              summary: '查询词本',
-              result: '雅思核心词汇：320 个成员',
-            },
-          ],
-        }}
-      >
-        助手回复正文
-      </AgentMessage>,
+    const assistant = renderToStaticMarkup(
+      <AgentTurn activities={[]} running={false} copyText="助手回复">
+        助手回复
+      </AgentTurn>,
     )
-
     expect(user).toContain('aria-label="复制消息内容"')
-    expect(user).toContain('bg-accent-muted ')
-    expect(user).toContain('text-foreground')
-    expect(user).not.toContain('px-4 py-2.5 text-accent-muted-foreground')
     expect(assistant).toContain('aria-label="复制回复内容"')
-    expect(assistant).toContain('<span class="sr-only">内容运营助手</span>')
-    expect(assistant).not.toContain('size-8 shrink-0')
     expect(cardOnly).not.toContain('复制回复内容')
-    expect(withProcess).toContain('思考中')
-    expect(withProcess).toContain('查询词本 · 雅思核心词汇：320 个成员')
-    expect(withProcess).not.toContain('真实操作')
-    expect(withProcess).not.toContain('bg-muted/60')
-    expect(withProcess).toContain('aria-expanded:bg-transparent')
-    expect(withProcess.indexOf('正在执行')).toBeLessThan(withProcess.indexOf('内容运营助手'))
-    expect(withProcess).toContain('雅思核心词汇：320 个成员')
-    expect(withProcess.indexOf('雅思核心词汇：320 个成员')).toBeLessThan(
-      withProcess.indexOf('内容运营助手'),
-    )
-    expect(withProcess.indexOf('内容运营助手')).toBeLessThan(withProcess.indexOf('助手回复正文'))
-  })
-
-  it('distinguishes unfinished activity and does not repeat an existing failure label', () => {
-    const activitySource = readFileSync(
-      resolve(process.cwd(), 'src/components/agent/agent-activity.tsx'),
-      'utf8',
-    )
-    const failed = renderToStaticMarkup(
-      <AgentActivity
-        busy
-        activities={[
-          {
-            callId: 'call-1',
-            tool: 'get_wordbook_summary',
-            status: 'failed',
-            summary: '查询词本失败。',
-          },
-        ]}
-      />,
-    )
-
-    expect(activitySource).toContain('CircleDashed')
-    expect(activitySource).toContain("if (status === 'started')")
-    expect(failed).toContain('查询词本失败。')
-    expect(failed).not.toContain('查询词本失败。（失败）')
   })
 
   it('keeps the composer compact with one accessible icon action', () => {

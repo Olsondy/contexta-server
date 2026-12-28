@@ -415,7 +415,9 @@ export const STATES: StateDef[] = [
     blinkIn: true,
     pose: (t) => {
       // Le triangle reste quasi immobile pendant que le bouquet le traverse.
-      const fade = clamp(t / 0.35) * clamp((2.2 - t) / 0.5)
+      // Contexta: upstream sweeps once; the sweep repeats for as long as the stage lasts.
+      const sweep = t % 2.2
+      const fade = clamp(sweep / 0.35) * clamp((2.2 - sweep) / 0.5)
       return base({
         sil: spinningTriangle(0),
         gaze: { yaw: 12, pitch: -8, roll: -6 },
@@ -424,8 +426,8 @@ export const STATES: StateDef[] = [
         // le bouquet balaie de la droite vers la gauche par-dessus le triangle
         arcs: SWOOSH.map((s, i) => ({
           id: `sw${i}`,
-          seed: { ...s, cx: 0.45 - t * 0.42 },
-          t,
+          seed: { ...s, cx: 0.45 - sweep * 0.42 },
+          t: sweep,
           opacity: fade,
         })),
       })
@@ -445,34 +447,18 @@ export const STATES: StateDef[] = [
       // Rotation mesuree : rampe sur 0.35 s puis 1.25 tour/s (sens antihoraire).
       const ramp = easings.easeInOutCubic(clamp(t / 0.35))
       const rot = -TAU * 1.25 * t * ramp
-      // Le corps se relache du triangle vers la boule pendant l'orbite.
-      const back = easings.easeInOutCubic(clamp((t - 1.6) / 0.9))
-      const tri = spinningTriangle(rot)
-      const ball = circle(1, { rot })
-      const sil: Silhouette = {
-        radii: tri.radii.map((r, i) => r + (ball.radii[i]! - r) * back),
-        rot,
-        cx: tri.cx * (1 - back),
-        cy: tri.cy * (1 - back),
-        sx: 1,
-        sy: 1,
-      }
-      const fade = clamp(t / 0.8) * clamp((3.6 - t) / 0.9)
+      // Contexta: upstream opens as a spinning triangle and fades out after 3.6 s. Here the pose
+      // starts as the ball, unlike `play`, and the rings turn for as long as the stage lasts.
+      const fade = clamp(t / 0.3)
       return base({
-        sil,
-        // les yeux filent autour de la sphere ~3x plus vite que la silhouette
-        gaze: {
-          yaw: REST_GAZE.yaw + Math.sin(t * 6.5) * 65 * (1 - back),
-          pitch: -4 + back * 32,
-          roll: -13,
-        },
-        eyes: pair(0.18, 0.34 + back * 0.07),
-        // les anneaux entrent un par un sur 0.8 s
+        sil: circle(1, { rot }),
+        gaze: { yaw: REST_GAZE.yaw, pitch: 28, roll: -13 },
+        eyes: pair(0.18, 0.41),
         arcs: RINGS.map((s, i) => ({
           id: `rg${i}`,
           seed: s,
           t,
-          opacity: fade * clamp((t - i * 0.13) / 0.3),
+          opacity: fade * clamp((t - i * 0.06) / 0.3),
         })),
       })
     },

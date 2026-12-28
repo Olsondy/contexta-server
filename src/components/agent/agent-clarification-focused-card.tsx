@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { SlidingHighlight } from '@/components/ui/sliding-highlight'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import {
@@ -186,9 +187,13 @@ export function AgentClarificationFocusedCard({
 
       <fieldset
         key={question.id}
-        className={cn('m-0 min-w-0 divide-y border-0 border-t p-0', enterClassName)}
+        className={cn(
+          'relative isolate m-0 min-w-0 divide-y border-0 border-t p-0',
+          enterClassName,
+        )}
       >
         <legend className="sr-only">{question.label}候选答案</legend>
+        <SlidingHighlight className="rounded-none" />
         {question.answerOptions.map((option) => {
           const selected = selection?.kind === 'option' && selection.value === option.value
           return (
@@ -196,11 +201,12 @@ export function AgentClarificationFocusedCard({
               key={option.id}
               type="button"
               variant="navigation"
-              className="h-auto min-h-11 w-full items-start justify-start gap-3 rounded-none px-4 py-3 text-left whitespace-normal sm:px-5"
+              className="h-auto min-h-11 w-full items-start justify-start gap-3 rounded-none px-4 py-3 text-left whitespace-normal not-aria-pressed:not-active:hover:bg-transparent sm:px-5"
               aria-pressed={selected}
               onClick={() => chooseOption(option.value)}
               disabled={disabled || pending}
               data-slot="agent-answer-option"
+              data-highlight-item=""
             >
               <AnswerMark selected={selected} className="mt-0.5" />
               <span className="grid min-w-0 flex-1 gap-0.5">
@@ -283,7 +289,8 @@ export function AgentClarificationFocusedCard({
         </p>
       ) : null}
 
-      <div className="flex items-center justify-end gap-3 border-t px-4 py-3 sm:px-5">
+      {/* The conversation avatar sits at the left end of this row, as in the composer. */}
+      <div className="flex min-h-15 items-center justify-end gap-3 border-t py-3 pr-4 pl-14 sm:pr-5">
         {multiple && unansweredCount > 0 ? (
           <p className="text-sm text-muted-foreground" role="status">
             还有 {unansweredCount} 项未回答

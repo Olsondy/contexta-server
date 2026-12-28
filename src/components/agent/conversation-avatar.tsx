@@ -86,7 +86,7 @@ function useHeldPose(
   const [shown, setShown] = useState<AssistantAvatarPresentation>(() =>
     working.has(state) || state === 'idle'
       ? wanted
-      : { state: state === 'created' ? 'completed' : state, animated: false },
+      : { state: state === 'created' ? 'completed' : state, animated: false, followPointer },
   )
   const since = useRef(-Infinity)
   const arrived = useRef(state)
@@ -109,7 +109,7 @@ function useHeldPose(
         state === 'idle' &&
         !animated &&
         (current.state === 'input' || current.state === 'confirmation')
-          ? { state: 'completed', animated: true }
+          ? { state: 'completed', animated: true, followPointer }
           : { state, animated, followPointer },
       )
     }

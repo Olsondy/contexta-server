@@ -129,8 +129,8 @@ export function conversationAvatar({
   if (created) return { state: 'created', animated: true, followPointer: true }
   if (turn) {
     return progress?.mode === 'stopped'
-      ? { state: 'interrupted', animated: false }
+      ? { state: 'interrupted', animated: false, followPointer: true }
       : { state: 'completed', animated: true, followPointer: true }
   }
-  return { state: 'idle', animated: empty, followPointer: empty }
+  return { state: 'idle', animated: empty, followPointer: true }
 }

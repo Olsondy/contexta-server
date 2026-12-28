@@ -70,6 +70,23 @@ describe('assistant avatar: visible playback', () => {
     expect(p.callbacks.size).toBe(0)
   })
 
+  it.each([
+    ['a stopped Turn', { state: 'interrupted', animated: false }],
+    ['a finished Turn that is already there', { state: 'completed', animated: false }],
+    ['a finished Turn once its pose has settled', { state: 'completed', animated: true }],
+    ['a created task once its pose has settled', { state: 'created', animated: true }],
+  ] as const)('follows the pointer after %s', (_, pose) => {
+    const p = player(pose.state)
+    p.update({ ...pose, followPointer: true })
+    p.advance(4000)
+    p.playback.pointer({ x: 1, y: 1 })
+    p.advance(500)
+    const right = p.frames.at(-1)?.eyes
+    p.playback.pointer({ x: -1, y: -1 })
+    p.advance(500)
+    expect(p.frames.at(-1)?.eyes).not.toEqual(right)
+  })
+
   it('ignores gaze for older replies, other states, reduced motion and hidden avatars', () => {
     const p = player()
     for (const settings of [
@@ -77,7 +94,6 @@ describe('assistant avatar: visible playback', () => {
       { followPointer: true, state: 'input' as const },
       { followPointer: true, state: 'confirmation' as const },
       { followPointer: true, state: 'failed' as const },
-      { followPointer: true, state: 'interrupted' as const },
       { followPointer: true, reducedMotion: true },
       { followPointer: true, visible: false },
     ]) {

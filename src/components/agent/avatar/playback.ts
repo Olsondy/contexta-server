@@ -67,7 +67,10 @@ export function createAssistantAvatarPlayback(
       input.followPointer &&
       input.visible &&
       !input.reducedMotion &&
-      (input.state === 'idle' || (input.state in playsOnce && clock - entered >= duration()))
+      // Every round resting pose follows; a pose that plays once does so after it has settled.
+      (input.state === 'idle' ||
+        input.state === 'interrupted' ||
+        (input.state in playsOnce && (!input.animated || clock - entered >= duration())))
     )
   }
 

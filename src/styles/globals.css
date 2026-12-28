@@ -437,6 +437,7 @@
 
 /* A fixed set of cards arrives in reading order. Table rows enter through TableBody instead, because
    reordering rows re-inserts them and would replay a CSS animation. */
+[data-slot="login-rise"],
 [data-stagger] > * {
   animation: ctxa-item-enter var(--duration-content) var(--ease-out) var(--enter-delay, 0ms)
     backwards;
@@ -554,7 +555,19 @@
   stroke-width: 1.5;
 }
 
+/* Each node lights up as the pulse passes; the shared 12s cycle keeps them in step. */
+[data-slot="loom-workflow-halo"] {
+  fill: var(--accent);
+  opacity: 0;
+  animation: ctxa-loom-halo-pass 12s linear var(--node-delay) infinite;
+}
+
+[data-slot="loom-workflow-node"] {
+  animation: ctxa-loom-node-pass 12s linear var(--node-delay) infinite;
+}
+
 [data-slot="loom-workflow-label"] {
+  animation: ctxa-loom-label-pass 12s linear var(--node-delay) infinite;
   fill: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -743,6 +756,41 @@
   }
 }
 
+@keyframes ctxa-loom-halo-pass {
+  3% {
+    opacity: 0.3;
+  }
+
+  14%,
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ctxa-loom-node-pass {
+  3% {
+    fill: var(--accent);
+    stroke: var(--accent);
+  }
+
+  14%,
+  to {
+    fill: var(--ctxa-login-node-background);
+    stroke: var(--ctxa-login-workflow-line);
+  }
+}
+
+@keyframes ctxa-loom-label-pass {
+  3% {
+    fill: var(--foreground);
+  }
+
+  14%,
+  to {
+    fill: var(--muted-foreground);
+  }
+}
+
 @keyframes ctxa-loom-ambient-breathe {
   from {
     opacity: 0.7;
@@ -882,7 +930,11 @@ html:has([data-slot="landing-page"]) {
   [data-slot="landing-reveal"],
   [data-slot="landing-island"],
   .ctxa-skeleton::after,
+  [data-slot="login-rise"],
   [data-slot="loom-ambient-glow"],
+  [data-slot="loom-workflow-halo"],
+  [data-slot="loom-workflow-node"],
+  [data-slot="loom-workflow-label"],
   [data-slot="loom-workflow-pulse"],
   [data-slot="audio-wave"] path {
     animation: none;

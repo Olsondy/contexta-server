@@ -17,7 +17,7 @@ export default function AdminLoginPage() {
       <main className="relative z-10 flex flex-1 items-center justify-center p-4">
         <div className="grid w-full max-w-md gap-8 lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-12">
           <section className="hidden flex-col justify-center lg:flex" aria-labelledby="login-intro">
-            <div className="mb-8 flex items-center gap-2">
+            <div data-slot="login-rise" className="mb-8 flex items-center gap-2">
               <span
                 data-slot="admin-brand-mark"
                 className="flex size-8 items-center justify-center"
@@ -29,12 +29,20 @@ export default function AdminLoginPage() {
                 <p className="text-xs text-muted-foreground">Content Operations Studio</p>
               </div>
             </div>
-            <p id="login-intro" className="whitespace-nowrap text-3xl font-semibold tracking-tight">
+            <p
+              id="login-intro"
+              data-slot="login-rise"
+              className="[--enter-delay:90ms] whitespace-nowrap text-3xl font-semibold tracking-tight"
+            >
               欢迎使用 Edition Loom 内容运营系统
             </p>
           </section>
 
-          <section aria-labelledby="login-title">
+          <section
+            data-slot="login-rise"
+            className="[--enter-delay:180ms]"
+            aria-labelledby="login-title"
+          >
             <Card className="relative z-10 [--card-spacing:--spacing(6)] sm:[--card-spacing:--spacing(8)]">
               <CardHeader className="gap-2">
                 <CardTitle className="text-2xl font-semibold tracking-tight">

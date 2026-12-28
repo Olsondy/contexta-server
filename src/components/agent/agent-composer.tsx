@@ -110,7 +110,8 @@ export function AgentComposer({
           rows={2}
           className="min-h-16 max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent px-5 pt-4 pb-1 text-base leading-7 text-foreground placeholder:text-muted-foreground outline-none ring-0 focus:ring-0"
         />
-        <div className="flex min-h-11 items-center justify-between gap-3 px-3 pt-1 pb-3">
+        {/* The conversation avatar sits at the left end of this row. */}
+        <div className="flex min-h-11 items-center justify-between gap-3 pt-1 pr-3 pb-3 pl-14">
           <div className="min-w-0 max-w-full shrink overflow-hidden">{controls}</div>
           {busy ? (
             <div className="flex shrink-0 items-center gap-2">

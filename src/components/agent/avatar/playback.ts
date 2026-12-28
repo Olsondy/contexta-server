@@ -6,16 +6,17 @@ const visualStates: Record<AssistantAvatarState, StateId> = {
   idle: 'idle',
   understanding: 'thinking',
   acting: 'orbit',
-  composing: 'thinking',
+  composing: 'play',
   input: 'wide',
   confirmation: 'notify',
+  created: 'burst',
   completed: 'wink',
   failed: 'alert',
   interrupted: 'idle',
 }
 
 export function assistantAvatarStill(state: AssistantAvatarState, look?: Look): BotFrame {
-  const engine = new BotEngine(100, state === 'completed' ? 'idle' : visualStates[state])
+  const engine = new BotEngine(100, state in playsOnce ? 'idle' : visualStates[state])
   if (look) engine.setLook(look, 0)
   return engine.sample(state === 'failed' ? 2.2 : 0.9)
 }
@@ -23,6 +24,9 @@ export function assistantAvatarStill(state: AssistantAvatarState, look?: Look): 
 type PlaybackInput = AssistantAvatarPresentation & { visible: boolean; reducedMotion: boolean }
 const restingLook: Look = { yaw: 0, pitch: 0, mix: 0, spin: 0, wander: 1 }
 const lookKeys = ['yaw', 'pitch', 'mix', 'spin', 'wander'] as const
+
+/** Seconds after which a pose that plays once gives way to the round resting pose. */
+const playsOnce: Partial<Record<AssistantAvatarState, number>> = { completed: 1.7, created: 2.6 }
 
 /** Owns only the avatar clock; its scheduler is supplied by the mounting surface. */
 export function createAssistantAvatarPlayback(
@@ -41,12 +45,14 @@ export function createAssistantAvatarPlayback(
   let paintedAt = -Infinity
   let handle: number | undefined
   let disposed = false
-  let completed = false
+  let settled = false
   let look = { ...restingLook }
   let targetLook = { ...restingLook }
 
   function duration() {
-    if (input.state === 'failed' || input.state === 'completed') return 2.2
+    const once = playsOnce[input.state]
+    if (once !== undefined) return once + 0.5
+    if (input.state === 'failed') return 2.2
     if (input.state === 'confirmation' || input.state === 'input') return 1.2
     if (input.state === 'interrupted') return 0
     return Infinity
@@ -61,7 +67,7 @@ export function createAssistantAvatarPlayback(
       input.followPointer &&
       input.visible &&
       !input.reducedMotion &&
-      (input.state === 'idle' || (input.state === 'completed' && clock - entered >= duration()))
+      (input.state === 'idle' || (input.state in playsOnce && clock - entered >= duration()))
     )
   }
 
@@ -83,9 +89,10 @@ export function createAssistantAvatarPlayback(
     if (!input.animated || input.reducedMotion || input.state === 'interrupted') {
       return assistantAvatarStill(input.state, look)
     }
-    if (input.state === 'completed' && !completed && clock - entered >= 1.7) {
+    const once = playsOnce[input.state]
+    if (once !== undefined && !settled && clock - entered >= once) {
       engine.setState('idle', clock)
-      completed = true
+      settled = true
     }
     // Gaze has its own easing; keep the pose clock frozen for static replies.
     engine.setLook(look, clock - 1)
@@ -133,7 +140,7 @@ export function createAssistantAvatarPlayback(
       if (next.state !== input.state) {
         engine.setState(visualStates[next.state], clock)
         entered = clock
-        completed = false
+        settled = false
       }
       input = next
       if (!following()) {

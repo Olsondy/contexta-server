@@ -283,7 +283,8 @@ export function AgentClarificationFocusedCard({
         </p>
       ) : null}
 
-      <div className="flex items-center justify-end gap-3 border-t px-4 py-3 sm:px-5">
+      {/* The conversation avatar sits at the left end of this row, as in the composer. */}
+      <div className="flex min-h-15 items-center justify-end gap-3 border-t py-3 pr-4 pl-14 sm:pr-5">
         {multiple && unansweredCount > 0 ? (
           <p className="text-sm text-muted-foreground" role="status">
             还有 {unansweredCount} 项未回答

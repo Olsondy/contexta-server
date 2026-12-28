@@ -153,13 +153,12 @@ it.each([null, 'ready', 'streaming', 'new-turn'] as const)(
     }
     expect(html).toContain('已明确：做一本用于雅思词汇训练的词本。')
     const avatars = html.match(/<svg[^>]*data-slot="assistant-avatar"[^>]*>/gu)
-    expect(avatars).toHaveLength(cached === 'new-turn' ? 2 : 1)
-    expect(avatars?.[0]).toContain('data-state="idle"')
-    expect(avatars?.[0]).toContain('data-animated="false"')
-    expect(avatars?.[0]).toContain('data-follow-pointer="false"')
-    if (cached === 'new-turn') {
-      expect(avatars?.[1]).toContain('data-animated="true"')
-    }
+    expect(avatars).toHaveLength(1)
+    // Only a Turn started on this page makes the resident avatar move.
+    expect(avatars?.[0]).toContain('data-state="input" data-animated="false"')
+    const savedTurn = html.slice(html.indexOf('已明确：'))
+    expect(savedTurn).toContain('等待你补充信息')
+    expect(html.match(/data-slot="agent-turn"/gu)).toHaveLength(cached === 'new-turn' ? 2 : 1)
   },
 )
 

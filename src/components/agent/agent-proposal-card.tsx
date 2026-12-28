@@ -51,7 +51,7 @@ const statusLabels = {
   conflicted: '方案状态已变化',
 } as const
 
-function proposalPresentation(value: Record<string, unknown>) {
+export function proposalPresentation(value: Record<string, unknown>) {
   const issues = Array.isArray(value.validationIssues)
     ? value.validationIssues.filter(
         (item): item is { path: string; message: string } =>

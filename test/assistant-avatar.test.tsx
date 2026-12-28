@@ -1,80 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AgentMessage } from '@/components/agent/agent-message'
 import { AssistantAvatar } from '@/components/agent/assistant-avatar'
 import type { BotFrame } from '@/components/agent/avatar/bloub/engine'
 import {
   assistantAvatarStill,
   createAssistantAvatarPlayback,
 } from '@/components/agent/avatar/playback'
-import { type AssistantAvatarState, assistantAvatarForTurn } from '@/components/agent/avatar/state'
-import type { AgentTurnStage } from '@/modules/content/generation/agent-turn-presentation'
-
-const complete: AgentTurnStage = {
-  phase: 'completed',
-  artifactKind: 'text',
-  intervention: 'none',
-}
-
-describe('assistant avatar: public conversation state', () => {
-  it.each(['understanding', 'acting', 'composing'] as const)(
-    'uses the public %s phase without inspecting reply text',
-    (phase) => {
-      const stage: AgentTurnStage =
-        phase === 'composing'
-          ? { phase, artifactKind: 'scheme', intervention: 'confirmation_required' }
-          : { phase }
-      expect(assistantAvatarForTurn({ stage, current: true, busy: true })).toEqual({
-        state: phase,
-        animated: true,
-      })
-    },
-  )
-
-  it('shows a working pose from submission through stop settlement, including recovery errors', () => {
-    expect(assistantAvatarForTurn({ current: true, busy: true }).state).toBe('understanding')
-    expect(
-      assistantAvatarForTurn({
-        current: true,
-        stage: { phase: 'interrupted' },
-        stopping: true,
-        failed: true,
-      }),
-    ).toEqual({ state: 'acting', animated: true })
-    expect(assistantAvatarForTurn({ current: true, stage: { phase: 'interrupted' } })).toEqual({
-      state: 'interrupted',
-      animated: false,
-    })
-    expect(assistantAvatarForTurn({ current: true, failed: true }).state).toBe('failed')
-  })
-
-  it('only interprets intervention on the live completed turn', () => {
-    expect(assistantAvatarForTurn({ current: true, stage: complete }).state).toBe('completed')
-    expect(
-      assistantAvatarForTurn({
-        current: true,
-        stage: { ...complete, intervention: 'input_required' },
-      }).state,
-    ).toBe('input')
-    expect(
-      assistantAvatarForTurn({
-        current: true,
-        stage: { ...complete, intervention: 'confirmation_required' },
-      }).state,
-    ).toBe('confirmation')
-    for (const stage of [
-      complete,
-      { ...complete, intervention: 'confirmation_required' } as const,
-      { phase: 'acting' } as const,
-    ]) {
-      expect(assistantAvatarForTurn({ stage })).toEqual({ state: 'idle', animated: false })
-    }
-    expect(assistantAvatarForTurn({ stage: { phase: 'failed' } })).toEqual({
-      state: 'failed',
-      animated: false,
-    })
-  })
-})
+import type { AssistantAvatarState } from '@/components/agent/avatar/state'
 
 function player(state: AssistantAvatarState = 'idle') {
   const frames: BotFrame[] = []
@@ -173,15 +105,13 @@ describe('assistant avatar: visible playback', () => {
     expect(p.callbacks.size).toBe(0)
   })
 
-  it('restores the default still when a live reply becomes saved history', () => {
+  it('returns to the default still on entering a stored Conversation', () => {
     const p = player()
     p.update({ followPointer: true })
     p.playback.pointer({ x: 1, y: 1 })
     p.advance(500)
     expect(p.frames.at(-1)?.eyes).not.toEqual(assistantAvatarStill('idle').eyes)
-    p.update(assistantAvatarForTurn({ stage: complete }))
-    expect(p.frames.at(-1)).toEqual(assistantAvatarStill('idle'))
-    expect(p.callbacks.size).toBe(0)
+    p.update({ animated: false })
     p.playback.pointer({ x: -1, y: -1 })
     p.advance(1000)
     expect(p.frames.at(-1)).toEqual(assistantAvatarStill('idle'))
@@ -223,7 +153,7 @@ describe('assistant avatar: visible playback', () => {
     expect(p.callbacks.size).toBe(0)
   })
 
-  it.each(['completed', 'failed', 'input', 'confirmation', 'interrupted'] as const)(
+  it.each(['completed', 'created', 'failed', 'input', 'confirmation', 'interrupted'] as const)(
     'lets %s finish without a permanent animation loop',
     (state) => {
       const p = player(state)
@@ -233,11 +163,26 @@ describe('assistant avatar: visible playback', () => {
       const count = p.frames.length
       p.advance(3500)
       expect(p.frames).toHaveLength(count)
-      if (state === 'completed') {
+      if (state === 'completed' || state === 'created') {
         expect(p.frames.at(-1)?.eyes.map((eye) => eye.d)).toEqual(
           assistantAvatarStill('idle').eyes.map((eye) => eye.d),
         )
       }
+    },
+  )
+
+  it.each(['understanding', 'acting', 'composing'] as const)(
+    'keeps the %s pose visibly moving through a long stage',
+    (state) => {
+      const p = player(state)
+      p.update()
+      p.advance(12_000)
+      const seen = p.frames.slice(-60)
+      expect(new Set(seen.map((frame) => JSON.stringify(frame))).size).toBeGreaterThan(30)
+      if (state !== 'understanding') {
+        expect(seen.some((frame) => frame.arcs.some((arc) => arc.opacity > 0.9))).toBe(true)
+      }
+      p.playback.dispose()
     },
   )
 
@@ -262,32 +207,7 @@ describe('assistant avatar: visible playback', () => {
   })
 })
 
-describe('assistant avatar: message presentation', () => {
-  it('keeps identity and state text accessible while excluding decorative avatars from user messages', () => {
-    const user = renderToStaticMarkup(<AgentMessage messageRole="user">用户需求</AgentMessage>)
-    const assistant = renderToStaticMarkup(
-      <AgentMessage messageRole="assistant" stage={{ phase: 'understanding' }} stageLive>
-        回复
-      </AgentMessage>,
-    )
-    expect(user).not.toContain('assistant-avatar')
-    expect(assistant).toContain('内容运营助手')
-    expect(assistant).toContain('正在理解你的需求')
-    expect(assistant).toMatch(/data-slot="assistant-avatar"[^>]*aria-hidden="true"/u)
-    expect(assistant).toContain('width="36"')
-  })
-
-  it.each(['input_required', 'confirmation_required'] as const)(
-    'renders saved %s replies in the default still pose',
-    (intervention) => {
-      const history = renderToStaticMarkup(
-        <AgentMessage messageRole="assistant" stage={{ ...complete, intervention }} />,
-      )
-      expect(history).toContain('data-state="idle" data-animated="false"')
-      expect(history).toContain('data-follow-pointer="false"')
-    },
-  )
-
+describe('assistant avatar: theme', () => {
   it('inherits both themes for the body, background, notification and orbit without embedding fixed colors', () => {
     const html = renderToStaticMarkup(
       <>

@@ -26,7 +26,8 @@ export function AssistantAvatar(props: AssistantAvatarProps) {
   return <AnimatedAssistantAvatar {...props} />
 }
 
-function AnimatedAssistantAvatar({
+/** Stays mounted across still and moving states, so one can morph into the other. */
+export function AnimatedAssistantAvatar({
   state = 'idle',
   animated = false,
   followPointer = false,

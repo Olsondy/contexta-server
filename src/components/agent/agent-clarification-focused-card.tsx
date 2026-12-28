@@ -35,6 +35,8 @@ export function AgentClarificationFocusedCard({
 }) {
   const questions = questionSet.questions
   const [index, setIndex] = useState(0)
+  // Unset until the first switch, so the card itself arrives without a second entrance.
+  const [direction, setDirection] = useState<'forward' | 'back' | null>(null)
   // Answers of every question in the group are kept while paging and submitted together.
   const [selections, setSelections] = useState<
     Record<string, { kind: 'option'; value: string } | { kind: 'custom' }>
@@ -44,6 +46,18 @@ export function AgentClarificationFocusedCard({
   useEffect(() => {
     cardRef.current?.focus({ preventScroll: true })
   }, [])
+  const goTo = (next: number) => {
+    setDirection(next > index ? 'forward' : 'back')
+    setIndex(next)
+  }
+  const enterClassName =
+    direction &&
+    cn(
+      'animate-in fade-in-0 duration-(--duration-fast) ease-(--ease-out)',
+      direction === 'forward'
+        ? 'motion-safe:slide-in-from-right-2'
+        : 'motion-safe:slide-in-from-left-2',
+    )
   const question = questions[index]
   if (!question) return null
 
@@ -65,7 +79,7 @@ export function AgentClarificationFocusedCard({
     const next = questions.findIndex(
       (item, itemIndex) => itemIndex !== index && item.id !== question.id && !answerOf(item.id),
     )
-    if (next >= 0) setIndex(next)
+    if (next >= 0) goTo(next)
   }
   const knownFacts = Object.entries(questionSet.knownFacts ?? {}).flatMap(([factId, value]) => {
     const label = contentOperationsFactLabel(factId)
@@ -95,7 +109,11 @@ export function AgentClarificationFocusedCard({
     >
       <div className="px-4 pt-4 pb-3 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <h3 id={questionSet.questionSetId} className="text-base font-semibold leading-6">
+          <h3
+            key={question.id}
+            id={questionSet.questionSetId}
+            className={cn('text-base font-semibold leading-6', enterClassName)}
+          >
             {question.prompt}
           </h3>
           <div className="flex shrink-0 items-center gap-1">
@@ -110,7 +128,7 @@ export function AgentClarificationFocusedCard({
                   variant="ghost"
                   size="sm"
                   disabled={index === 0}
-                  onClick={() => setIndex(index - 1)}
+                  onClick={() => goTo(index - 1)}
                 >
                   <ChevronLeft data-icon="inline-start" aria-hidden="true" />
                   上一个
@@ -123,7 +141,7 @@ export function AgentClarificationFocusedCard({
                   variant="ghost"
                   size="sm"
                   disabled={index === questions.length - 1}
-                  onClick={() => setIndex(index + 1)}
+                  onClick={() => goTo(index + 1)}
                 >
                   下一个
                   <ChevronRight data-icon="inline-end" aria-hidden="true" />
@@ -132,8 +150,10 @@ export function AgentClarificationFocusedCard({
             ) : null}
           </div>
         </div>
-        {multiple ? <p className="mt-1 text-xs text-muted-foreground">{question.label}</p> : null}
-        <p className="mt-1 text-sm leading-5 text-muted-foreground">{question.guidance}</p>
+        <div key={question.id} className={cn(enterClassName)}>
+          {multiple ? <p className="mt-1 text-xs text-muted-foreground">{question.label}</p> : null}
+          <p className="mt-1 text-sm leading-5 text-muted-foreground">{question.guidance}</p>
+        </div>
       </div>
 
       {knownFacts.length ? (
@@ -164,7 +184,10 @@ export function AgentClarificationFocusedCard({
         </p>
       ) : null}
 
-      <fieldset className="m-0 min-w-0 divide-y border-0 border-t p-0">
+      <fieldset
+        key={question.id}
+        className={cn('m-0 min-w-0 divide-y border-0 border-t p-0', enterClassName)}
+      >
         <legend className="sr-only">{question.label}候选答案</legend>
         {question.answerOptions.map((option) => {
           const selected = selection?.kind === 'option' && selection.value === option.value

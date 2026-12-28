@@ -73,6 +73,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableDetail,
   TableHead,
   TableHeader,
   TableRow,
@@ -717,7 +718,9 @@ function BatchRows({
           id={panelId}
         >
           <TableCell colSpan={BATCH_COLUMNS} className="whitespace-normal">
-            <BatchWordTasks batch={batch} detailsHref={detailsHref} onOpen={onOpen} />
+            <TableDetail>
+              <BatchWordTasks batch={batch} detailsHref={detailsHref} onOpen={onOpen} />
+            </TableDetail>
           </TableCell>
         </MotionTableRow>
       )}

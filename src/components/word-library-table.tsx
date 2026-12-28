@@ -51,6 +51,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableDetail,
   TableHead,
   TableHeader,
   TableRow,
@@ -877,33 +878,35 @@ export function WordLibraryTable({
                         colSpan={canManageWordbooks || canGenerateTts ? 7 : 6}
                         className="bg-muted/30 p-4 whitespace-normal"
                       >
-                        {rows.length ? (
-                          <WordContentScopeTable
-                            wordId={word.id}
-                            rows={rows}
-                            rememberList={rememberList}
-                            returnHref={returnHref}
-                            canGenerateTts={canGenerateTts && !word.archivedAt}
-                            ttsExecution={ttsExecution}
-                            selection={
-                              canManageWordbooks || canGenerateTts
-                                ? {
-                                    lemma: word.lemma,
-                                    chosen: selection[word.id] ?? [],
-                                    disabled: Boolean(word.archivedAt),
-                                    onChange: (revisionId, checked) =>
-                                      setSelection((current) =>
-                                        selectLine(current, word.id, revisionId, checked),
-                                      ),
-                                  }
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <Empty>
-                            <EmptyTitle>暂无内容</EmptyTitle>
-                          </Empty>
-                        )}
+                        <TableDetail>
+                          {rows.length ? (
+                            <WordContentScopeTable
+                              wordId={word.id}
+                              rows={rows}
+                              rememberList={rememberList}
+                              returnHref={returnHref}
+                              canGenerateTts={canGenerateTts && !word.archivedAt}
+                              ttsExecution={ttsExecution}
+                              selection={
+                                canManageWordbooks || canGenerateTts
+                                  ? {
+                                      lemma: word.lemma,
+                                      chosen: selection[word.id] ?? [],
+                                      disabled: Boolean(word.archivedAt),
+                                      onChange: (revisionId, checked) =>
+                                        setSelection((current) =>
+                                          selectLine(current, word.id, revisionId, checked),
+                                        ),
+                                    }
+                                  : undefined
+                              }
+                            />
+                          ) : (
+                            <Empty>
+                              <EmptyTitle>暂无内容</EmptyTitle>
+                            </Empty>
+                          )}
+                        </TableDetail>
                       </TableCell>
                     </TableRow>
                   ) : null}

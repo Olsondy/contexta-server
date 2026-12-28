@@ -89,6 +89,17 @@ function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
   )
 }
 
+/** Content of a spanning detail row. It only fades: animating row height would reflow the table. */
+function TableDetail({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div
+      data-slot="table-detail"
+      className={cn('animate-in fade-in-0 duration-(--duration-fast) ease-(--ease-out)', className)}
+      {...props}
+    />
+  )
+}
+
 function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) {
   return (
     <caption
@@ -99,4 +110,14 @@ function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) 
   )
 }
 
-export { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow }
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableDetail,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+}

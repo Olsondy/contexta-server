@@ -37,6 +37,7 @@ import {
   TableBody,
   TableCaption,
   TableCell,
+  TableDetail,
   TableHead,
   TableHeader,
   TableRow,
@@ -490,11 +491,13 @@ export function TtsJobList({
                           {expanded && (
                             <TableRow id={panelId} className="hover:bg-transparent">
                               <TableCell colSpan={7} className="whitespace-normal bg-muted/30 p-3">
-                                <TtsTaskAttempts
-                                  job={job}
-                                  detailHref={detailHref}
-                                  onOpen={onOpen}
-                                />
+                                <TableDetail>
+                                  <TtsTaskAttempts
+                                    job={job}
+                                    detailHref={detailHref}
+                                    onOpen={onOpen}
+                                  />
+                                </TableDetail>
                               </TableCell>
                             </TableRow>
                           )}

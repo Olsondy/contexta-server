@@ -58,6 +58,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableDetail,
   TableHead,
   TableHeader,
   TableRow,
@@ -955,7 +956,7 @@ function FactRows({
       {open ? (
         <TableRow>
           <TableCell colSpan={6} id={panelId} className="bg-muted/40 p-4 whitespace-normal">
-            {children}
+            <TableDetail>{children}</TableDetail>
           </TableCell>
         </TableRow>
       ) : null}

@@ -12,10 +12,15 @@ import {
   listTtsBatchVersions,
 } from '@/modules/content/tts/admin-query'
 import { createTtsJobBatch } from '@/modules/content/tts/batch-service'
+import { ContextaTtsProvider } from '@/modules/content/tts/contexta-tts-provider'
 import { defaultFakeTtsExecutionSnapshot } from '@/modules/content/tts/contracts'
+import { processNextTtsJob } from '@/modules/content/tts/processor'
+import { TtsProviderError } from '@/modules/content/tts/provider-error'
+import type { TtsProvider } from '@/modules/content/tts/providers'
 import { createManualTtsJob, retryFailedTtsJobs } from '@/modules/content/tts/service'
 import { extractTtsSourceInputs } from '@/modules/content/tts/source-inputs'
 import { loadAudioTaskGroups, loadAudioTaskIndex } from '@/modules/content/tts/task-groups'
+import { FakeObjectStorageProvider } from '@/modules/object-storage/fake-provider'
 import { createTestContentTheme } from './fixtures/content-theme'
 import { validGenerationInput } from './fixtures/generation-input'
 
@@ -158,6 +163,119 @@ afterAll(async () => {
 })
 
 describe('bulk audio batches in the task center', () => {
+  it('sends the latest approved or populated draft phonetics for local word requests only', async () => {
+    const revisionValues = [
+      [first, 2, 'approved', '/previous-us/', '/previous-uk/'],
+      [first, 3, 'approved', '/pɚˈmɪt/', '/pəˈmɪt/'],
+      [first, 4, 'draft', '/different-us/', '/different-uk/'],
+      [second, 2, 'draft', '/older-us/', '/older-uk/'],
+      [second, 3, 'draft', '/kənˈtɛnt/', '/kənˈtent/'],
+      [second, 4, 'draft', null, null],
+    ] as const
+    const revisionFixtures = revisionValues.map(([base, number, status, us, uk]) => ({
+      id: randomUUID(),
+      base,
+      number,
+      status,
+      us,
+      uk,
+    }))
+    const wordFixtures = [
+      { text: 'permit', slot: 'word.pronunciation.us', word: wordIds[0], accent: 'american' },
+      { text: 'permit', slot: 'word.pronunciation.uk', revision: first, accent: 'british' },
+      { text: 'content', slot: 'word.pronunciation.us', word: wordIds[1], accent: 'american' },
+      { text: 'unseeded', slot: 'word.pronunciation.us', word: wordIds[2], accent: 'american' },
+      { text: 'reading', slot: 'card.reading', revision: first, accent: 'american' },
+      { text: 'question', slot: 'question.context', revision: first, accent: 'american' },
+    ]
+    const availableAt = new Date('2000-01-01T00:00:00Z')
+    const bodies: Array<{ text: string; phonetic?: string }> = []
+    const local = new ContextaTtsProvider({
+      providerCode: 'fixture-local-speech',
+      baseUrl: 'http://127.0.0.1:8808',
+      credentials: 'fixture'.repeat(5),
+      fetchImpl: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        return Response.json({ code: 'INVALID_REQUEST' }, { status: 422 })
+      },
+    })
+    const fake = {
+      adapterKey: 'fake',
+      providerCode: defaultFakeTtsExecutionSnapshot.provider.providerCode,
+      synthesize: vi.fn<TtsProvider['synthesize']>().mockRejectedValue(
+        new TtsProviderError({
+          message: 'Fixture stops after the request',
+          code: 'TTS_PROVIDER_INVALID_REQUEST',
+          category: 'invalid_request',
+          retryable: false,
+        }),
+      ),
+    }
+    const jobs = [
+      { id: randomUUID(), provider: local, fixtures: wordFixtures },
+      { id: randomUUID(), provider: fake, fixtures: wordFixtures.slice(0, 1) },
+    ]
+    const jobIds = jobs.map((job) => job.id)
+    try {
+      for (const { id, base, number, status, us, uk } of revisionFixtures) {
+        const createdAt = new Date(Date.UTC(2025, 0, number))
+        await sql`insert into word_revisions
+          (id,word_id,purpose_id,theme_id,theme_scope_revision_id,revision_number,status,created_by_admin_user_id,created_at)
+          select ${id},word_id,purpose_id,theme_id,theme_scope_revision_id,${number},${status},${adminId},${createdAt}
+          from word_revisions where id = ${base}`
+        if (us && uk) {
+          await sql`insert into revision_content_modules
+            (word_revision_id,module_key,module_type,schema_version,position,payload,content_hash)
+            values (${id},'pronunciation-main','pronunciation','pronunciation.v1',1,${sql.json({ ipa: us, us, uk })},${'b'.repeat(64)})`
+        }
+      }
+
+      for (const { id: jobId, provider, fixtures } of jobs) {
+        const snapshot = {
+          ...defaultFakeTtsExecutionSnapshot,
+          provider: {
+            adapterKey: provider.adapterKey,
+            providerCode: provider.providerCode,
+            voiceCode: 'reader',
+          },
+        }
+        await sql`insert into tts_jobs (id,trigger,execution_snapshot,available_at,requested_by_admin_user_id)
+          values (${jobId},'manual',${sql.json(snapshot)},${availableAt},${adminId})`
+        for (const [position, fixture] of fixtures.entries()) {
+          await sql`insert into tts_job_items
+            (tts_job_id,word_id,word_revision_id,position,slot_key,slot_instance_key,source_text,
+              source_text_hash,capability_hash,capability_snapshot,language,accent)
+            values (${jobId},${fixture.word ?? null},${fixture.revision ?? null},${position + 1},${fixture.slot},
+              ${fixture.slot},${fixture.text},${'c'.repeat(64)},${'b'.repeat(64)},${sql.json(capability)},'en',${fixture.accent})`
+        }
+        await expect(
+          processNextTtsJob({
+            workerId: 'phonetic-integration',
+            now: availableAt,
+            provider,
+            storage: new FakeObjectStorageProvider(),
+          }),
+        ).resolves.toMatchObject({ ttsJobId: jobId, status: 'failed' })
+      }
+
+      expect(bodies.map(({ text, phonetic }) => [text, phonetic])).toEqual([
+        ['permit', '/pɚˈmɪt/'],
+        ['permit', '/pəˈmɪt/'],
+        ['content', '/kənˈtɛnt/'],
+        ['unseeded', undefined],
+        ['reading', undefined],
+        ['question', undefined],
+      ])
+      expect(fake.synthesize).toHaveBeenCalledTimes(1)
+      expect(fake.synthesize.mock.calls[0]?.[0]).not.toHaveProperty('phonetic')
+    } finally {
+      await sql`delete from tts_provider_calls where tts_job_id in ${sql(jobIds)}`
+      await sql`delete from tts_job_items where tts_job_id in ${sql(jobIds)}`
+      await sql`delete from tts_jobs where id in ${sql(jobIds)}`
+      await sql`delete from word_revisions where id in ${sql(revisionFixtures.map((revision) => revision.id))}`
+    }
+  })
+
   it('shows a batch as one task, counted per audio item and per word', async () => {
     const [batch] = await loadAudioTaskGroups(undefined, { taskKeys: [`batch:${batchId}`] })
     expect(batch).toMatchObject({

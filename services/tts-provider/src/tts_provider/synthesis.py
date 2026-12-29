@@ -55,13 +55,14 @@ def synthesize(
     max_audio_seconds: int,
     whole: bool = False,
     take: int = 0,
+    phonetic: str | None = None,
 ) -> Synthesis:
     import torch
 
     from tts_provider.kokoro import KokoroEngine
 
     if isinstance(engine, KokoroEngine):
-        parts = engine.speak_parts(text, voice_id, take)
+        parts = engine.speak_parts(text, voice_id, take, phonetic)
     else:
         parts = _legacy_parts(engine, text, voice_id, seed + take, chunk_characters, whole)
 

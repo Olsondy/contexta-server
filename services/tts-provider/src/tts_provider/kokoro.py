@@ -1,6 +1,5 @@
 """Offline Kokoro inference for isolated words and English readings."""
 
-import csv
 import hashlib
 import io
 import json
@@ -11,16 +10,20 @@ from pathlib import Path
 
 import numpy as np
 
+from tts_provider import kokoro_phonetics
+from tts_provider.config import SERVICE_ROOT
 from tts_provider.engines import GenerationLimitError
+from tts_provider.model_files import MANIFEST_NAME as MODEL_MANIFEST_NAME
 from tts_provider.model_files import verify_model
 from tts_provider.text import is_lone_word
+from tts_provider.voices import MANIFEST_NAME as VOICE_MANIFEST_NAME
 from tts_provider.voices import VOICES, engine_voices
 
 MODEL_REPO = "hexgrad/Kokoro-82M"
 MODEL_WEIGHTS = "kokoro-v1_0.pth"
 SPACY_MODEL = "en_core_web_sm"
 SPACY_MODEL_VERSION = "3.8.0"
-PRONUNCIATIONS = Path(__file__).with_name("kokoro-pronunciations.tsv")
+BUNDLED_VOICE_DIR = SERVICE_ROOT / "voices" / "kokoro"
 SAMPLE_RATE = 24_000
 SAMPLES_PER_FRAME = 600
 MAX_PHONEMES = 510
@@ -50,7 +53,11 @@ CLAUSE_END = re.compile(r"""[,;:—]+["'”’)]*(?=\s|$)""")
 REQUIRED_FILES = (
     "config.json",
     MODEL_WEIGHTS,
-    *(f"voices/{voice.preset_speaker}.pt" for voice in engine_voices("kokoro").values()),
+    *(
+        f"voices/{voice.preset_speaker}.pt"
+        for voice in engine_voices("kokoro").values()
+        if voice.preset_speaker
+    ),
 )
 
 
@@ -62,34 +69,12 @@ def _is_spoken(phonemes: str) -> bool:
     return any(character.isalpha() for character in phonemes)
 
 
-def _read_pronunciations(data: bytes, vocabulary: dict[str, int]) -> dict[tuple[str, str], str]:
-    rows = csv.reader(io.StringIO(data.decode("utf-8")), delimiter="\t", strict=True)
-    if next(rows, None) != ["accent", "word", "phonemes", "source"]:
-        raise ValueError("Invalid Kokoro pronunciation table header")
-    entries = {}
-    for accent, word, phonemes, source in rows:
-        if accent not in READING_SPEED:
-            raise ValueError(f"Unknown Kokoro accent on line {rows.line_num}")
-        key = (accent, word.casefold())
-        if not is_lone_word(word) or key in entries:
-            raise ValueError(f"Invalid or duplicate Kokoro word on line {rows.line_num}")
-        if (
-            not _is_spoken(phonemes)
-            or any(phone not in vocabulary or phone in ' ;:,.!?—…"()“”' for phone in phonemes)
-            or not source
-        ):
-            raise ValueError(f"Invalid Kokoro pronunciation on line {rows.line_num}")
-        entries[key] = phonemes
-    return entries
-
-
-def model_metadata(
-    directory: Path, voice_ids: list[str]
-) -> tuple[str, dict[str, str], dict[tuple[str, str], str]]:
-    model_version = verify_model(directory, required=REQUIRED_FILES)
-    vocabulary = json.loads((directory / "config.json").read_text(encoding="utf-8"))["vocab"]
-    data = PRONUNCIATIONS.read_bytes()
-    entries = _read_pronunciations(data, vocabulary)
+def load_voice_packs(
+    directory: Path, model_version: str, voice_ids: list[str]
+) -> tuple[dict[str, bytes], dict[str, str]]:
+    model_files = json.loads((directory / MODEL_MANIFEST_NAME).read_text(encoding="utf-8"))["files"]
+    rules = Path(kokoro_phonetics.__file__).read_text(encoding="utf-8")
+    rules_version = hashlib.sha256(rules.encode()).hexdigest()
     settings = (
         LEAD_INS,
         WORD_SPEED,
@@ -105,13 +90,28 @@ def model_metadata(
         GROUP_PAUSE,
         PARAGRAPH_PAUSE,
     )
-    versions = {
-        voice_id: hashlib.sha256(
-            json.dumps((model_version, VOICES[voice_id].preset_speaker, settings)).encode() + data
+    packs, versions = {}, {}
+    for voice_id in voice_ids:
+        voice = VOICES[voice_id]
+        if voice.bundled_pack:
+            manifest = json.loads(
+                (BUNDLED_VOICE_DIR / VOICE_MANIFEST_NAME).read_text(encoding="utf-8")
+            )
+            path = BUNDLED_VOICE_DIR / f"{voice_id}.pt"
+            expected = manifest[voice_id]["sha256"]
+        else:
+            filename = f"voices/{voice.preset_speaker}.pt"
+            path = directory / filename
+            expected = model_files[filename]
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != expected:
+            raise ValueError(f"Kokoro voice pack integrity check failed: {voice_id}")
+        packs[voice_id] = data
+        versions[voice_id] = hashlib.sha256(
+            json.dumps((model_version, voice_id, digest, rules_version, settings)).encode()
         ).hexdigest()[:16]
-        for voice_id in voice_ids
-    }
-    return model_version, versions, entries
+    return packs, versions
 
 
 def require_spacy_model() -> None:
@@ -144,9 +144,8 @@ class KokoroEngine:
 
         root = Path(config["kokoro_model_dir"])
         voice_ids = config["voices"]
-        self.model_version, self.voice_versions, self.pronunciations = model_metadata(
-            root, voice_ids
-        )
+        self.model_version = verify_model(root, required=REQUIRED_FILES)
+        packs, self.voice_versions = load_voice_packs(root, self.model_version, voice_ids)
         # Misaki otherwise tries to install this package when constructing its converter.
         require_spacy_model()
         from kokoro import KModel
@@ -174,11 +173,10 @@ class KokoroEngine:
                 self.converters[voice.accent] = G2P(
                     british=british, fallback=EspeakFallback(british=british)
                 )
-            self.styles[voice_id] = torch.load(
-                root / f"voices/{voice.preset_speaker}.pt", map_location="cpu", weights_only=True
-            )
-            if len(self.styles[voice_id]) < MAX_PHONEMES:
-                raise ValueError("Kokoro voice pack is shorter than the model context")
+            style = torch.load(io.BytesIO(packs[voice_id]), map_location="cpu", weights_only=True)
+            if style.shape != (MAX_PHONEMES, 1, 256) or style.dtype != torch.float32:
+                raise ValueError(f"Invalid Kokoro voice pack tensor: {voice_id}")
+            self.styles[voice_id] = style
 
     def _phonemes(self, text: str, accent: str) -> str:
         phonemes, tokens = self.converters[accent](text, preprocess=False)
@@ -205,12 +203,12 @@ class KokoroEngine:
         return self.model(phonemes, style, speed, return_output=durations)
 
     def speak_parts(
-        self, text: str, voice_id: str, take: int
+        self, text: str, voice_id: str, take: int, phonetic: str | None
     ) -> Iterator[tuple[str, np.ndarray, float]]:
         accent = VOICES[voice_id].accent
         stripped = text.strip()
         if is_lone_word(stripped):
-            yield stripped, self._word(stripped, voice_id, accent, take), 0.0
+            yield stripped, self._word(stripped, voice_id, accent, take, phonetic), 0.0
             return
 
         limit, pace = READING_TAKES[take % len(READING_TAKES)]
@@ -219,11 +217,22 @@ class KokoroEngine:
             waveform = np.asarray(self._infer(phones, voice_id, speed).numpy(), dtype=np.float32)
             yield part, waveform, pause
 
-    def _word(self, word: str, voice_id: str, accent: str, take: int) -> np.ndarray:
+    def _word(
+        self, word: str, voice_id: str, accent: str, take: int, phonetic: str | None
+    ) -> np.ndarray:
         lead = self._phonemes(LEAD_INS[take % len(LEAD_INS)], accent)
-        core = self.pronunciations.get((accent, word.casefold()))
-        if core is None:
-            core = self._phonemes(word.capitalize() + ".", accent).removesuffix(".")
+        supplied = (
+            kokoro_phonetics.from_ipa(
+                phonetic, american=accent == "american", vocabulary=self.model.vocab
+            )
+            if phonetic is not None
+            else None
+        )
+        core = self._phonemes(word.capitalize() + ".", accent).removesuffix(".")
+        if supplied is not None and (
+            kokoro_phonetics.pronunciation_key(core) != kokoro_phonetics.pronunciation_key(supplied)
+        ):
+            core = supplied
         phonemes = f"{lead} {core}."
         result = self._infer(phonemes, voice_id, WORD_SPEED, durations=True)
         duration = result.pred_dur.tolist()

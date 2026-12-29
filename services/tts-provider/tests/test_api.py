@@ -182,37 +182,41 @@ def test_readiness_and_voice_quality_are_explicit(client):
 
 
 def test_kokoro_serves_both_accents_with_the_same_protocol():
-    adam = "kokoro-en-us-adam-v1"
+    magnetic = "kokoro-en-us-magnetic-v1"
     emma = "kokoro-en-gb-emma-v1"
-    versions = {adam: "adam-version", emma: "emma-version"}
+    versions = {magnetic: "magnetic-version", emma: "emma-version"}
 
     class KokoroRuntime(StubRuntime):
         metadata = {**StubRuntime.metadata, "sampleRate": 24000, "voiceVersions": versions}
 
         def submit(self, request):
             assert request["take"] == 1
-            if request["text"] == "❓":
-                raise ProviderError("INVALID_REQUEST", 422)
+            if request.get("phonetic") == "❓":
+                raise ProviderError("INVALID_PHONETIC", 422)
+            assert request["phonetic"] == "/kənˈsɪst/"
             return super().submit(request)
 
     settings = Settings(api_key=KEY, engine="kokoro", _env_file=None)
     with TestClient(create_app(settings, KokoroRuntime())) as client:
         listed = client.get("/v1/voices", headers=AUTH).json()["voices"]
         assert {voice["id"]: voice["accent"] for voice in listed} == {
-            adam: "american",
+            magnetic: "american",
             emma: "british",
         }
         assert client.get("/health/ready", headers=AUTH).json()["voiceVersions"] == versions
-        for voice in (adam, emma):
+        for voice in (magnetic, emma):
             result = client.post(
                 "/v1/audio/speech",
                 headers=AUTH,
-                json={"text": "Consist", "voice": voice, "take": 1},
+                json={"text": "Consist", "voice": voice, "take": 1, "phonetic": "/kənˈsɪst/"},
             )
             assert result.content == b"test-audio"
             assert result.headers["X-Voice-Version"] == versions[voice]
             assert result.headers["X-Audio-Sample-Rate"] == "24000"
         invalid = client.post(
-            "/v1/audio/speech", headers=AUTH, json={"text": "❓", "voice": emma, "take": 1}
+            "/v1/audio/speech",
+            headers=AUTH,
+            json={"text": "Consist", "voice": emma, "take": 1, "phonetic": "❓"},
         )
-        assert invalid.status_code == 422 and invalid.json()["code"] == "INVALID_REQUEST"
+        assert invalid.status_code == 422 and invalid.json()["code"] == "INVALID_PHONETIC"
+        assert "❓" not in invalid.text

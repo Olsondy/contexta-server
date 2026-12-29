@@ -123,7 +123,8 @@ class Runtime:
                 if result.get("restart"):
                     self.ready = False
                 code = result["error"]
-                raise ProviderError(code, 422 if code == "INVALID_REQUEST" else 502)
+                status = 422 if code in {"INVALID_REQUEST", "INVALID_PHONETIC"} else 502
+                raise ProviderError(code, status)
             return result
         except (OSError, EOFError):
             self.ready = False

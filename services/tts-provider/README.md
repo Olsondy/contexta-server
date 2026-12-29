@@ -37,7 +37,7 @@ python -m pip check
 | --- | --- |
 | `contexta-tts-download` | 从 ModelScope 下载并校验模型 |
 | `contexta-tts-design-voice` | 用声音设计生成候选参考音频，并把选定的一段安装为登记音色 |
-| `contexta-tts-preview` | 在对应的 Conda 环境中试听 Qwen 或 Kokoro 的预置音色 |
+| `contexta-tts-preview` | 在对应的 Conda 环境中试听 Qwen 预置音色或 Kokoro 音色 |
 | `contexta-tts-doctor` | 检查 GPU、模型目录、音色和 FFmpeg 配置 |
 | `contexta-tts` | 启动 HTTP 服务 |
 
@@ -215,14 +215,16 @@ python -m pip install https://github.com/explosion/spacy-models/releases/downloa
 python -m pip check
 ```
 
-按[凭据与启动](#凭据与启动)准备 `.env` 和密钥。设置 `TTS_ENGINE=kokoro`，清空 `TTS_VOICES` 可同时提供两个内置音色。
+按[凭据与启动](#凭据与启动)准备 `.env` 和密钥。设置 `TTS_ENGINE=kokoro`，清空 `TTS_VOICES` 可同时提供下列音色。
 
 | 音色 ID | Kokoro 音色 | 用途 |
 | --- | --- | --- |
-| `kokoro-en-us-adam-v1` | `am_adam` | 美式男声，单词和阅读 |
+| `kokoro-en-us-magnetic-v1` | 产品的美式参考音色离线转换 | 美式男声，单词和阅读 |
 | `kokoro-en-gb-emma-v1` | `bf_emma` | 英式女声，单词 |
 
-从 [ModelScope](https://modelscope.cn/models/hexgrad/Kokoro-82M) 下载 Kokoro-82M 的 `config.json`、`kokoro-v1_0.pth`、`voices/am_adam.pt` 和 `voices/bf_emma.pt`。默认目录为 `~/.cache/contexta-tts/models/Kokoro-82M`，可用 `TTS_KOKORO_MODEL_DIR` 改为外部目录。已有这四个模型文件时可运行 `contexta-tts-download --model kokoro --adopt` 登记。启动时根据 `provider-model.json` 校验模型及音色文件的 SHA-256。音色直接使用权重包中已校验的向量。
+从 [ModelScope](https://modelscope.cn/models/hexgrad/Kokoro-82M) 下载 Kokoro-82M 的 `config.json`、`kokoro-v1_0.pth` 和 `voices/bf_emma.pt`。默认目录为 `~/.cache/contexta-tts/models/Kokoro-82M`，可用 `TTS_KOKORO_MODEL_DIR` 改为外部目录。已有这三个文件时可运行 `contexta-tts-download --model kokoro --adopt` 登记。启动时根据 `provider-model.json` 校验这三个文件的 SHA-256。
+
+美音直接加载随仓库分发的 [音色包](voices/kokoro/kokoro-en-us-magnetic-v1.pt)。启动时按 [音色清单](voices/kokoro/voices.json) 校验文件 SHA-256，再检查张量形状与类型。清单记录合成参考音频及离线转换工具的来源、版本和许可证。运行只需仓库中已有的音色包。
 
 ```powershell
 contexta-tts-download --model kokoro
@@ -237,7 +239,7 @@ contexta-tts-preview --engine kokoro --sample long --take 0
 contexta-tts-preview --engine kokoro --text-file word.txt --take 1
 ```
 
-`word.txt` 写一个无句末标点的英语单词。服务把单词放进引导句，按音素时长切出原速发音，保留 50 ms 前置和 100 ms 后置静音。单词查阅[读音表](src/tts_provider/kokoro-pronunciations.tsv)时忽略大小写。维护时按口音逐条核对词典，把确认的读音写成 Kokoro 音素并附来源链接。同一口音下重名、未知口音和模型词表外的音素会使启动失败。读音表只影响孤立单词。
+`word.txt` 写一个无句末标点的英语单词。服务把单词放进引导句，按音素时长切出原速发音，保留 50 ms 前置和 100 ms 后置静音。Worker 生成单词发音时，可以在 `phonetic` 字段附上词卡该口音的 IPA。服务比较主重音和音素，忽略弱元音、次重音和美音闪音等记法差别。主重音或音素有实质差异时使用词卡音标，其余情况沿用 Kokoro 默认读法。省略 `phonetic` 时也用默认读法，例如词条还没有内容。Kokoro 合成阅读或语境时忽略此字段。
 
 阅读按换行分段。首行没有句末标点时按标题处理，与正文开头同组。各段优先按句子分组，超长时依次拆到分句和词，每组最多 510 个音素。组间留 0.12 秒、段间留 0.4 秒。Adam 的基础语速系数为 0.955，Emma 为 1.0。
 
@@ -248,7 +250,7 @@ contexta-tts-preview --engine kokoro --text-file word.txt --take 1
 | 2 | The next word is: | 265 | 1.015 |
 | 3 | Here is the word, | 250 | 0.97 |
 
-Kokoro 忽略 `TTS_SEED` 和 `TTS_CHUNK_CHARACTERS`。相同文本、音色版本和 `take` 在同一运行环境内复用相同的发音设置。读音表、引导句、语速和裁剪留白参数都计入音色版本。仅支持英语，无法转换成模型音素的文本返回 `INVALID_REQUEST`，单个不可拆分片段超过模型上限返回 `AUDIO_GENERATION_LIMIT`。无上下文时，一个词只能选一种读法。词条重音、自然度和英美读音仍需人工抽听，Whisper 只能核对所听到的文字。Adam 的训练素材质量较低，上游评级为 F+。
+Kokoro 忽略 `TTS_SEED` 和 `TTS_CHUNK_CHARACTERS`。相同文本、音标、音色版本和 `take` 在同一运行环境内可复现。音色文件、音标转换和比较规则、引导句、语速及裁剪留白参数都计入音色版本。Kokoro 只支持英语。无法转换的词卡音标返回 `INVALID_PHONETIC`，无法朗读的文本返回 `INVALID_REQUEST`，不可拆分的片段超过模型上限时返回 `AUDIO_GENERATION_LIMIT`。每个词的每种口音只能绑定一种读法。转换后的美音接近产品参考音色，重音、自然度与口音仍需人工抽听。Whisper 可核对听到的词。
 
 ### 切换引擎
 
@@ -322,14 +324,15 @@ New-NetFirewallRule -DisplayName 'Contexta TTS from business computer' -Directio
 
 ```json
 {
-  "text": "Evidence supports the conclusion.",
-  "voice": "qwen-en-us-magnetic-v1",
+  "text": "consist",
+  "voice": "kokoro-en-us-magnetic-v1",
+  "phonetic": "/kənˈsɪst/",
   "format": "mp3",
   "take": 0
 }
 ```
 
-音色 ID 以 `GET /v1/voices` 的返回为准。`format` 可选 `mp3`（默认）或 `wav`。`take` 表示该文本与音色的第几次生成，首次为 0。Qwen3-TTS 和 VoxCPM2 使用 `TTS_SEED + take` 作为随机种子。Kokoro 根据 [take 配置](#使用-kokoro-引擎)选择引导句或阅读设置。请求只允许上例中的字段。Qwen3-TTS 和 VoxCPM2 会把括号转成逗号停顿，按普通旁白朗读其中的内容。
+音色 ID 以 `GET /v1/voices` 的返回为准。`format` 可选 `mp3`（默认）或 `wav`。`take` 表示该文本与音色的第几次生成，首次为 0。Qwen3-TTS 和 VoxCPM2 使用 `TTS_SEED + take` 作为随机种子。Kokoro 根据 [take 配置](#使用-kokoro-引擎)选择引导句或阅读设置。`phonetic` 可选，Kokoro 仅用于孤立单词。Qwen3-TTS 和 VoxCPM2 会忽略它，并把括号转成逗号停顿，按普通旁白朗读其中的内容。请求只允许上例中的字段。
 
 成功响应包含 `Content-Type`、`X-Request-Id`、`X-Model-Version`、`X-Voice-Version`（设计音色使用参考音频摘要，Qwen 预置音色使用 `preset` 或附加指令摘要，Kokoro 使用模型与合成设置摘要）、`X-Audio-Duration-Ms`、`X-Audio-Sample-Rate` 和 `Cache-Control: no-store`。WAV 使用模型采样率，以响应头为准（VoxCPM2 为 48kHz）；MP3 以 128kbps 编码，通过管道转换，不写临时音频。
 
@@ -339,6 +342,7 @@ New-NetFirewallRule -DisplayName 'Contexta TTS from business computer' -Directio
 | --- | --- | --- |
 | 401 | `UNAUTHORIZED` | 修正凭据 |
 | 400 / 413 / 422 | `QUERY_NOT_ALLOWED` / `REQUEST_TOO_LARGE` / `INVALID_REQUEST` / `TEXT_TOO_LONG` | 修正请求，不自动重试 |
+| 422 | `INVALID_PHONETIC` | 检查该口音的词卡音标，修正后可发起替换 |
 | 429 | `PROVIDER_BUSY` | 按 `Retry-After: 5` 与退避重试 |
 | 503 | `MODEL_NOT_READY` / `MODEL_PROCESS_EXITED` / `VOICE_REFERENCE_MISSING` | 等待 readiness 后重试；参考音色缺失需先安装 |
 | 504 | `INFERENCE_TIMEOUT` | 原推理进程已终止，等待重载；必要时切短文本 |
@@ -487,7 +491,7 @@ python -m ruff format --check .
 python -m pytest
 ```
 
-这些测试使用隔离的 Stub Worker 验证协议、鉴权、输入不回显、内存编码、并发、断连等待、超时杀进程与重载，并覆盖括号转换、按句切分和参考音色清单校验。Kokoro 测试用模拟音素时长和波形验证切词、读音表、阅读拼接和两种口音。测试不调用真实模型。
+这些测试使用隔离的 Stub Worker 验证协议、鉴权、输入不回显、内存编码、并发、断连等待、超时杀进程与重载，并覆盖括号转换、按句切分和参考音色清单校验。Kokoro 测试用模拟音素时长和波形验证切词、音标转换与比较、阅读拼接和两种口音。测试不调用真实模型。
 
 真实 smoke 在另一个终端执行，密钥从本地 `.env` 加载到当前 Python 进程，不放在命令参数中；生成音频只保留在内存：
 

@@ -1,5 +1,7 @@
+import hashlib
 import json
 import re
+import shutil
 import string
 import sys
 from pathlib import Path
@@ -9,13 +11,14 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from tts_provider import kokoro, preview
+from tts_provider import kokoro, kokoro_phonetics, preview
 from tts_provider.config import InferenceSettings
 from tts_provider.download import write_manifest
 from tts_provider.engines import GenerationLimitError, load_engine
+from tts_provider.kokoro_phonetics import InvalidPhoneticError
 from tts_provider.synthesis import AudioDurationError, synthesize
 
-ADAM = "kokoro-en-us-adam-v1"
+MAGNETIC = "kokoro-en-us-magnetic-v1"
 EMMA = "kokoro-en-gb-emma-v1"
 
 
@@ -25,7 +28,14 @@ class FakeG2P:
 
     def __call__(self, text, *, preprocess):
         assert not preprocess
-        phones = text.lower().replace("consist", "wronggb" if self.british else "wrongus")
+        defaults = {
+            "consist.": "kˈɒnsɪst." if self.british else "kˈɑnsˌɪst.",
+            "permit.": "pˈɜɹmɪt.",
+            "schedule.": "skˈɛʤul.",
+            "water.": "wˈɔTəɹ.",
+            "semiconductor.": "sˌɛmikəndˈʌktəɹ.",
+        }
+        phones = defaults.get(text.lower(), text.lower())
         if "omitted" in phones:
             return phones.replace("omitted", "").strip(), [
                 SimpleNamespace(text="omitted", phonemes="")
@@ -34,7 +44,9 @@ class FakeG2P:
 
 
 class FakeModel:
-    vocab = dict.fromkeys(string.ascii_letters + string.digits + " .,?!—:;\"'()" + "ˈˌːɡɛəɪɹɑɔʌʤɒʃ")
+    vocab = dict.fromkeys(
+        string.ascii_letters + string.digits + " .,?!—:;\"'()" + "ˈˌːɡɛəɪɹɑɔʌʤɒʃɜæʊ"
+    )
 
     def __init__(self, *, repo_id, config, model):
         assert config.endswith("config.json") and model.endswith("kokoro-v1_0.pth")
@@ -48,7 +60,7 @@ class FakeModel:
         return self
 
     def __call__(self, phonemes, style, speed, *, return_output):
-        assert style == len(phonemes) - 1
+        assert style[0, 0] == len(phonemes) - 1
         self.calls.append((phonemes, speed, return_output))
         if not return_output:
             audio = np.full(2400, speed / 2, np.float32)
@@ -73,23 +85,16 @@ def model_config(tmp_path, monkeypatch, fake_torch):
     (root / "voices").mkdir(parents=True)
     (root / "config.json").write_text(json.dumps({"vocab": FakeModel.vocab}), encoding="utf-8")
     (root / "kokoro-v1_0.pth").write_bytes(b"model")
-    for speaker in ("am_adam", "bf_emma"):
-        (root / "voices" / f"{speaker}.pt").write_bytes(speaker.encode())
+    (root / "voices" / "bf_emma.pt").write_bytes(b"Emma fixture")
     write_manifest(root, "kokoro", "test")
 
-    table = tmp_path / "pronunciations.tsv"
-    table.write_text(
-        "accent\tword\tphonemes\tsource\n"
-        "american\tconsist\tkənsˈɪst\thttps://example.org/us\n"
-        "british\tconsist\tkənsˈɪst\thttps://example.org/uk\n"
-        "british\tschedule\tʃɛdjul\thttps://example.org/uk\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(kokoro, "PRONUNCIATIONS", table)
+    bundle = tmp_path / "bundle"
+    shutil.copytree(kokoro.BUNDLED_VOICE_DIR, bundle)
+    monkeypatch.setattr(kokoro, "BUNDLED_VOICE_DIR", bundle)
     monkeypatch.setattr(kokoro, "require_spacy_model", lambda: None)
-    monkeypatch.setattr(
-        fake_torch, "load", lambda *args, **kwargs: tuple(range(510)), raising=False
-    )
+    styles = np.broadcast_to(np.arange(510, dtype=np.float32)[:, None, None], (510, 1, 256))
+    monkeypatch.setattr(fake_torch, "float32", styles.dtype, raising=False)
+    monkeypatch.setattr(fake_torch, "load", lambda *args, **kwargs: styles, raising=False)
     monkeypatch.setattr(
         fake_torch, "use_deterministic_algorithms", lambda mode: None, raising=False
     )
@@ -104,16 +109,17 @@ def model_config(tmp_path, monkeypatch, fake_torch):
     module("misaki")
     module("misaki.en", G2P=FakeG2P)
     module("misaki.espeak", EspeakFallback=lambda **kwargs: object())
-    return {"engine": "kokoro", "kokoro_model_dir": str(root), "voices": [ADAM, EMMA]}
+    return {"engine": "kokoro", "kokoro_model_dir": str(root), "voices": [MAGNETIC, EMMA]}
 
 
-def render(engine, text, voice=ADAM, *, take=0, seed=42, max_seconds=200):
+def render(engine, text, voice=MAGNETIC, *, take=0, seed=42, max_seconds=200, phonetic=None):
     return synthesize(
         engine,
         text,
         voice,
         seed=seed,
         take=take,
+        phonetic=phonetic,
         chunk_characters=80,
         max_audio_seconds=max_seconds,
     )
@@ -121,7 +127,7 @@ def render(engine, text, voice=ADAM, *, take=0, seed=42, max_seconds=200):
 
 def test_word_clip_excludes_lead_and_preserves_quiet_consonants(model_config):
     engine = load_engine(model_config, {})
-    result = render(engine, "Consist")
+    result = render(engine, "Consist", phonetic="/kənˈsɪst/")
     clip = result.waveform
     assert result.sample_rate == 24_000
     assert engine.model.calls == [("now, please repeat after me: kənsˈɪst.", 1.0, True)]
@@ -134,18 +140,46 @@ def test_word_clip_excludes_lead_and_preserves_quiet_consonants(model_config):
     assert np.count_nonzero(clip > 0.1) > 10_000
 
 
-def test_table_is_accent_specific_case_insensitive_and_used_only_on_words(model_config):
+def test_word_card_phonetic_fixes_primary_stress_and_changes_sounds(model_config):
     engine = load_engine(model_config, {})
-    render(engine, "SCHEDULE", ADAM)
-    render(engine, "SCHEDULE", EMMA)
-    render(engine, "Schedule is a noun.", EMMA)
-    render(engine, "Consist.", ADAM)
+    render(engine, "permit")
+    render(engine, "permit", phonetic="/pɝˈmɪt/")
+    render(engine, "SCHEDULE", MAGNETIC, phonetic="/ˈʃed.juːl/")
+    render(engine, "SCHEDULE", EMMA, phonetic="/ˈʃed.juːl/")
     assert [call[0].split(": ")[-1] for call in engine.model.calls] == [
-        "schedule.",
-        "ʃɛdjul.",
-        "schedule is a noun.",
-        "wrongus.",
+        "pˈɜɹmɪt.",
+        "pɜɹmˈɪt.",
+        "ʃˈɛdjul.",
+        "ʃˈɛdjuːl.",
     ]
+
+
+@pytest.mark.parametrize(
+    ("word", "phonetic"),
+    [("water", "/ˈwɑːtər/"), ("semiconductor", "/sɛmikənˈdʌktɚ/")],
+)
+def test_notation_differences_keep_the_default_pronunciation(model_config, word, phonetic):
+    engine = load_engine(model_config, {})
+    default = render(engine, word)
+    alternate = render(engine, word, phonetic=phonetic)
+    assert engine.model.calls[0] == engine.model.calls[1]
+    assert np.array_equal(default.waveform, alternate.waveform)
+
+
+def test_readings_ignore_the_phonetic(model_config):
+    engine = load_engine(model_config, {})
+    default = render(engine, "Schedule is a noun.", EMMA)
+    ignored = render(engine, "Schedule is a noun.", EMMA, phonetic="❓")
+    assert engine.model.calls[0] == engine.model.calls[1]
+    assert np.array_equal(default.waveform, ignored.waveform)
+
+
+@pytest.mark.parametrize("phonetic", ["", "/ʍˈɔt/", "/(i)/"])
+def test_bad_phonetics_are_rejected_before_synthesizing(model_config, phonetic):
+    engine = load_engine(model_config, {})
+    with pytest.raises(InvalidPhoneticError):
+        render(engine, "water", phonetic=phonetic)
+    assert not engine.model.calls
 
 
 def test_word_and_reading_takes_repeat_independently_of_the_seed(model_config):
@@ -192,29 +226,19 @@ def test_reading_rejects_one_indivisible_token_over_the_model_limit(model_config
     assert not engine.model.calls
 
 
-@pytest.mark.parametrize(
-    "entry",
-    [
-        "canadian\tconsist\tkənsˈɪst\tsource\n",
-        "american\tCONSIST\tkənsˈɪst\tsource\n",
-        "american\tnew\tʍˈɔt\tsource\n",
-    ],
-)
-def test_startup_rejects_invalid_pronunciations(model_config, entry):
-    with kokoro.PRONUNCIATIONS.open("a", encoding="utf-8") as table:
-        table.write(entry)
-    with pytest.raises(ValueError):
-        load_engine(model_config, {})
-
-
-def test_versions_include_table_lead_ins_pace_and_padding(model_config, monkeypatch):
+def test_versions_include_phonetic_rules_lead_ins_pace_and_padding(
+    model_config, monkeypatch, tmp_path
+):
     engine = load_engine(model_config, {})
-    assert engine.voice_versions[ADAM] != engine.voice_versions[EMMA]
-    with kokoro.PRONUNCIATIONS.open("a", encoding="utf-8") as table:
-        table.write("american\tdemo\tdɛmO\thttps://example.org/us\n")
-    changed = load_engine(model_config, {})
+    assert engine.voice_versions[MAGNETIC] != engine.voice_versions[EMMA]
+    rules = tmp_path / "rules.py"
+    original_rules = Path(kokoro_phonetics.__file__).read_text(encoding="utf-8")
+    rules.write_text(original_rules.replace('("nʧ", "nʃ"),', ""), encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(kokoro_phonetics, "__file__", str(rules))
+        changed = load_engine(model_config, {})
     assert changed.model_version == engine.model_version
-    assert all(changed.voice_versions[v] != engine.voice_versions[v] for v in (ADAM, EMMA))
+    assert all(changed.voice_versions[v] != engine.voice_versions[v] for v in (MAGNETIC, EMMA))
     for setting, value in (
         ("LEAD_INS", ("Say:",)),
         ("READING_SPEED", {"american": 0.9, "british": 1.0}),
@@ -222,7 +246,24 @@ def test_versions_include_table_lead_ins_pace_and_padding(model_config, monkeypa
     ):
         with monkeypatch.context() as patch:
             patch.setattr(kokoro, setting, value)
-            assert load_engine(model_config, {}).voice_versions != changed.voice_versions
+            assert load_engine(model_config, {}).voice_versions != engine.voice_versions
+
+
+def test_changed_bundled_voice_requires_a_matching_manifest_and_changes_its_version(model_config):
+    engine = load_engine(model_config, {})
+    voice_file = kokoro.BUNDLED_VOICE_DIR / f"{MAGNETIC}.pt"
+    data = b"replacement pack fixture"
+    voice_file.write_bytes(data)
+    with pytest.raises(ValueError, match="Kokoro voice pack integrity check failed"):
+        load_engine(model_config, {})
+    manifest_path = kokoro.BUNDLED_VOICE_DIR / "voices.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest[MAGNETIC]["sha256"] = hashlib.sha256(data).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    changed = load_engine(model_config, {})
+    assert changed.model_version == engine.model_version
+    assert changed.voice_versions[MAGNETIC] != engine.voice_versions[MAGNETIC]
+    assert changed.voice_versions[EMMA] == engine.voice_versions[EMMA]
 
 
 @pytest.mark.parametrize("text", ["Words ❓ words", "Words omitted here"])
@@ -238,13 +279,13 @@ def test_preview_uses_the_same_kokoro_voice_and_take(model_config, tmp_path):
     settings = InferenceSettings(
         engine="kokoro", kokoro_model_dir=model_config["kokoro_model_dir"], _env_file=None
     )
-    directory = preview.generate("Consist", [ADAM], settings, tmp_path, take=2)
+    directory = preview.generate("Consist", [MAGNETIC], settings, tmp_path, take=2)
     manifest = json.loads((directory / "results.json").read_text(encoding="utf-8"))
-    audio, rate = sf.read(directory / f"{ADAM}.wav")
+    audio, rate = sf.read(directory / f"{MAGNETIC}.wav")
     engine = load_engine(model_config, {})
     expected = render(engine, "Consist", take=2)
     assert manifest["take"] == 2
-    assert manifest["tests"][0]["voice_version"] == engine.voice_versions[ADAM]
+    assert manifest["tests"][0]["voice_version"] == engine.voice_versions[MAGNETIC]
     assert rate == expected.sample_rate
     np.testing.assert_allclose(audio, expected.waveform, atol=1 / 32768)
 

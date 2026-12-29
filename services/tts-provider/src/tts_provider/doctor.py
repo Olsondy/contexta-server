@@ -7,7 +7,7 @@ def main() -> None:
     import torch
 
     from tts_provider.config import Settings
-    from tts_provider.kokoro import REQUIRED_FILES, model_metadata, require_spacy_model
+    from tts_provider.kokoro import REQUIRED_FILES, load_voice_packs, require_spacy_model
     from tts_provider.model_files import verify_model
     from tts_provider.voices import load_references, voice_versions
 
@@ -43,7 +43,11 @@ def main() -> None:
         served = settings.serving_voices()
         if kokoro:
             require_spacy_model()
-            _, result["voiceVersions"], _ = model_metadata(settings.kokoro_model_dir, served)
+            if not result["modelVerified"]:
+                raise ValueError("Kokoro model integrity check failed")
+            _, result["voiceVersions"] = load_voice_packs(
+                settings.kokoro_model_dir, result["modelVersions"][0], served
+            )
         else:
             references = load_references(settings.voice_dir, settings.engine, served)
             result["voiceVersions"] = voice_versions(settings.engine, references, served)

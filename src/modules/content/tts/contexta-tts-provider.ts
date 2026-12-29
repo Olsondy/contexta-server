@@ -23,6 +23,7 @@ export type ContextaTtsSpeechRequest = {
   text: string
   voice: string
   format: 'mp3'
+  phonetic?: string
   take?: number
 }
 
@@ -99,7 +100,14 @@ export function buildContextaTtsSpeechRequest(
   }
   // Omitted for the first generation so the request stays what it always was.
   const take = Number.isSafeInteger(request.take) && (request.take ?? 0) > 0 ? request.take : null
-  return { text, voice, format: 'mp3', ...(take ? { take } : {}) }
+  const phonetic = request.phonetic?.trim()
+  return {
+    text,
+    voice,
+    format: 'mp3',
+    ...(take ? { take } : {}),
+    ...(phonetic ? { phonetic } : {}),
+  }
 }
 
 async function readFailure(response: Response): Promise<TtsProviderError> {
@@ -139,6 +147,14 @@ async function readFailure(response: Response): Promise<TtsProviderError> {
       message: '本地语音服务合成超时',
       category: 'timeout',
       retryable: true,
+    })
+  }
+  if (supplierCode === 'INVALID_PHONETIC') {
+    return new TtsProviderError({
+      ...common,
+      message: '本地语音服务无法使用当前词卡音标，请检查该口音的音标',
+      category: 'invalid_request',
+      retryable: false,
     })
   }
   if (DETERMINISTIC_FAILURES.has(supplierCode)) {

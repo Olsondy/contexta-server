@@ -1,4 +1,4 @@
-"""Offline listening comparisons of registered Qwen and Kokoro presets."""
+"""Offline listening comparisons of registered Qwen presets and Kokoro voices."""
 
 import argparse
 import json

@@ -55,7 +55,7 @@ contexta-tts-fill-package = "tts_provider.package:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-tts_provider = ["samples/*.txt", "kokoro-pronunciations.tsv"]
+tts_provider = ["samples/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

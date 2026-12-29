@@ -27,6 +27,7 @@ def _run(connection: Connection, config: dict) -> None:
         from tts_provider.audio import encode_audio
         from tts_provider.engines import GenerationLimitError, load_engine
         from tts_provider.kokoro import UnpronounceableTextError
+        from tts_provider.kokoro_phonetics import InvalidPhoneticError
         from tts_provider.synthesis import AudioDurationError, synthesize
         from tts_provider.voices import load_references, voice_versions
 
@@ -47,13 +48,14 @@ def _run(connection: Connection, config: dict) -> None:
             else voice_versions(config["engine"], references, config["voices"])
         )
 
-        def speak(text: str, voice_id: str, take: int = 0):
+        def speak(text: str, voice_id: str, take: int = 0, phonetic: str | None = None):
             return synthesize(
                 engine,
                 text,
                 voice_id,
                 seed=config["seed"],
                 take=take,
+                phonetic=phonetic,
                 chunk_characters=config["chunk_characters"],
                 max_audio_seconds=config["max_audio_seconds"],
             )
@@ -79,7 +81,9 @@ def _run(connection: Connection, config: dict) -> None:
         except (EOFError, OSError):
             return
         try:
-            result = speak(request["text"], request["voice"], request.get("take", 0))
+            result = speak(
+                request["text"], request["voice"], request.get("take", 0), request.get("phonetic")
+            )
             audio = encode_audio(
                 result.waveform,
                 result.sample_rate,
@@ -95,6 +99,8 @@ def _run(connection: Connection, config: dict) -> None:
                     "durationMs": round(len(result.waveform) / result.sample_rate * 1000),
                 }
             )
+        except InvalidPhoneticError:
+            connection.send({"error": "INVALID_PHONETIC"})
         except UnpronounceableTextError:
             connection.send({"error": "INVALID_REQUEST"})
         except AudioDurationError:

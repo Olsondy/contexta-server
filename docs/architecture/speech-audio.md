@@ -45,6 +45,12 @@
 - 切换设置不改写已有任务或音频，内容批次不固定语音服务（[ADR 0086](../decisions/0086-select-speech-execution-per-audio-job-and-separate-content-retries.md)）。
 - `TTS_FAKE_AUDIO_ENABLED` 开启时使用模拟音频，production 禁止。
 
+### 单词音标
+
+Worker 领取本地语音服务的单词发音任务时，按基础词条一次读取当次任务所需的音标。优先取最新已审核版本，其次取最新有内容的版本。跨用途或主题比较版本时，以创建时间为准。请求的 `phonetic` 取该条目的英式或美式音标。词条没有内容时省略此字段，阅读、题目语境和其他语音供应商的请求也省略此字段。音标不进入执行快照或源文本哈希，修改词卡音标后可手动替换发音。[ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)
+
+Kokoro 在词卡音标与默认读法的主重音或音素有实质差异时才使用词卡音标。无法转换时返回 `INVALID_PHONETIC`，Worker 记录为不可重试的请求错误。[本地语音服务运行手册](../../services/tts-provider/README.md#使用-kokoro-引擎)
+
 ### 重试与恢复
 
 - **人工重试**：`retryFailedTtsJobs` 从失败位置创建新任务，重新读取当前口音音色。

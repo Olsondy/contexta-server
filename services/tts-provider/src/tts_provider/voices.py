@@ -13,7 +13,7 @@ class Voice:
     accent: str
     description: str
     engine: str
-    # A speaker shipped with the model. Voices without one speak from a reference.
+    # A speaker shipped with the model.
     preset_speaker: str | None = None
     # Delivery instruction sent with every request for a preset speaker.
     preset_instruct: str | None = None
@@ -21,6 +21,12 @@ class Voice:
     language: str = "English"
     # Voices outside the product audio are served only when TTS_VOICES names them.
     served_by_default: bool = True
+    # A converted pack checked in with the service.
+    bundled_pack: bool = False
+
+    @property
+    def needs_reference(self) -> bool:
+        return not (self.preset_speaker or self.bundled_pack)
 
 
 @dataclass(frozen=True)
@@ -67,12 +73,12 @@ VOICES = {
         language="Chinese",
         served_by_default=False,
     ),
-    "kokoro-en-us-adam-v1": Voice(
-        "English US Adam",
+    "kokoro-en-us-magnetic-v1": Voice(
+        "English US magnetic",
         "american",
-        "Kokoro preset: American male voice for words and readings",
+        "Kokoro voice pack converted from the product's designed reference",
         "kokoro",
-        preset_speaker="am_adam",
+        bundled_pack=True,
     ),
     "kokoro-en-gb-emma-v1": Voice(
         "English UK Emma",
@@ -103,7 +109,7 @@ def _digest(path: Path) -> str:
 def install_reference(voice_dir: Path, voice_id: str, source: Path, transcript: str) -> Path:
     if voice_id not in VOICES:
         raise ValueError("Unknown voice")
-    if VOICES[voice_id].preset_speaker:
+    if not VOICES[voice_id].needs_reference:
         raise ValueError("Preset voices do not use a reference")
     if not source.is_file() or not transcript.strip():
         raise ValueError("Reference audio and transcript are required")
@@ -127,7 +133,7 @@ def load_references(
     required = [
         voice_id
         for voice_id in (default_voices(engine) if voice_ids is None else voice_ids)
-        if not served[voice_id].preset_speaker
+        if served[voice_id].needs_reference
     ]
     if not required:
         return {}

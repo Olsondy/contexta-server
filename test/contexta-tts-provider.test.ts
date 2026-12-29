@@ -118,6 +118,27 @@ describe('Contexta TTS Provider adapter', () => {
     ])
   })
 
+  it('forwards optional word-card IPA and reports rejected IPA as a terminal request error', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        text: 'consist',
+        voice: 'en-gb-neutral-v1',
+        format: 'mp3',
+        phonetic: '/kənˈsɪst/',
+      })
+      return failure(422, 'INVALID_PHONETIC')
+    })
+
+    await expect(
+      provider(fetchImpl).synthesize({ ...request, text: 'consist', phonetic: ' /kənˈsɪst/ ' }),
+    ).rejects.toMatchObject({
+      code: 'TTS_PROVIDER_INVALID_PHONETIC',
+      category: 'invalid_request',
+      retryable: false,
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it('waits out a busy or reloading Provider instead of failing the item', async () => {
     const responses = [
       failure(429, 'PROVIDER_BUSY', { 'retry-after': '5' }),

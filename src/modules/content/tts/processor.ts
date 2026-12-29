@@ -247,11 +247,13 @@ export async function processNextTtsJob(input: {
                 )
               : claim.execution.voices.find((candidate) => candidate.accent === item.accent)
         if (!voice) throw new Error(`没有满足 ${item.accent} 要求的冻结音色`)
+        const phonetic = provider.adapterKey === 'contexta-tts-provider' ? item.phonetic : undefined
         const audioSeed = stableGenerationHash({
           itemId: item.id,
           sourceTextHash: item.sourceTextHash,
           accent: item.accent,
           voiceCode: voice.voiceCode,
+          ...(phonetic ? { phonetic } : {}),
         })
         const providerCall = await repository.startProviderCall({
           claim,
@@ -265,6 +267,7 @@ export async function processNextTtsJob(input: {
           {
             requestId: audioSeed,
             text: item.sourceText,
+            ...(phonetic ? { phonetic } : {}),
             language: item.language,
             ...(voice.voiceVersionId
               ? {

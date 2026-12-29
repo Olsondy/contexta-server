@@ -8,6 +8,7 @@ export { FakeObjectStorageProvider } from '@/modules/object-storage'
 export type TtsSynthesisRequest = {
   requestId: string
   text: string
+  phonetic?: string
   language: 'en'
   voiceIdentity?: { providerCode: string; voiceCode: string; voiceVersionId: string }
   voiceCode: string

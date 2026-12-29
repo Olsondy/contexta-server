@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from tts_provider import kokoro, kokoro_phonetics, preview
+from tts_provider import kokoro, kokoro_phonetics, kokoro_spoken_text, preview
 from tts_provider.config import InferenceSettings
 from tts_provider.download import write_manifest
 from tts_provider.engines import GenerationLimitError, load_engine
@@ -45,7 +45,7 @@ class FakeG2P:
 
 class FakeModel:
     vocab = dict.fromkeys(
-        string.ascii_letters + string.digits + " .,?!—:;\"'()" + "ˈˌːɡɛəɪɹɑɔʌʤɒʃɜæʊ"
+        string.ascii_letters + string.digits + " .,?!—:;\"'()-’$%°" + "ˈˌːɡɛəɪɹɑɔʌʤɒʃɜæʊ"
     )
 
     def __init__(self, *, repo_id, config, model):
@@ -174,6 +174,49 @@ def test_readings_ignore_the_phonetic(model_config):
     assert np.array_equal(default.waveform, ignored.waveform)
 
 
+@pytest.mark.parametrize(
+    ("written", "spoken"),
+    [
+        ("At 8:00 on moving day.", "At 8 o'clock on moving day."),
+        ("At 10:00, we left.", "At 10 o'clock, we left."),
+        ("Meet at 1:00 and 12:00.", "Meet at 1 o'clock and 12 o'clock."),
+        ("At 08:00AM, we left.", "At 8 a.m., we left."),
+        ("Meet at 10:00 A. M. there.", "Meet at 10 a.m. there."),
+        ("We met at 12:00 p.m.", "We met at 12 p.m."),
+        ("Adults aged 30–45.", "Adults aged 30 to 45."),
+        ("Advanced LED lighting uses LEDs.", "Advanced L E D lighting uses L E D's."),
+        ("Didn’t\nWe moved yesterday.", "Didn't. We moved yesterday."),
+    ],
+)
+def test_kokoro_readings_send_spoken_forms_to_the_converter(model_config, written, spoken):
+    engine = load_engine(model_config, {})
+    converter = engine.converters["american"]
+    inputs = []
+
+    def record(text, *, preprocess):
+        inputs.append(text)
+        return converter(text, preprocess=preprocess)
+
+    engine.converters["american"] = record
+    render(engine, written)
+    assert " ".join(inputs) == spoken
+
+
+def test_kokoro_leaves_other_reading_forms_and_lone_words_alone(model_config):
+    engine = load_engine(model_config, {})
+    reading = (
+        "AI, ID and TV led at 7:30, 13:00 and 12:00:30. "
+        "$20, 20%, 2°C, 0.30 and 10 a.m. are written forms. "
+        "Use 555-0100, A1-30, 2026-12-30 and ‘a quote’."
+    )
+    assert kokoro_spoken_text.normalize_reading(reading) == reading
+
+    render(engine, "LED")
+    render(engine, "Didn’t")
+    word_phones = [phones.rsplit(": ", 1)[-1] for phones, _, _ in engine.model.calls]
+    assert word_phones == ["led.", "didn’t."]
+
+
 @pytest.mark.parametrize("phonetic", ["", "/ʍˈɔt/", "/(i)/"])
 def test_bad_phonetics_are_rejected_before_synthesizing(model_config, phonetic):
     engine = load_engine(model_config, {})
@@ -239,6 +282,12 @@ def test_versions_include_phonetic_rules_lead_ins_pace_and_padding(
         changed = load_engine(model_config, {})
     assert changed.model_version == engine.model_version
     assert all(changed.voice_versions[v] != engine.voice_versions[v] for v in (MAGNETIC, EMMA))
+    spoken_rules = tmp_path / "spoken_rules.py"
+    original_spoken_rules = Path(kokoro_spoken_text.__file__).read_text(encoding="utf-8")
+    spoken_rules.write_text(original_spoken_rules.replace('"LED"', '"DVD"'), encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(kokoro_spoken_text, "__file__", str(spoken_rules))
+        assert load_engine(model_config, {}).voice_versions != engine.voice_versions
     for setting, value in (
         ("LEAD_INS", ("Say:",)),
         ("READING_SPEED", {"american": 0.9, "british": 1.0}),

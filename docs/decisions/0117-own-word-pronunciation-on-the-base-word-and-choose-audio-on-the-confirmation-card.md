@@ -9,6 +9,8 @@
 
 > 2026-12-17：第 3、4 节（确认卡音频字段、按批次锁定音色）、第 5a 节的英音条件和第 8 节补全与替换的口音、音色来源由 [ADR 0118](0118-keep-accents-in-business-parameters-and-voices-in-speech-services.md) 取代：确认卡按口音分块选择种类，音色由系统参数“口音音色”决定，批次不锁定音色，失效时记 `TTS_ACCENT_VOICE_UNAVAILABLE`。其余决策不变。
 
+> 2026-12-30：“每个词条每个口音一条当前发音”由 [ADR 0124](0124-share-word-audio-per-reading.md) 改为每种读音一条。发音仍归属基础词条，重新生成内容仍不重做发音。
+
 ## 背景
 
 单词美音、英音朗读的文本就是基础词条的 lemma（`source-inputs.ts`），和生成出来的内容无关。但音频绑定按内容版本保存（`revision_audio_bindings` 以 `word_revision_id` 为键），新版本一开始没有绑定。所以每次重新生成内容，自动音频都会把同一个词的发音再生成一遍。这既浪费调用，也会把已经确认读对的发音换成一次新的、可能读错的合成结果。

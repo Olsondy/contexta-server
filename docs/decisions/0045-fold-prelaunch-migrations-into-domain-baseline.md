@@ -427,4 +427,4 @@ COMMIT;
 
 验证：`pnpm db:generate` 报告无 Schema 变化，`pnpm db:check` 通过。在 `contexta_test` 的隔离 schema 中，旧结构加升级脚本得到与新基线相同的目录定义，迁移账本逐条一致。测试还核对了回填前后的绑定历史，以及 SQL 和应用对示例音标生成的读音键。
 
-开发库 `contexta`、staging 和 production 均未执行本次升级。
+Windows 开发库已于 2026-12-30 执行：4,228 条当前绑定和 208 条历史绑定全部回填读音，资产数量不变。Mac 开发库、staging 和 production 尚未执行。

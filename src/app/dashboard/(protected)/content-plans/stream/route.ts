@@ -7,6 +7,7 @@ import { beginConversationObjective } from '@/modules/agent/conversation-objecti
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { getOptionalAdminSession } from '@/modules/auth/service'
 import { appendAgentMessage } from '@/modules/content/generation/agent-facts'
+import { AGENT_MESSAGE_MAX_LENGTH } from '@/modules/content/generation/agent-message-limit'
 import {
   type AgentRuntimeAdapter,
   agentConversationIdHeader,
@@ -42,7 +43,7 @@ const routeInputSchema = agentRuntimeRequestSchema
     mode: z.literal('content_operations'),
     idempotencyKey: z.string().trim().min(1).max(160),
     modelVersionId: z.uuid(),
-    text: z.string().trim().max(20_000).optional(),
+    text: z.string().trim().max(AGENT_MESSAGE_MAX_LENGTH).optional(),
     /** Continues after a clarification answer instead of sending operator text. */
     continuation: z.strictObject({ answerMessageId: z.uuid() }).optional(),
   })

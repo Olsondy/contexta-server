@@ -29,21 +29,35 @@ export const agentTurnIntents = [
   'other',
 ] as const
 
+const SUGGESTION_REASON_MAX_LENGTH = 1_000
+
 export const agentTurnModelOutputSchema = z.strictObject({
   schemaVersion: z.literal('agent-turn-output.v1'),
   intent: z.enum(agentTurnIntents).optional(),
   responseText: nonEmptyTextSchema.max(4_000),
   factObservations: z
     .array(
-      z.strictObject({
-        factId: nonEmptyTextSchema.max(120),
-        /** Learning purpose name a purpose-level Fact belongs to; absent for scheme-level Facts. */
-        purpose: nonEmptyTextSchema.max(80).optional(),
-        kind: z.enum(['explicit', 'suggestion']),
-        value: z.unknown(),
-        confidence: z.number().min(0).max(1),
-        sourceText: nonEmptyTextSchema.max(1_000),
-      }),
+      z
+        .strictObject({
+          factId: nonEmptyTextSchema.max(120),
+          /** Learning purpose name a purpose-level Fact belongs to; absent for scheme-level Facts. */
+          purpose: nonEmptyTextSchema.max(80).optional(),
+          kind: z.enum(['explicit', 'suggestion']),
+          value: z.unknown(),
+          confidence: z.number().min(0).max(1),
+          sourceText: nonEmptyTextSchema,
+        })
+        // A quote of the operator's message is as long as the message makes it. Only a suggestion's
+        // reason is shown and reused, within the limit of `suggestionSchema`.
+        .refine(
+          (observation) =>
+            observation.kind === 'explicit' ||
+            observation.sourceText.length <= SUGGESTION_REASON_MAX_LENGTH,
+          {
+            path: ['sourceText'],
+            message: `suggestion 的推荐依据不能超过 ${SUGGESTION_REASON_MAX_LENGTH} 个字符`,
+          },
+        ),
     )
     .max(100),
   unsupportedRequests: z.array(nonEmptyTextSchema.max(500)).max(10),
@@ -55,7 +69,7 @@ const suggestionSchema = z.strictObject({
   factId: nonEmptyTextSchema.max(120),
   purpose: nonEmptyTextSchema.max(80).optional(),
   value: z.unknown(),
-  reason: nonEmptyTextSchema.max(1_000),
+  reason: nonEmptyTextSchema.max(SUGGESTION_REASON_MAX_LENGTH),
   sourceMessageId: z.uuid().optional(),
 })
 

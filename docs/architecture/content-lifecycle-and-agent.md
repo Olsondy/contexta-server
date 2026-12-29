@@ -230,6 +230,7 @@ Agent 结构归代码所有，运营人员只编辑文案（[ADR 0046](../decisi
 
 ### 模型服务
 
+- 长度限制只放在用户输入入口：单条消息上限由 [agent-message-limit.ts](../../src/modules/content/generation/agent-message-limit.ts) 定义，前后端共用；超出时 Composer 就地提示并禁止发送或排队，保留原文，不截断。模型引用的用户原文不设长度上限，只有 suggestion 的推荐依据有上限。
 - 对话在 Composer 中逐轮选择模型：已有会话沿用最近一轮，新会话沿用操作人最近使用的模型，不可选时取第一个。内容生成使用确认时冻结的独立快照。
 - 移除单个模型由 `removeProviderModel` 追加一个不含该模型的供应商版本，旧版本与引用保留；重新登记相同 Model ID 会得到新的模型身份。配置记录只展示这次删除，不展示内部复制（[governance-audit.ts](../../src/modules/content/generation/governance-audit.ts)），原始审计行不变。
 - 模型厂商页的数据与组合见[模型厂商](../design/UI_DESIGN.md#模型厂商)。

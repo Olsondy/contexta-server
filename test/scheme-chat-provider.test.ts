@@ -481,6 +481,28 @@ describe('AI SDK scheme Chat Agent Provider', () => {
     expect(repairOptions.messages[0]?.content).not.toContain('结合雅思词汇 Rubric 做一个方案')
   })
 
+  it('accepts a long quoted word list without a repair and keeps every word', async () => {
+    const targetWords = Array.from({ length: 240 }, (_, index) => `vocabulary${index}`)
+    const output = JSON.parse(analysis({ facts: { targetWords } }))
+    output.factObservations[0].sourceText = targetWords.join(', ')
+    expect(output.factObservations[0].sourceText.length).toBeGreaterThan(1_000)
+    streamTextMock.mockReturnValueOnce(
+      sdkResult({
+        text: JSON.stringify(output),
+        id: 'long-quote',
+        inputTokens: 1,
+        outputTokens: 1,
+      }),
+    )
+
+    const result = await anthropicProvider().analyze(providerInput('使用指定单词'), {
+      execute: vi.fn(async () => ({})),
+    })
+
+    expect(streamTextMock).toHaveBeenCalledTimes(1)
+    expect(result.analysis.facts.targetWords).toEqual(targetWords)
+  })
+
   it('opens and completes one stable Provider Call for every AI SDK tool-loop request', async () => {
     const lifecycle: string[] = []
     streamTextMock.mockImplementation((rawOptions: unknown) => {

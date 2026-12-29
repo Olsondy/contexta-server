@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tts_provider import kokoro_phonetics
+from tts_provider import kokoro_phonetics, kokoro_spoken_text
 from tts_provider.config import SERVICE_ROOT
 from tts_provider.engines import GenerationLimitError
 from tts_provider.model_files import MANIFEST_NAME as MODEL_MANIFEST_NAME
@@ -73,8 +73,10 @@ def load_voice_packs(
     directory: Path, model_version: str, voice_ids: list[str]
 ) -> tuple[dict[str, bytes], dict[str, str]]:
     model_files = json.loads((directory / MODEL_MANIFEST_NAME).read_text(encoding="utf-8"))["files"]
-    rules = Path(kokoro_phonetics.__file__).read_text(encoding="utf-8")
-    rules_version = hashlib.sha256(rules.encode()).hexdigest()
+    rule_versions = tuple(
+        hashlib.sha256(Path(module.__file__).read_text(encoding="utf-8").encode()).hexdigest()
+        for module in (kokoro_phonetics, kokoro_spoken_text)
+    )
     settings = (
         LEAD_INS,
         WORD_SPEED,
@@ -109,7 +111,7 @@ def load_voice_packs(
             raise ValueError(f"Kokoro voice pack integrity check failed: {voice_id}")
         packs[voice_id] = data
         versions[voice_id] = hashlib.sha256(
-            json.dumps((model_version, voice_id, digest, rules_version, settings)).encode()
+            json.dumps((model_version, voice_id, digest, rule_versions, settings)).encode()
         ).hexdigest()[:16]
     return packs, versions
 
@@ -287,9 +289,11 @@ class KokoroEngine:
         # The current caller sends an unpunctuated title on its own line.
         title = ""
         if len(paragraphs) > 1 and not TITLE_END.search(paragraphs[0]):
-            title = paragraphs.pop(0) + "."
+            title = kokoro_spoken_text.normalize_reading(paragraphs.pop(0))
+            if not TITLE_END.search(title):
+                title += "."
         for index, paragraph in enumerate(paragraphs):
-            parts = _split_after(paragraph, SENTENCE_END)
+            parts = _split_after(kokoro_spoken_text.normalize_reading(paragraph), SENTENCE_END)
             pending_text, pending_phones = "", ""
             pause = PARAGRAPH_PAUSE if index else 0.0
             if index == 0 and title:

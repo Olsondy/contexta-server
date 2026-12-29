@@ -33,6 +33,14 @@ qwen = [
   "torch==2.9.1",
   "torchaudio==2.9.1",
 ]
+kokoro = [
+  "kokoro==0.9.4",
+  "misaki[en]==0.9.4",
+  "spacy>=3.8,<3.9",
+  "transformers>=4.57,<5",
+  "modelscope>=1.22,<2",
+  "torch==2.9.1",
+]
 test = ["pytest>=8,<10", "httpx>=0.28,<1", "ruff>=0.11,<1"]
 
 [project.scripts]
@@ -47,7 +55,7 @@ contexta-tts-fill-package = "tts_provider.package:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-tts_provider = ["samples/*.txt"]
+tts_provider = ["samples/*.txt", "kokoro-pronunciations.tsv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

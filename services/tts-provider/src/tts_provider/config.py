@@ -8,9 +8,10 @@ SERVICE_ROOT = Path(__file__).resolve().parents[2]
 CACHE_ROOT = Path.home() / ".cache" / "contexta-tts"
 DEFAULT_VOXCPM_MODEL_DIR = CACHE_ROOT / "models" / "VoxCPM2"
 DEFAULT_QWEN_MODEL_ROOT_DIR = CACHE_ROOT / "models" / "Qwen3-TTS"
+DEFAULT_KOKORO_MODEL_DIR = CACHE_ROOT / "models" / "Kokoro-82M"
 DEFAULT_VOICE_DIR = CACHE_ROOT / "voices"
 
-Engine = Literal["voxcpm2", "qwen3"]
+Engine = Literal["voxcpm2", "qwen3", "kokoro"]
 
 # Directory names match the ModelScope repositories so existing downloads can be adopted.
 QWEN_CUSTOM_VOICE = "Qwen3-TTS-12Hz-1.7B-CustomVoice"
@@ -27,12 +28,13 @@ class ModelSettings(BaseSettings):
     engine: Engine = "qwen3"
     voxcpm_model_dir: Path = DEFAULT_VOXCPM_MODEL_DIR
     qwen_model_root_dir: Path = DEFAULT_QWEN_MODEL_ROOT_DIR
+    kokoro_model_dir: Path = DEFAULT_KOKORO_MODEL_DIR
     voice_dir: Path = DEFAULT_VOICE_DIR
     # Comma-separated voice IDs to serve. Empty serves every voice of the engine;
     # naming fewer keeps the models only the others need out of GPU memory.
     voices: str = ""
 
-    @field_validator("voxcpm_model_dir", "qwen_model_root_dir", "voice_dir")
+    @field_validator("voxcpm_model_dir", "qwen_model_root_dir", "kokoro_model_dir", "voice_dir")
     @classmethod
     def resolve_directory(cls, value: Path) -> Path:
         return (value if value.is_absolute() else SERVICE_ROOT / value).resolve()
@@ -64,6 +66,8 @@ class ModelSettings(BaseSettings):
             if not all(presets):
                 directories.append(self.qwen_model_root_dir / QWEN_BASE)
             return directories
+        if self.engine == "kokoro":
+            return [self.kokoro_model_dir]
         return [self.voxcpm_model_dir]
 
 

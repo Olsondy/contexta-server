@@ -5,7 +5,7 @@ from pathlib import Path
 MANIFEST_NAME = "provider-model.json"
 
 
-def inventory(directory: Path) -> dict[str, str]:
+def inventory(directory: Path, *, required: tuple[str, ...] = ()) -> dict[str, str]:
     result = {}
     for path in sorted(directory.rglob("*")):
         relative = path.relative_to(directory)
@@ -24,6 +24,8 @@ def inventory(directory: Path) -> dict[str, str]:
         name.endswith((".safetensors", ".bin", ".pt", ".pth")) for name in result
     ):
         raise ValueError("Model configuration or weights are missing")
+    if missing := sorted(set(required) - result.keys()):
+        raise ValueError(f"Missing model files: {', '.join(missing)}")
     return result
 
 
@@ -31,9 +33,9 @@ def inventory_digest(files: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-def verify_model(directory: Path) -> str:
+def verify_model(directory: Path, *, required: tuple[str, ...] = ()) -> str:
     manifest = json.loads((directory / MANIFEST_NAME).read_text(encoding="utf-8"))
-    files = inventory(directory)
+    files = inventory(directory, required=required)
     if files != manifest["files"] or inventory_digest(files) != manifest["sha256"]:
         raise ValueError("Model inventory mismatch; use a new download directory")
     return manifest["sha256"]

@@ -139,4 +139,8 @@ class QwenEngine:
 
 
 def load_engine(config: dict, references: dict[str, VoiceReference]):
+    if config["engine"] == "kokoro":
+        from tts_provider.kokoro import KokoroEngine
+
+        return KokoroEngine(config)
     return (QwenEngine if config["engine"] == "qwen3" else VoxCpmEngine)(config, references)

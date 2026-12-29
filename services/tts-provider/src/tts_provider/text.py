@@ -17,13 +17,17 @@ def _prepare_line(value: str) -> str:
 _LONE_WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
 
 
+def is_lone_word(text: str) -> bool:
+    return _LONE_WORD.fullmatch(text) is not None
+
+
 def _as_utterance(line: str) -> str:
     # A bare lowercase word gives the model no context, and it misreads some of
     # them: "thank" came out as "tank", and "think", "thank." and "think." lost
     # their final consonant. Written as a one-word sentence, "Thank.", the same
     # words are read correctly. Case does not select between words here ("polish." and "Polish."
     # sound alike), so capitalizing costs nothing. See the README's known issues.
-    if not _LONE_WORD.fullmatch(line):
+    if not is_lone_word(line):
         return line
     return (line.capitalize() if line.islower() else line) + "."
 

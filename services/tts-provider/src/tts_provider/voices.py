@@ -32,8 +32,6 @@ class VoiceReference:
 
 # Voice design only. References are synthesized from these descriptions on the GPU
 # host; no person names, uploaded recordings or cloning of an identifiable speaker.
-# American English only: these models keep American word pronunciations even when
-# the designed voice has a British accent, so no British voice is registered.
 VOICES = {
     "en-us-neutral-v1": Voice(
         "English US neutral",
@@ -68,6 +66,20 @@ VOICES = {
         "qwen3",
         language="Chinese",
         served_by_default=False,
+    ),
+    "kokoro-en-us-adam-v1": Voice(
+        "English US Adam",
+        "american",
+        "Kokoro preset: American male voice for words and readings",
+        "kokoro",
+        preset_speaker="am_adam",
+    ),
+    "kokoro-en-gb-emma-v1": Voice(
+        "English UK Emma",
+        "british",
+        "Kokoro preset: British female voice for words",
+        "kokoro",
+        preset_speaker="bf_emma",
     ),
 }
 

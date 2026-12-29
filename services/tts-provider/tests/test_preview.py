@@ -85,7 +85,7 @@ def test_cli_reads_utf8_text_and_applies_single_run_overrides(tmp_path, monkeypa
     source.write_text("Evidence matters.\nRead carefully.", encoding="utf-8-sig")
     captured = {}
 
-    def capture(text, voices, settings, output_root, *, whole):
+    def capture(text, voices, settings, output_root, *, whole, take):
         captured.update(
             text=text, voices=voices, settings=settings, output=output_root, whole=whole
         )

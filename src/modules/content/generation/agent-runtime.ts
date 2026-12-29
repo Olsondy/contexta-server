@@ -13,6 +13,7 @@ import {
   agentToolNamesByMode,
   agentWorkModes,
 } from './agent-contracts'
+import { AGENT_MESSAGE_MAX_LENGTH } from './agent-message-limit'
 import { type AgentQueryResult, agentQueryResultSchema } from './agent-query-result'
 import { type AgentTurnPresentation, agentTurnStageSchema } from './agent-turn-presentation'
 
@@ -25,7 +26,7 @@ export const agentRuntimeRequestSchema = z.strictObject({
   conversationId: z.uuid(),
   mode: z.enum(agentWorkModes),
   messageId: z.uuid(),
-  text: z.string().trim().min(1).max(20_000),
+  text: z.string().trim().min(1).max(AGENT_MESSAGE_MAX_LENGTH),
 })
 
 export const agentRuntimeEventSchema = z.discriminatedUnion('type', [

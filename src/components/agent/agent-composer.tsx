@@ -1,8 +1,9 @@
 'use client'
 
 import { ArrowUp, ListPlus, Square, X } from 'lucide-react'
-import type { KeyboardEvent, ReactNode, Ref } from 'react'
+import { type KeyboardEvent, type ReactNode, type Ref, useId } from 'react'
 import { Button } from '@/components/ui/button'
+import { AGENT_MESSAGE_MAX_LENGTH } from '@/modules/content/generation/agent-message-limit'
 
 /** Selectively adapted from AICSS PromptInput; Contexta injects only governed controls. */
 export function AgentComposer({
@@ -41,12 +42,17 @@ export function AgentComposer({
   suggestions?: { label: string; prompt: string }[]
   onSelectSuggestion?: (prompt: string) => void
 }) {
-  const canQueue = Boolean(onQueue) && busy && !stopping && !disabled && Boolean(value.trim())
+  const lengthErrorId = useId()
+  // A queued message is sent together with what is typed after it, so both count.
+  const messageLength = (busy && queued ? `${queued}\n${value.trim()}` : value.trim()).length
+  const tooLong = Boolean(value.trim()) && messageLength > AGENT_MESSAGE_MAX_LENGTH
+  const canSend = !disabled && !tooLong && Boolean(value.trim())
+  const canQueue = Boolean(onQueue) && busy && !stopping && canSend
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
-    if (!value.trim() || disabled) return
+    if (!canSend) return
     if (!busy) onSend()
     else if (canQueue) onQueue?.()
   }
@@ -106,10 +112,19 @@ export function AgentComposer({
           onKeyDown={onKeyDown}
           disabled={disabled}
           aria-label={ariaLabel}
+          aria-invalid={tooLong || undefined}
+          aria-describedby={tooLong ? lengthErrorId : undefined}
           placeholder={placeholder}
           rows={2}
           className="min-h-16 max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent px-5 pt-4 pb-1 text-base leading-7 text-foreground placeholder:text-muted-foreground outline-none ring-0 focus:ring-0"
         />
+        {tooLong ? (
+          <p id={lengthErrorId} role="alert" className="px-5 pt-1 text-sm text-destructive">
+            最多 {AGENT_MESSAGE_MAX_LENGTH.toLocaleString('en-US')} 字，已超出{' '}
+            {(messageLength - AGENT_MESSAGE_MAX_LENGTH).toLocaleString('en-US')}{' '}
+            字，请精简或分批发送
+          </p>
+        ) : null}
         {/* The conversation avatar sits at the left end of this row. */}
         <div className="flex min-h-11 items-center justify-between gap-3 pt-1 pr-3 pb-3 pl-14">
           <div className="min-w-0 max-w-full shrink overflow-hidden">{controls}</div>
@@ -148,7 +163,7 @@ export function AgentComposer({
               size="icon-lg"
               className="shrink-0 rounded-full"
               onClick={onSend}
-              disabled={disabled || !value.trim()}
+              disabled={!canSend}
               aria-label="发送消息"
               title="发送"
             >

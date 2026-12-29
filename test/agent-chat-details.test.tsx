@@ -15,6 +15,7 @@ import {
   conversationTurnMarkerScale,
   conversationTurnPreview,
 } from '@/components/agent/conversation-turn-navigator'
+import { AGENT_MESSAGE_MAX_LENGTH } from '@/modules/content/generation/agent-message-limit'
 import type { AgentTurnStage } from '@/modules/content/generation/agent-turn-presentation'
 
 describe('content assistant chat details', () => {
@@ -195,6 +196,31 @@ describe('content assistant chat details', () => {
     expect(html).toContain('title="发送"')
     expect(html).not.toContain('只采用你确认的信息')
     expect(html.match(/<button/g)).toHaveLength(1)
+  })
+
+  it('keeps an overlong message in the input and blocks sending until it is shortened', () => {
+    const render = (props: Partial<Parameters<typeof AgentComposer>[0]>) =>
+      renderToStaticMarkup(
+        <AgentComposer
+          value=""
+          onChange={vi.fn()}
+          onSend={vi.fn()}
+          onQueue={vi.fn()}
+          onCancel={vi.fn()}
+          busy={false}
+          {...props}
+        />,
+      )
+    const longest = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH)
+
+    expect(render({ value: longest })).not.toContain('role="alert"')
+    const overlong = render({ value: `${longest}bc` })
+    expect(overlong).toContain('已超出 2 字')
+    expect(overlong).toMatch(/<button[^>]*disabled=""[^>]*aria-label="发送消息"/)
+    // The queued message is merged with the typed one before it is sent.
+    const queued = render({ value: 'b', queued: longest, busy: true })
+    expect(queued).toContain('已超出 2 字')
+    expect(queued).not.toContain('aria-label="本轮回复结束后发送"')
   })
 
   it('offers to queue the next message while a reply is running and shows it until sent', () => {

@@ -39,7 +39,7 @@ export async function readPublishingSummary(
   const rows = await sql<Member[]>`
     with recursive latest as (
       select distinct on (word_id,purpose_id,theme_id) id,word_id,purpose_id,theme_id,status,content_hash,
-        source_revision_id,generation_run_id,approved_generation_scheme_id
+        source_revision_id,generation_run_id,creation_method,approved_generation_scheme_id
       from word_revisions order by word_id,purpose_id,theme_id,revision_number desc
     ), origins as (
       select id as root,id,source_revision_id,generation_run_id, array[id] as visited from latest
@@ -61,7 +61,7 @@ export async function readPublishingSummary(
       (w.archived_at is not null) as "wordArchived",
       i.word_revision_id as before,l.id as latest,
       (l.status='approved' and w.archived_at is null and l.content_hash is not null
-        and l.approved_generation_scheme_id is not null
+        and (l.creation_method <> 'agent' or l.approved_generation_scheme_id is not null)
         and (${environment} <> 'production' or not exists (
           select 1 from origins o join generation_provider_calls c on c.generation_run_id=o.generation_run_id
           where o.root=l.id and c.provider='mock'

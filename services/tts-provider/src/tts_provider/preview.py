@@ -1,4 +1,4 @@
-"""Offline listening comparisons of registered Qwen CustomVoice presets."""
+"""Offline listening comparisons of registered Qwen presets and Kokoro voices."""
 
 import argparse
 import json
@@ -8,7 +8,8 @@ from datetime import datetime
 from pathlib import Path
 
 from tts_provider.config import QWEN_CUSTOM_VOICE, InferenceSettings
-from tts_provider.engines import QwenEngine
+from tts_provider.engines import GenerationLimitError, QwenEngine
+from tts_provider.kokoro import MODEL_REPO, KokoroEngine
 from tts_provider.samples import SAMPLES, sample_text
 from tts_provider.synthesis import (
     CHUNK_PAUSE_SECONDS,
@@ -17,7 +18,7 @@ from tts_provider.synthesis import (
     synthesize,
 )
 from tts_provider.text import prepare_text
-from tts_provider.voices import VOICES, preset_version
+from tts_provider.voices import VOICES, default_voices, preset_version
 
 PRESET_VOICES = [
     voice_id
@@ -33,10 +34,15 @@ def generate(
     output_root: Path,
     *,
     whole: bool = False,
+    take: int = 0,
 ) -> Path:
-    if not voice_ids or any(voice_id not in PRESET_VOICES for voice_id in voice_ids):
-        raise ValueError("Choose registered Qwen preset voices")
-    prepared = prepare_text(text)
+    kokoro = settings.engine == "kokoro"
+    available = default_voices("kokoro") if kokoro else PRESET_VOICES
+    if not voice_ids or any(voice_id not in available for voice_id in voice_ids):
+        raise ValueError("Choose registered preset voices for the preview engine")
+    if kokoro and whole:
+        raise ValueError("Kokoro previews always use the service's phoneme grouping")
+    prepared = text.strip() if kokoro else prepare_text(text)
     if not prepared or len(text) > settings.max_text_characters:
         raise ValueError("Preview text is empty or exceeds TTS_MAX_TEXT_CHARACTERS")
     import numpy as np
@@ -44,36 +50,51 @@ def generate(
     import torch
 
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is unavailable; use the Qwen Conda environment on a GPU host")
+        raise RuntimeError("CUDA is unavailable; activate the preview engine's Conda environment")
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     started = time.perf_counter()
     # A preview loads what its own voices need, whatever the service is set to serve.
-    engine = QwenEngine({**settings.model_dump(), "voices": voice_ids}, {}, preset_only=True)
+    config = {**settings.model_dump(), "voices": voice_ids}
+    if kokoro:
+        engine = KokoroEngine(config)
+        details = {
+            "model": MODEL_REPO,
+            "model_dir": str(settings.kokoro_model_dir),
+            "take": take,
+        }
+        prefix = "kokoro"
+    else:
+        engine = QwenEngine(config, {}, preset_only=True)
+        sampling = {**engine.custom_voice.generate_defaults, **engine.sampling}
+        # The length cap is text-dependent and recorded for each chunk below.
+        sampling.pop("max_new_tokens", None)
+        details = {
+            "model": QWEN_CUSTOM_VOICE,
+            "model_dir": str(settings.qwen_model_root_dir / QWEN_CUSTOM_VOICE),
+            "chunk_characters": settings.chunk_characters,
+            "chunk_pause_seconds": CHUNK_PAUSE_SECONDS,
+            "paragraph_pause_seconds": PARAGRAPH_PAUSE_SECONDS,
+            "seed": settings.seed + take,
+            "qwen_temperature": settings.qwen_temperature,
+            "sampling": sampling,
+        }
+        prefix = "qwen"
     model_load_seconds = round(time.perf_counter() - started, 3)
-    sampling = {**engine.custom_voice.generate_defaults, **engine.sampling}
-    # The length cap is text-dependent and recorded for each chunk below.
-    sampling.pop("max_new_tokens", None)
-    output_dir = output_root / f"qwen-preview-{datetime.now():%Y%m%d-%H%M%S-%f}"
+    output_dir = output_root / f"{prefix}-preview-{datetime.now():%Y%m%d-%H%M%S-%f}"
     output_dir.mkdir(parents=True, exist_ok=False)
     manifest = {
-        "model": QWEN_CUSTOM_VOICE,
-        "model_dir": str(settings.qwen_model_root_dir / QWEN_CUSTOM_VOICE),
+        **details,
         "model_version": engine.model_version,
         "model_load_seconds": model_load_seconds,
         "text": text,
         "prepared_text": prepared,
         "mode": "whole" if whole else "chunked",
-        "chunk_characters": settings.chunk_characters,
-        "chunk_pause_seconds": CHUNK_PAUSE_SECONDS,
-        "paragraph_pause_seconds": PARAGRAPH_PAUSE_SECONDS,
-        "seed": settings.seed,
-        "qwen_temperature": settings.qwen_temperature,
-        "sampling": sampling,
         "tests": [],
     }
     print(f"Output directory: {output_dir}", flush=True)
-    print(f"Seed: {settings.seed}; sampling: {sampling}", flush=True)
+    if not kokoro:
+        print(f"Seed: {details['seed']}; sampling: {details['sampling']}", flush=True)
     for voice_id in voice_ids:
         started = time.perf_counter()
         print(f"Generating {voice_id}", flush=True)
@@ -88,9 +109,14 @@ def generate(
                 chunk_characters=settings.chunk_characters,
                 max_audio_seconds=settings.max_audio_seconds,
                 whole=whole,
+                take=take,
             )
         except AudioDurationError:
             raise ValueError(f"Audio exceeds TTS_MAX_AUDIO_SECONDS: {voice_id}") from None
+        except GenerationLimitError:
+            if not kokoro:
+                raise
+            raise ValueError("Preview text exceeds the Kokoro phoneme limit") from None
         waveform = result_audio.waveform
         sample_rate = result_audio.sample_rate
         if sample_rate <= 0 or not np.isfinite(waveform).all() or not np.any(waveform):
@@ -98,17 +124,19 @@ def generate(
         chunk_results = [
             {
                 "text": chunk.text,
-                "max_new_tokens": engine.token_cap(chunk.text),
                 "duration_seconds": round(chunk.samples / sample_rate, 3),
             }
             for chunk in result_audio.chunks
         ]
+        if not kokoro:
+            for chunk in chunk_results:
+                chunk["max_new_tokens"] = engine.token_cap(chunk["text"])
         target = output_dir / f"{voice_id}.wav"
         sf.write(target, waveform, sample_rate, subtype="PCM_16")
         voice = VOICES[voice_id]
         result = {
             "voice_id": voice_id,
-            "voice_version": preset_version(voice),
+            "voice_version": engine.voice_versions[voice_id] if kokoro else preset_version(voice),
             "speaker": voice.preset_speaker,
             "instruct": voice.preset_instruct,
             "path": str(target),
@@ -134,7 +162,9 @@ def main() -> None:
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--sample", choices=SAMPLES, default="long")
     source.add_argument("--text-file", type=Path, help="Read custom UTF-8 text")
-    parser.add_argument("--voices", choices=PRESET_VOICES, nargs="+", default=PRESET_VOICES)
+    parser.add_argument("--engine", choices=("qwen3", "kokoro"))
+    parser.add_argument("--voices", choices=PRESET_VOICES + default_voices("kokoro"), nargs="+")
+    parser.add_argument("--take", type=int, default=0)
     parser.add_argument(
         "--output-dir", type=Path, help="Parent directory for each new preview batch"
     )
@@ -143,7 +173,9 @@ def main() -> None:
     parser.add_argument("--chunk-characters", type=int)
     parser.add_argument("--whole", action="store_true", help="Synthesize without service chunking")
     args = parser.parse_args()
-    overrides = {"engine": "qwen3"}
+    if not 0 <= args.take <= 1_000_000:
+        parser.error("--take must be between 0 and 1000000")
+    overrides = {}
     for field, value in (
         ("seed", args.seed),
         ("qwen_temperature", args.temperature),
@@ -153,6 +185,9 @@ def main() -> None:
             overrides[field] = value
     try:
         settings = InferenceSettings(**overrides)
+        selected = args.engine or ("kokoro" if settings.engine == "kokoro" else "qwen3")
+        settings = settings.model_copy(update={"engine": selected})
+        defaults = default_voices("kokoro") if selected == "kokoro" else PRESET_VOICES
         text = (
             args.text_file.read_text(encoding="utf-8-sig").strip()
             if args.text_file
@@ -160,10 +195,11 @@ def main() -> None:
         )
         generate(
             text,
-            list(dict.fromkeys(args.voices)),
+            list(dict.fromkeys(args.voices or defaults)),
             settings,
             args.output_dir or settings.voice_dir / "previews",
             whole=args.whole,
+            take=args.take,
         )
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"Preview failed: {error}\n")

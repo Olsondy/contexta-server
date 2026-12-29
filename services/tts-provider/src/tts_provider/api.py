@@ -24,6 +24,7 @@ class SpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=6000)
     voice: str = Field(min_length=1, max_length=80)
     format: Literal["mp3", "wav"] = "mp3"
+    phonetic: str | None = None
     # Which generation of this content the caller is asking for. The same text,
     # voice and take always give the same audio; another take gives another
     # result in the same voice. It never changes the voice itself.
@@ -147,7 +148,7 @@ def create_app(settings: Settings, runtime: Runtime | None = None) -> FastAPI:
         if len(payload.text) > settings.max_text_characters:
             return failure(request, "TEXT_TOO_LONG", 422)
         started = time.monotonic()
-        task = engine.submit(payload.model_dump())
+        task = engine.submit(payload.model_dump(exclude_none=True))
         # A client disconnect does not release the running model's execution slot.
         # The independent task finishes or its deadline kills the model process.
         try:

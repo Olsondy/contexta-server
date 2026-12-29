@@ -7,7 +7,7 @@ from tts_provider.samples import SAMPLES, sample_text
 from tts_provider.voices import VOICES, install_reference
 
 # Preset voices ship with their model and need no reference.
-DESIGNABLE = sorted(voice_id for voice_id, voice in VOICES.items() if not voice.preset_speaker)
+DESIGNABLE = sorted(voice_id for voice_id, voice in VOICES.items() if voice.needs_reference)
 
 
 def _voxcpm_designer(settings: ModelSettings):

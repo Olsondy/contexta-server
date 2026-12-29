@@ -7,6 +7,7 @@ def main() -> None:
     import torch
 
     from tts_provider.config import Settings
+    from tts_provider.kokoro import REQUIRED_FILES, load_voice_packs, require_spacy_model
     from tts_provider.model_files import verify_model
     from tts_provider.voices import load_references, voice_versions
 
@@ -31,18 +32,28 @@ def main() -> None:
     if torch.cuda.is_available():
         result["gpu"] = torch.cuda.get_device_name(0)
         result["vramGiB"] = round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 2)
+    kokoro = settings.engine == "kokoro"
+    required = REQUIRED_FILES if kokoro else ()
     try:
-        result["modelVersions"] = [verify_model(path) for path in model_dirs]
+        result["modelVersions"] = [verify_model(path, required=required) for path in model_dirs]
         result["modelVerified"] = True
     except Exception:
         result["modelError"] = "MODEL_INTEGRITY_FAILED"
     try:
         served = settings.serving_voices()
-        references = load_references(settings.voice_dir, settings.engine, served)
-        result["voiceVersions"] = voice_versions(settings.engine, references, served)
+        if kokoro:
+            require_spacy_model()
+            if not result["modelVerified"]:
+                raise ValueError("Kokoro model integrity check failed")
+            _, result["voiceVersions"] = load_voice_packs(
+                settings.kokoro_model_dir, result["modelVersions"][0], served
+            )
+        else:
+            references = load_references(settings.voice_dir, settings.engine, served)
+            result["voiceVersions"] = voice_versions(settings.engine, references, served)
         result["voicesVerified"] = True
     except Exception:
-        result["voiceError"] = "VOICE_REFERENCE_MISSING"
+        result["voiceError"] = "KOKORO_SETUP_INVALID" if kokoro else "VOICE_REFERENCE_MISSING"
     print(json.dumps(result, indent=2))
     if not (result["cudaAvailable"] and result["modelVerified"] and result["voicesVerified"]):
         raise SystemExit(1)

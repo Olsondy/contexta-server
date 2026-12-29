@@ -26,7 +26,9 @@ def test_chunks_are_seeded_alike_and_joined_with_a_pause(fake_torch):
     engine = FakeEngine(fake_torch)
     text = sample_text("long")
     expected = split_text(prepare_text(text), 280)
-    result = synthesize(engine, text, "voice", seed=7, chunk_characters=280, max_audio_seconds=60)
+    result = synthesize(
+        engine, text, "voice", seed=7, chunk_characters=280, max_audio_seconds=60, phonetic="❓"
+    )
     assert len(expected) > 1
     assert engine.calls == [(chunk, "voice", 7) for chunk in expected]
     assert [chunk.text for chunk in result.chunks] == expected

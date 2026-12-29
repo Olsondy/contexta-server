@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('voxcpm2', 'qwen3')][string]$Engine,
+    [ValidateSet('voxcpm2', 'qwen3', 'kokoro')][string]$Engine,
     [string]$EnvironmentName
 )
 $ErrorActionPreference = 'Stop'
@@ -17,7 +17,11 @@ if ($Engine) {
     $Engine = if ($setting) { $setting.Matches[0].Groups[1].Value.Trim([char[]]"'`"") } else { 'qwen3' }
 }
 if (-not $EnvironmentName) {
-    $EnvironmentName = if ($Engine -eq 'voxcpm2') { 'contexta-tts' } else { 'contexta-tts-qwen' }
+    $EnvironmentName = switch ($Engine) {
+        'voxcpm2' { 'contexta-tts' }
+        'kokoro' { 'contexta-tts-kokoro' }
+        default { 'contexta-tts-qwen' }
+    }
 }
 Push-Location -LiteralPath $servicePath
 try {

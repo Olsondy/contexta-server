@@ -26,6 +26,8 @@ def _run(connection: Connection, config: dict) -> None:
 
         from tts_provider.audio import encode_audio
         from tts_provider.engines import GenerationLimitError, load_engine
+        from tts_provider.kokoro import UnpronounceableTextError
+        from tts_provider.kokoro_phonetics import InvalidPhoneticError
         from tts_provider.synthesis import AudioDurationError, synthesize
         from tts_provider.voices import load_references, voice_versions
 
@@ -40,21 +42,26 @@ def _run(connection: Connection, config: dict) -> None:
             connection.send(_failure("VOICE_REFERENCE_MISSING", error))
             return
         engine = load_engine(config, references)
-        versions = voice_versions(config["engine"], references, config["voices"])
+        versions = (
+            engine.voice_versions
+            if config["engine"] == "kokoro"
+            else voice_versions(config["engine"], references, config["voices"])
+        )
 
-        def speak(text: str, voice_id: str, take: int = 0):
+        def speak(text: str, voice_id: str, take: int = 0, phonetic: str | None = None):
             return synthesize(
                 engine,
                 text,
                 voice_id,
-                # A different seed is how this service produces another take.
-                seed=config["seed"] + take,
+                seed=config["seed"],
+                take=take,
+                phonetic=phonetic,
                 chunk_characters=config["chunk_characters"],
                 max_audio_seconds=config["max_audio_seconds"],
             )
 
         for voice_id in versions:
-            speak("Ready.", voice_id)
+            speak("Ready" if config["engine"] == "kokoro" else "Ready.", voice_id)
         connection.send(
             {
                 "ready": True,
@@ -74,7 +81,9 @@ def _run(connection: Connection, config: dict) -> None:
         except (EOFError, OSError):
             return
         try:
-            result = speak(request["text"], request["voice"], request.get("take", 0))
+            result = speak(
+                request["text"], request["voice"], request.get("take", 0), request.get("phonetic")
+            )
             audio = encode_audio(
                 result.waveform,
                 result.sample_rate,
@@ -90,6 +99,10 @@ def _run(connection: Connection, config: dict) -> None:
                     "durationMs": round(len(result.waveform) / result.sample_rate * 1000),
                 }
             )
+        except InvalidPhoneticError:
+            connection.send({"error": "INVALID_PHONETIC"})
+        except UnpronounceableTextError:
+            connection.send({"error": "INVALID_REQUEST"})
         except AudioDurationError:
             connection.send({"error": "AUDIO_DURATION_INVALID"})
         except GenerationLimitError:

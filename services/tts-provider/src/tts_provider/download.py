@@ -10,11 +10,13 @@ from tts_provider.config import (
     QWEN_VOICE_DESIGN,
     ModelSettings,
 )
+from tts_provider.kokoro import MODEL_REPO, REQUIRED_FILES
 from tts_provider.model_files import MANIFEST_NAME, inventory, inventory_digest, verify_model
 
 # CLI name -> ModelScope repository.
 MODELS = {
     "voxcpm2": "OpenBMB/VoxCPM2",
+    "kokoro": MODEL_REPO,
     "qwen3-custom-voice": f"Qwen/{QWEN_CUSTOM_VOICE}",
     "qwen3-base": f"Qwen/{QWEN_BASE}",
     "qwen3-voice-design": f"Qwen/{QWEN_VOICE_DESIGN}",
@@ -22,6 +24,7 @@ MODELS = {
 # Models fetched when --model is omitted: everything the configured engine uses.
 ENGINE_MODELS = {
     "voxcpm2": ["voxcpm2"],
+    "kokoro": ["kokoro"],
     "qwen3": ["qwen3-custom-voice", "qwen3-base", "qwen3-voice-design"],
 }
 
@@ -29,11 +32,13 @@ ENGINE_MODELS = {
 def target_directory(model: str, settings: ModelSettings) -> Path:
     if model == "voxcpm2":
         return settings.voxcpm_model_dir
+    if model == "kokoro":
+        return settings.kokoro_model_dir
     return settings.qwen_model_root_dir / MODELS[model].split("/")[1]
 
 
 def write_manifest(directory: Path, model: str, revision: str) -> str:
-    files = inventory(directory)
+    files = inventory(directory, required=REQUIRED_FILES if model == "kokoro" else ())
     manifest = {
         "model": MODELS[model],
         "source": "modelscope",
@@ -79,12 +84,13 @@ def main() -> None:
 
 
 def fetch(model: str, target: Path, revision: str, adopt: bool) -> None:
+    required = REQUIRED_FILES if model == "kokoro" else ()
     if target.exists():
         if adopt and not (target / MANIFEST_NAME).is_file():
             # The operator vouches for these files; later starts verify against them.
             print(f"Adopted model: {target} ({write_manifest(target, model, 'adopted')})")
             return
-        print(f"Existing verified model: {target} ({verify_model(target)})")
+        print(f"Existing verified model: {target} ({verify_model(target, required=required)})")
         return
     if adopt:
         raise SystemExit(f"Nothing to adopt; directory does not exist: {target}")
@@ -98,11 +104,13 @@ def fetch(model: str, target: Path, revision: str, adopt: bool) -> None:
     # No existing model is overwritten or recursively deleted.
     staging = target.with_name(f".{target.name}.download")
     staging.mkdir(parents=True, exist_ok=True)
+    file_filter = {"allow_patterns": list(required)} if required else {}
     snapshot_download(
         MODELS[model],
         revision=revision,
         local_dir=str(staging),
         cache_dir=str(staging / ".cache"),
+        **file_filter,
     )
     digest = write_manifest(staging, model, revision)
     staging.rename(target)

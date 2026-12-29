@@ -45,6 +45,7 @@ class Runtime:
                     "voices": self.settings.serving_voices(),
                     "voxcpm_model_dir": str(self.settings.voxcpm_model_dir),
                     "qwen_model_root_dir": str(self.settings.qwen_model_root_dir),
+                    "kokoro_model_dir": str(self.settings.kokoro_model_dir),
                     "voice_dir": str(self.settings.voice_dir),
                     "max_audio_seconds": self.settings.max_audio_seconds,
                     "chunk_characters": self.settings.chunk_characters,
@@ -121,7 +122,9 @@ class Runtime:
                 self.report(result)
                 if result.get("restart"):
                     self.ready = False
-                raise ProviderError(result["error"], 502)
+                code = result["error"]
+                status = 422 if code in {"INVALID_REQUEST", "INVALID_PHONETIC"} else 502
+                raise ProviderError(code, status)
             return result
         except (OSError, EOFError):
             self.ready = False

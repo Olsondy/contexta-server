@@ -4,6 +4,8 @@
 - 日期：2026-12-29
 - 关联：[ADR 0059](0059-co-locate-stateless-local-tts-provider.md)（本地 Provider 边界）、[ADR 0060](0060-use-designed-voice-references-and-serve-whole-passages.md)（音色与长文本）、[ADR 0061](0061-select-one-tts-engine-per-provider-process.md)（每个进程一个引擎）、[ADR 0062](0062-ship-american-english-audio-only-for-mvp.md)（口音范围）
 
+> 2026-12-30：Worker 选取音标的规则由 [ADR 0124](0124-share-word-audio-per-reading.md) 取代：音标在创建任务时按所选内容版本确定，并保存在任务条目上。
+
 ## 背景
 
 本地语音服务现有 VoxCPM2 和 Qwen3-TTS 两个引擎，都只登记了美音音色，没有可用的英音。[Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) 权重为 Apache-2.0，自带美音和英音音色，并支持直接指定音标。

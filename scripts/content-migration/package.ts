@@ -10,7 +10,7 @@ import { ContentMigrationError } from './failure'
  * objects under `objects/<objectKey>`. Rows keep the Drizzle (camelCase) column names of the
  * source database so the importer can map them back onto the same tables.
  */
-export const CONTENT_MIGRATION_SCHEMA_VERSION = 'content-migration-package.v4'
+export const CONTENT_MIGRATION_SCHEMA_VERSION = 'content-migration-package.v5'
 export const CONTENT_MIGRATION_MANIFEST = 'manifest.json'
 const OBJECTS_DIRECTORY = 'objects'
 
@@ -34,10 +34,15 @@ const audioEntry = z.object({
 })
 
 const pronunciationEntry = audioEntry.extend({
+  packageObjectKey: z
+    .string()
+    .regex(/^word-pronunciations\/[0-9a-f-]+\/(american|british)-[a-f0-9]{64}\.(mp3|wav)$/u)
+    .optional(),
   binding: z.looseObject({
     id: z.uuid(),
     wordId: z.uuid(),
     accent: z.enum(['american', 'british']),
+    phonetic: z.string().trim().min(1).max(20_000).nullable().optional(),
     sourceTextHash: z.string().regex(/^[a-f0-9]{64}$/u),
   }),
 })
@@ -75,7 +80,7 @@ const revisionEntry = z.object({
 })
 
 const manifestV4Schema = z.object({
-  schemaVersion: z.literal(CONTENT_MIGRATION_SCHEMA_VERSION),
+  schemaVersion: z.literal('content-migration-package.v4'),
   sourceEnvironment: z.string().min(1),
   exportedAt: z.iso.datetime(),
   contentThemes: z.array(
@@ -119,6 +124,19 @@ const manifestV4Schema = z.object({
   pronunciations: z.array(pronunciationEntry).optional(),
 })
 
+const manifestV5Schema = manifestV4Schema.extend({
+  schemaVersion: z.literal(CONTENT_MIGRATION_SCHEMA_VERSION),
+  pronunciations: z
+    .array(
+      pronunciationEntry
+        .extend({
+          binding: pronunciationEntry.shape.binding.required({ phonetic: true }),
+        })
+        .required({ packageObjectKey: true }),
+    )
+    .optional(),
+})
+
 const manifestV3Schema = manifestV4Schema.omit({ pronunciations: true }).extend({
   schemaVersion: z.literal('content-migration-package.v3'),
 })
@@ -130,23 +148,56 @@ const manifestV2Schema = manifestV3Schema.extend({
 })
 
 export const contentMigrationManifestSchema = z
-  .discriminatedUnion('schemaVersion', [manifestV4Schema, manifestV3Schema, manifestV2Schema])
-  .transform((manifest): z.infer<typeof manifestV4Schema> => {
-    if (manifest.schemaVersion === CONTENT_MIGRATION_SCHEMA_VERSION) return manifest
-    const { contentSources: _contentSources, ...content } = {
-      contentSources: undefined,
-      ...manifest,
-    }
-    return { ...content, schemaVersion: CONTENT_MIGRATION_SCHEMA_VERSION }
-  })
+  .discriminatedUnion('schemaVersion', [
+    manifestV5Schema,
+    manifestV4Schema,
+    manifestV3Schema,
+    manifestV2Schema,
+  ])
+  .transform(
+    (
+      manifest,
+    ): Omit<z.infer<typeof manifestV4Schema>, 'schemaVersion'> & {
+      schemaVersion: typeof CONTENT_MIGRATION_SCHEMA_VERSION
+    } => {
+      if (manifest.schemaVersion === CONTENT_MIGRATION_SCHEMA_VERSION) return manifest
+      if (manifest.schemaVersion === 'content-migration-package.v4') {
+        return {
+          ...manifest,
+          schemaVersion: CONTENT_MIGRATION_SCHEMA_VERSION,
+          pronunciations: manifest.pronunciations?.map(
+            ({ binding: { phonetic: _phonetic, ...binding }, asset }) => ({ binding, asset }),
+          ),
+        }
+      }
+      const { contentSources: _contentSources, ...content } = {
+        contentSources: undefined,
+        ...manifest,
+      }
+      return { ...content, schemaVersion: CONTENT_MIGRATION_SCHEMA_VERSION }
+    },
+  )
 
 export type ContentMigrationManifest = z.infer<typeof contentMigrationManifestSchema>
 export type ContentMigrationRevisionEntry = z.infer<typeof revisionEntry>
 export type ContentMigrationAudioEntry = z.infer<typeof audioEntry>
 export type ContentMigrationPronunciationEntry = z.infer<typeof pronunciationEntry>
 
-export function migrationAudioEntries(manifest: ContentMigrationManifest) {
-  return [...manifest.revisions.flatMap(({ audio }) => audio), ...(manifest.pronunciations ?? [])]
+export function migrationAudioObjects(manifest: ContentMigrationManifest) {
+  return [
+    ...manifest.revisions.flatMap(({ audio }) =>
+      audio.map(({ asset }) => ({
+        key: asset.objectKey,
+        size: asset.byteSize,
+        sha256: asset.sha256,
+      })),
+    ),
+    ...(manifest.pronunciations ?? []).map(({ asset, packageObjectKey }) => ({
+      key: packageObjectKey ?? asset.objectKey,
+      size: asset.byteSize,
+      sha256: asset.sha256,
+    })),
+  ]
 }
 
 export type LoadedContentMigrationPackage = {

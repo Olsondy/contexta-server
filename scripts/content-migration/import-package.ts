@@ -30,13 +30,17 @@ import type { RecipeTtsCapability } from '@/modules/content/generation/tts-capab
 import { loadReviewReadiness } from '@/modules/content/review-readiness'
 import { loadRevisionContentPackage } from '@/modules/content/revision-content-service'
 import { lockThemeName } from '@/modules/content/theme-name'
+import { readingKey } from '@/modules/content/tts/reading-key'
 import { extractTtsSourceInputs } from '@/modules/content/tts/source-inputs'
 import {
   appendWordPronunciation,
   loadCurrentPronunciations,
+  loadDefaultPronunciations,
   lockPronunciationWords,
   pronunciationAccent,
+  pronunciationReading,
   pronunciationSlot,
+  readingFacts,
 } from '@/modules/content/tts/word-pronunciation'
 import {
   pickRandomWordbookCoverPresetKey,
@@ -375,9 +379,15 @@ export async function importContentMigrationPackage(
       const currentPronunciations = new Map<string, ContentMigrationPronunciationEntry>()
       for (const pronunciation of manifest.pronunciations ?? []) {
         const { wordId, accent } = pronunciation.binding
-        currentPronunciations.set(`${wordId}:${accent}`, pronunciation)
+        const key =
+          pronunciation.binding.phonetic === undefined
+            ? 'default'
+            : readingKey(pronunciation.binding.phonetic)
+        currentPronunciations.set(`${wordId}:${accent}:${key}`, pronunciation)
       }
-      const packagedPronunciations = new Set(currentPronunciations.keys())
+      const packagedPronunciations = new Set(
+        (manifest.pronunciations ?? []).map(({ binding }) => `${binding.wordId}:${binding.accent}`),
+      )
       for (const { revision, audio: entries } of manifest.revisions) {
         for (const { binding, asset } of entries) {
           const accent = pronunciationAccent(binding.slotKey)
@@ -387,8 +397,9 @@ export async function importContentMigrationPackage(
             binding.sourceTextHash !== stableGenerationHash(lemmaOf(revision.wordId))
           )
             continue
-          const key = `${revision.wordId}:${accent}`
-          if (packagedPronunciations.has(key)) continue
+          const slot = `${revision.wordId}:${accent}`
+          if (packagedPronunciations.has(slot)) continue
+          const key = `${slot}:default`
           const previous = currentPronunciations.get(key)?.binding
           const order = `${binding.createdAt ?? ''}:${binding.id}`
           if (!previous || order > `${previous.createdAt ?? ''}:${previous.id}`) {
@@ -405,8 +416,22 @@ export async function importContentMigrationPackage(
           return wordId ? [{ wordId, entry }] : []
         })
         .sort((left, right) => left.wordId.localeCompare(right.wordId))
+      const defaults = await loadDefaultPronunciations(
+        [
+          ...new Set(
+            pronunciationImports.flatMap(({ wordId, entry }) =>
+              entry.binding.phonetic === undefined ? [wordId] : [],
+            ),
+          ),
+        ],
+        tx,
+      )
       for (const { wordId, entry } of pronunciationImports) {
-        await audio.bindPronunciation(wordId, entry)
+        const reading =
+          entry.binding.phonetic === undefined
+            ? pronunciationReading(defaults.get(wordId), entry.binding.accent)
+            : readingFacts(entry.binding.phonetic)
+        await audio.bindPronunciation(wordId, entry, reading)
       }
       await audio.finish()
 
@@ -928,7 +953,7 @@ function createAudioImporter(context: {
   let job: { id: string } | null = null
   let itemCount = 0
   const filledSlots: Array<
-    ({ revisionId: string } | { wordId: string }) & { slotInstanceKey: string }
+    ({ revisionId: string } | { wordId: string; readingKey: string }) & { slotInstanceKey: string }
   > = []
 
   async function ensureJob(): Promise<string> {
@@ -969,10 +994,11 @@ function createAudioImporter(context: {
   async function resolveAsset(
     entry: Pick<ContentMigrationAudioEntry, 'asset'>,
     importItemId: string,
+    packageObjectKey = entry.asset.objectKey,
   ): Promise<{ id: string; objectKey: string; sha256: string }> {
     const prepared = prepareMigrationAudio(
       entry.asset,
-      await input.package.readObject(entry.asset.objectKey),
+      await input.package.readObject(packageObjectKey),
     )
     const source = prepared.asset
     const [existing] = await tx
@@ -1037,7 +1063,10 @@ function createAudioImporter(context: {
             ...filledSlots.map((slot) =>
               and(
                 'wordId' in slot
-                  ? eq(ttsJobItems.wordId, slot.wordId)
+                  ? and(
+                      eq(ttsJobItems.wordId, slot.wordId),
+                      eq(ttsJobItems.readingKey, slot.readingKey),
+                    )
                   : eq(ttsJobItems.wordRevisionId, slot.revisionId),
                 eq(ttsJobItems.slotInstanceKey, slot.slotInstanceKey),
               ),
@@ -1173,7 +1202,11 @@ function createAudioImporter(context: {
       report.audio.bound += 1
       filledSlots.push({ revisionId, slotInstanceKey: entry.binding.slotInstanceKey })
     },
-    async bindPronunciation(wordId: string, entry: ContentMigrationPronunciationEntry) {
+    async bindPronunciation(
+      wordId: string,
+      entry: ContentMigrationPronunciationEntry,
+      reading: ReturnType<typeof readingFacts>,
+    ) {
       const [word] = await lockPronunciationWords([wordId], tx)
       if (
         !word ||
@@ -1185,7 +1218,7 @@ function createAudioImporter(context: {
       }
       const accent = entry.binding.accent
       const current = (await loadCurrentPronunciations([wordId], tx)).find(
-        ({ binding }) => binding.accent === accent,
+        ({ binding }) => binding.accent === accent && binding.readingKey === reading.readingKey,
       )
       if (current) {
         report.audio.slotOccupied += 1
@@ -1200,14 +1233,16 @@ function createAudioImporter(context: {
         ttsImportJobId: jobId,
         manifestItemId: entry.binding.id,
         wordId,
+        ...reading,
         slotInstanceKey,
         sourceTextHash,
         status: 'running',
       })
-      const asset = await resolveAsset(entry, importItemId)
+      const asset = await resolveAsset(entry, importItemId, entry.packageObjectKey)
       await appendWordPronunciation(tx, undefined, {
         wordId,
         accent,
+        ...reading,
         sourceTextHash,
         audioAssetId: asset.id,
         boundByTtsImportItemId: importItemId,
@@ -1226,7 +1261,7 @@ function createAudioImporter(context: {
         .where(eq(ttsImportItems.id, importItemId))
       itemCount += 1
       report.audio.bound += 1
-      filledSlots.push({ wordId, slotInstanceKey })
+      filledSlots.push({ wordId, slotInstanceKey, readingKey: reading.readingKey })
     },
     async finish(): Promise<void> {
       await cancelQueuedAudio()

@@ -418,3 +418,13 @@ COMMIT;
 
 新增列可空或带默认值，约束只放宽，旧版本代码不受影响；启动 v0.1.28 之前必须执行，否则读写模型服务和模型调用会因缺列失败。
 - production 目前是空库，正常执行全部迁移即可。
+
+## 补充：2026-12-30 合入按读音共用单词发音
+
+[ADR 0124](0124-share-word-audio-per-reading.md) 的读音字段、唯一索引和交换包约束并入 `0005_tts.sql`。`0005`–`0016` 快照中的受影响定义取自 Drizzle Kit 生成的临时 `0017` 快照。Drizzle Kit 已删除临时迁移、快照和日志条目。迁移链仍以 `0016_share_challenges` 结束，共 17 条。
+
+已应用 ADR 0117 结构的数据库，由对应环境的 migrator 在业务 schema 中执行一次 [`upgrade-word-pronunciation-readings.sql`](../../scripts/db/upgrade-word-pronunciation-readings.sql)。脚本在同一事务内新增字段，将现有绑定和任务条目回填到词条的默认读音，再更新约束和索引。既有资产、历史绑定和迁移账本保留。应用使用新字段前须完成升级。空库由基线直接建库。
+
+验证：`pnpm db:generate` 报告无 Schema 变化，`pnpm db:check` 通过。在 `contexta_test` 的隔离 schema 中，旧结构加升级脚本得到与新基线相同的目录定义，迁移账本逐条一致。测试还核对了回填前后的绑定历史，以及 SQL 和应用对示例音标生成的读音键。
+
+开发库 `contexta`、staging 和 production 均未执行本次升级。

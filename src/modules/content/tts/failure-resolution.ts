@@ -19,6 +19,7 @@ export function activeAudioForSlot(
     bindingMode: SQLWrapper
     expectedBindingVersion: SQLWrapper
     wordId: SQLWrapper
+    readingKey: SQLWrapper
     createdAt: SQLWrapper
   },
 ): SQL<boolean> {
@@ -40,6 +41,7 @@ export function activeAudioForSlot(
     join audio_assets asset on asset.id = binding.audio_asset_id
     left join revision_audio_bindings origin on origin.id = binding.backfilled_from_revision_binding_id
     where binding.word_id = ${wordId}
+      and binding.reading_key = ${item.readingKey}
       and binding.accent = case when ${slot} = 'word.pronunciation.us' then 'american' else 'british' end
       and binding.source_text_hash = ${textHash}
       and binding.status = 'active' and asset.object_deleted_at is null
@@ -65,6 +67,7 @@ export function slotRevoicedAfter(item: {
   textHash: SQLWrapper
   createdAt: SQLWrapper
   wordId?: SQLWrapper
+  readingKey?: SQLWrapper
 }): SQL<boolean> {
   const revision = sql<boolean>`exists (
     select 1 from revision_audio_bindings binding
@@ -75,11 +78,12 @@ export function slotRevoicedAfter(item: {
       and binding.created_at > ${item.createdAt}
       and binding.status = 'active' and asset.object_deleted_at is null
   )`
-  if (!item.wordId) return revision
+  if (!item.wordId || !item.readingKey) return revision
   return sql<boolean>`case when ${item.wordId} is null then ${revision} else exists (
     select 1 from word_pronunciation_bindings binding
     join audio_assets asset on asset.id = binding.audio_asset_id
     where binding.word_id = ${item.wordId}
+      and binding.reading_key = ${item.readingKey}
       and binding.accent = case when ${item.slot} = 'word.pronunciation.us' then 'american' else 'british' end
       and binding.source_text_hash <> ${item.textHash}
       and binding.created_at > ${item.createdAt}
@@ -104,6 +108,7 @@ export function resolvedFailedItems(jobId: SQLWrapper): SQL<boolean> {
             bindingMode: sql`failed.binding_mode`,
             expectedBindingVersion: sql`failed.expected_binding_version`,
             wordId: sql`failed.word_id`,
+            readingKey: sql`failed.reading_key`,
             createdAt: sql`failed.created_at`,
           },
         )}

@@ -18,7 +18,7 @@ afterEach(async () => {
 
 function manifest() {
   return {
-    schemaVersion: 'content-migration-package.v4',
+    schemaVersion: 'content-migration-package.v5',
     sourceEnvironment: 'local',
     exportedAt: new Date().toISOString(),
     contentThemes: [{ id: randomUUID(), name: 'Theme', normalizedName: 'theme' }],
@@ -31,12 +31,40 @@ function manifest() {
   }
 }
 
-it('accepts a source-free v4 manifest and rejects unsupported schema versions', () => {
+it('accepts a source-free v5 manifest and rejects unsupported schema versions', () => {
   const input = manifest()
   expect(contentMigrationManifestSchema.parse(input)).toEqual(input)
-  expect(contentMigrationManifestSchema.safeParse({ ...input, schemaVersion: 'v4' }).success).toBe(
+  expect(contentMigrationManifestSchema.safeParse({ ...input, schemaVersion: 'v5' }).success).toBe(
     false,
   )
+})
+
+it('accepts a v4 pronunciation without an explicit phonetic or archive path', () => {
+  const binding = {
+    id: randomUUID(),
+    wordId: randomUUID(),
+    accent: 'american',
+    sourceTextHash: 'a'.repeat(64),
+  }
+  const asset = {
+    id: randomUUID(),
+    objectKey: 'tts/old.mp3',
+    sha256: 'b'.repeat(64),
+    mimeType: 'audio/mpeg',
+    byteSize: 100,
+  }
+  const legacy = {
+    ...manifest(),
+    schemaVersion: 'content-migration-package.v4',
+    pronunciations: [{ binding, asset }],
+  }
+  expect(contentMigrationManifestSchema.parse(legacy).pronunciations).toEqual([{ binding, asset }])
+  expect(
+    contentMigrationManifestSchema.safeParse({
+      ...legacy,
+      schemaVersion: 'content-migration-package.v5',
+    }).success,
+  ).toBe(false)
 })
 
 it.each([randomUUID(), null, undefined])(

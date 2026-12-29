@@ -163,27 +163,29 @@ afterAll(async () => {
 })
 
 describe('bulk audio batches in the task center', () => {
-  it('sends the latest approved or populated draft phonetics for local word requests only', async () => {
-    const revisionValues = [
-      [first, 2, 'approved', '/previous-us/', '/previous-uk/'],
-      [first, 3, 'approved', '/pɚˈmɪt/', '/pəˈmɪt/'],
-      [first, 4, 'draft', '/different-us/', '/different-uk/'],
-      [second, 2, 'draft', '/older-us/', '/older-uk/'],
-      [second, 3, 'draft', '/kənˈtɛnt/', '/kənˈtent/'],
-      [second, 4, 'draft', null, null],
-    ] as const
-    const revisionFixtures = revisionValues.map(([base, number, status, us, uk]) => ({
-      id: randomUUID(),
-      base,
-      number,
-      status,
-      us,
-      uk,
-    }))
+  it('sends frozen item phonetics for local word requests only', async () => {
     const wordFixtures = [
-      { text: 'permit', slot: 'word.pronunciation.us', word: wordIds[0], accent: 'american' },
-      { text: 'permit', slot: 'word.pronunciation.uk', revision: first, accent: 'british' },
-      { text: 'content', slot: 'word.pronunciation.us', word: wordIds[1], accent: 'american' },
+      {
+        text: 'permit',
+        slot: 'word.pronunciation.us',
+        word: wordIds[0],
+        accent: 'american',
+        phonetic: '/pɚˈmɪt/',
+      },
+      {
+        text: 'permit',
+        slot: 'word.pronunciation.uk',
+        revision: first,
+        accent: 'british',
+        phonetic: '/pəˈmɪt/',
+      },
+      {
+        text: 'content',
+        slot: 'word.pronunciation.us',
+        word: wordIds[1],
+        accent: 'american',
+        phonetic: '/kənˈtɛnt/',
+      },
       { text: 'unseeded', slot: 'word.pronunciation.us', word: wordIds[2], accent: 'american' },
       { text: 'reading', slot: 'card.reading', revision: first, accent: 'american' },
       { text: 'question', slot: 'question.context', revision: first, accent: 'american' },
@@ -217,19 +219,6 @@ describe('bulk audio batches in the task center', () => {
     ]
     const jobIds = jobs.map((job) => job.id)
     try {
-      for (const { id, base, number, status, us, uk } of revisionFixtures) {
-        const createdAt = new Date(Date.UTC(2025, 0, number))
-        await sql`insert into word_revisions
-          (id,word_id,purpose_id,theme_id,theme_scope_revision_id,revision_number,status,created_by_admin_user_id,created_at)
-          select ${id},word_id,purpose_id,theme_id,theme_scope_revision_id,${number},${status},${adminId},${createdAt}
-          from word_revisions where id = ${base}`
-        if (us && uk) {
-          await sql`insert into revision_content_modules
-            (word_revision_id,module_key,module_type,schema_version,position,payload,content_hash)
-            values (${id},'pronunciation-main','pronunciation','pronunciation.v1',1,${sql.json({ ipa: us, us, uk })},${'b'.repeat(64)})`
-        }
-      }
-
       for (const { id: jobId, provider, fixtures } of jobs) {
         const snapshot = {
           ...defaultFakeTtsExecutionSnapshot,
@@ -244,9 +233,9 @@ describe('bulk audio batches in the task center', () => {
         for (const [position, fixture] of fixtures.entries()) {
           await sql`insert into tts_job_items
             (tts_job_id,word_id,word_revision_id,position,slot_key,slot_instance_key,source_text,
-              source_text_hash,capability_hash,capability_snapshot,language,accent)
+              source_text_hash,capability_hash,capability_snapshot,language,accent,phonetic)
             values (${jobId},${fixture.word ?? null},${fixture.revision ?? null},${position + 1},${fixture.slot},
-              ${fixture.slot},${fixture.text},${'c'.repeat(64)},${'b'.repeat(64)},${sql.json(capability)},'en',${fixture.accent})`
+              ${fixture.slot},${fixture.text},${'c'.repeat(64)},${'b'.repeat(64)},${sql.json(capability)},'en',${fixture.accent},${fixture.phonetic ?? null})`
         }
         await expect(
           processNextTtsJob({
@@ -272,7 +261,6 @@ describe('bulk audio batches in the task center', () => {
       await sql`delete from tts_provider_calls where tts_job_id in ${sql(jobIds)}`
       await sql`delete from tts_job_items where tts_job_id in ${sql(jobIds)}`
       await sql`delete from tts_jobs where id in ${sql(jobIds)}`
-      await sql`delete from word_revisions where id in ${sql(revisionFixtures.map((revision) => revision.id))}`
     }
   })
 

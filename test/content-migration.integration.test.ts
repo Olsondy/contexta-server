@@ -715,11 +715,11 @@ function multiThemePackage(count: number) {
   })
 }
 
-it('exports source-free themes as v4 and imports a missing theme and content line idempotently', async () => {
+it('exports source-free themes as v5 and imports a missing theme and content line idempotently', async () => {
   const raw: LoadedPackage['manifest'] = JSON.parse(
     await readFile(join(directory, 'text-only', 'manifest.json'), 'utf8'),
   )
-  expect(raw.schemaVersion).toBe('content-migration-package.v4')
+  expect(raw.schemaVersion).toBe('content-migration-package.v5')
   expect(raw).not.toHaveProperty('contentSources')
   for (const theme of raw.contentThemes) expect(theme).not.toHaveProperty('sourceId')
   const loaded = multiThemePackage(1)
@@ -1257,7 +1257,7 @@ it('backfills only the newest active pronunciation with the current lemma hash',
   })
 })
 
-it('imports legacy pronunciation and round-trips a word pronunciation through the current archive', async () => {
+it('imports legacy pronunciation and round-trips two readings through the current archive', async () => {
   await clearWordContent()
   const audio = source.manifest.revisions[0]?.audio[0]
   if (!audio) throw new Error('Missing source audio')
@@ -1281,33 +1281,55 @@ it('imports legacy pronunciation and round-trips a word pronunciation through th
   expect((await runImport(legacy)).audio.bound).toBe(1)
   const revision = await currentRevision()
   await (await import('@/modules/content/service')).approveWordRevision(revision.id, actor)
+  const alternatePhonetic = '/ˈkɑːntent/'
+  const withAlternate = copyOf(source, (manifest) => {
+    for (const entry of manifest.revisions) entry.audio = []
+    manifest.pronunciations = [
+      {
+        asset: audio.asset,
+        binding: {
+          id: randomUUID(),
+          wordId,
+          accent: 'american',
+          phonetic: alternatePhonetic,
+          sourceTextHash: stableGenerationHash(lemma),
+        },
+      },
+    ]
+  })
+  expect((await runImport(withAlternate, { audioOnly: true })).audio.bound).toBe(1)
   const exported = await exportPackage('word-pronunciation')
-  expect(exported.loaded.manifest.pronunciations).toEqual([
-    expect.objectContaining({
-      binding: expect.objectContaining({
-        wordId,
-        accent: 'american',
-        sourceTextHash: stableGenerationHash(lemma),
-      }),
-    }),
-  ])
+  expect(exported.loaded.manifest.pronunciations).toHaveLength(2)
+  expect(
+    new Set(
+      exported.loaded.manifest.pronunciations?.map(({ packageObjectKey }) => packageObjectKey),
+    ).size,
+  ).toBe(2)
+  const exportedReading = exported.loaded.manifest.pronunciations?.find(
+    ({ binding }) => binding.phonetic === alternatePhonetic,
+  )
+  expect(exportedReading?.binding).toMatchObject({
+    wordId,
+    accent: 'american',
+    sourceTextHash: stableGenerationHash(lemma),
+  })
   const path = join(directory, 'word-pronunciation.ctxa')
   await writeContentMigrationArchive(join(directory, 'word-pronunciation'), path)
   const roundTrip = await loadContentMigrationArchive(path)
   await sql`delete from word_pronunciation_bindings where word_id=${wordId}`
   expect((await runImport(roundTrip, { audioOnly: true })).audio).toMatchObject({
-    bound: 1,
-    assetsReused: 1,
+    bound: 2,
+    assetsReused: 2,
   })
   expect(
     await sql`select count(*)::int as count from word_pronunciation_bindings where word_id=${wordId}`,
-  ).toEqual([{ count: 1 }])
+  ).toEqual([{ count: 2 }])
   expect(
     await sql`select count(*)::int as count from revision_audio_bindings where word_revision_id=${revision.id}`,
   ).toEqual([{ count: 0 }])
 })
 
-it.each(['legacy', 'current'] as const)(
+it.each(['v2', 'v3', 'v4'] as const)(
   'imports %s TTS exchange pronunciation onto the base word',
   async (version) => {
     const { strFromU8, unzipSync, zipSync } = await import('fflate')
@@ -1326,12 +1348,12 @@ it.each(['legacy', 'current'] as const)(
     const rows = parseTtsExportManifestJson(strFromU8(files['manifest.json'] ?? new Uint8Array()))
     const row = rows.find((entry) => 'wordId' in entry && entry.wordId === wordId)
     if (!row || !('wordId' in row))
-      throw new Error('Expected a word pronunciation in the v3 package')
-    expect(row.audioFile).toMatch(/^audio\/[a-z0-9-]+\/pron\/us\.mp3$/u)
+      throw new Error('Expected a word pronunciation in the v4 package')
+    expect(row.audioFile).toMatch(/^audio\/[a-z0-9-]+\/pron\/us-[a-f0-9]{64}\.mp3$/u)
     let file = row.audioFile
-    if (version === 'legacy') {
-      const { wordId: _wordId, ...item } = row
-      file = row.audioFile.replace('/pron/', '/v1/pron/')
+    if (version === 'v2') {
+      const { wordId: _wordId, phonetic: _phonetic, ...item } = row
+      file = row.audioFile.replace(/\/pron\/us-[a-f0-9]{64}\.mp3$/u, '/v1/pron/us.mp3')
       files = unzipSync(
         buildTtsExportZip(
           [
@@ -1345,6 +1367,10 @@ it.each(['legacy', 'current'] as const)(
           secret,
         ),
       )
+    } else if (version === 'v3') {
+      const { phonetic: _phonetic, ...item } = row
+      file = row.audioFile.replace(/us-[a-f0-9]{64}\.mp3$/u, 'us.mp3')
+      files = unzipSync(buildTtsExportZip([{ ...item, audioFile: file }], secret))
     }
     const audio = source.manifest.revisions[0]?.audio[0]
     if (!audio) throw new Error('Expected source audio')
@@ -1365,12 +1391,13 @@ it.each(['legacy', 'current'] as const)(
       ttsImportJobId: jobId,
     })
     expect(
-      await sql`select p.accent, p.source_text_hash, i.word_revision_id
+      await sql`select p.accent, p.phonetic, p.source_text_hash, i.word_revision_id
     from word_pronunciation_bindings p join tts_import_items i on i.id=p.bound_by_tts_import_item_id
     where p.word_id=${wordId} and i.tts_import_job_id=${jobId}`,
     ).toEqual([
       {
         accent: 'american',
+        phonetic: row.phonetic,
         source_text_hash: stableGenerationHash(lemma),
         word_revision_id: null,
       },

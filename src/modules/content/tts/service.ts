@@ -38,8 +38,10 @@ import { extractTtsSourceInputs, ttsSourceInputsFromTexts } from './source-input
 import { ensureTtsStorageWritable } from './storage-write-policy'
 import {
   loadCurrentPronunciations,
+  loadDefaultPronunciations,
   lockPronunciationWords,
   pronunciationAccent,
+  pronunciationReading,
   pronunciationSlot,
 } from './word-pronunciation'
 
@@ -64,6 +66,7 @@ export async function createManualTtsJob(
     retryOfTtsJobId?: string
     /** The bulk operation this job belongs to; its retries inherit it. */
     batchId?: string
+    frozenReadings?: ReadonlyMap<string, ReturnType<typeof pronunciationReading>>
   },
 ): Promise<{
   jobId: string
@@ -143,7 +146,7 @@ export async function createManualTtsJob(
       const capability = expectedTtsCapability({ british, questionContext })
       return { capability, capabilityHash: stableGenerationHash(capability) }
     }
-    const plans: Array<RevisionTtsPlan & { wordId: string | null }> = []
+    const plans: Array<RevisionTtsPlan & { wordId: string; pronunciation: unknown }> = []
     for (const revision of revisions) {
       const content = await loadRevisionContentPackage(revision.id, tx)
       if (!content) {
@@ -155,6 +158,9 @@ export async function createManualTtsJob(
       plans.push({
         revisionId: revision.id,
         wordId: revision.wordId,
+        pronunciation: content.packageValue.modules.find(
+          ({ moduleType }) => moduleType === 'pronunciation',
+        )?.payload,
         capability,
         capabilityHash,
         inputs: extractTtsSourceInputs({
@@ -164,11 +170,16 @@ export async function createManualTtsJob(
         }),
       })
     }
+    const defaults = await loadDefaultPronunciations(
+      options?.frozenReadings ? [] : parsed.data.wordIds,
+      tx,
+    )
     for (const word of wordRows.filter((row) => parsed.data.wordIds.includes(row.id))) {
       const { capability, capabilityHash } = capabilityFor(false)
       plans.push({
         revisionId: word.id,
         wordId: word.id,
+        pronunciation: defaults.get(word.id),
         capability,
         capabilityHash,
         inputs: ttsSourceInputsFromTexts(capability, {
@@ -220,6 +231,7 @@ export async function createManualTtsJob(
           revisionId: ttsJobItems.wordRevisionId,
           slotInstanceKey: ttsJobItems.slotInstanceKey,
           sourceTextHash: ttsJobItems.sourceTextHash,
+          readingKey: ttsJobItems.readingKey,
         })
         .from(ttsJobItems)
         .where(
@@ -240,21 +252,27 @@ export async function createManualTtsJob(
     )
     const pronunciationBySlot = new Map(
       pronunciation.map(({ binding, asset }) => [
-        `${binding.wordId}:${pronunciationSlot(binding.accent)}`,
+        `${binding.wordId}:${pronunciationSlot(binding.accent)}:${binding.readingKey}`,
         { ...binding, available: binding.status === 'active' && !asset.objectDeletedAt },
       ]),
     )
     const activeBySource = new Map(
       activeItems.map((item) => [
-        `${item.wordId ?? item.revisionId}:${item.slotInstanceKey}:${item.sourceTextHash}`,
+        `${item.wordId ?? item.revisionId}:${item.slotInstanceKey}${item.wordId ? `:${item.readingKey}` : ''}:${item.sourceTextHash}`,
         item.jobId,
       ]),
     )
     const included = new Set<string>()
+    let existingJobId: string | undefined
     const candidates = plans.flatMap((plan) =>
       plan.inputs.flatMap((input) => {
-        const wordId = pronunciationAccent(input.slotKey) ? plan.wordId : null
-        const slotIdentity = `${wordId ?? plan.revisionId}:${input.slotInstanceKey}`
+        const accent = pronunciationAccent(input.slotKey)
+        const wordId = accent ? plan.wordId : null
+        const reading = accent
+          ? (options?.frozenReadings?.get(input.slotInstanceKey) ??
+            pronunciationReading(plan.pronunciation, accent))
+          : null
+        const slotIdentity = `${wordId ?? plan.revisionId}:${input.slotInstanceKey}${reading ? `:${reading.readingKey}` : ''}`
         const binding = (wordId ? pronunciationBySlot : bindingBySlot).get(slotIdentity)
         if (
           parsed.data.mode === 'fill_missing' &&
@@ -262,16 +280,15 @@ export async function createManualTtsJob(
           binding.sourceTextHash === input.sourceTextHash
         )
           return []
-        if (
-          included.has(slotIdentity) ||
-          activeBySource.has(`${slotIdentity}:${input.sourceTextHash}`)
-        )
-          return []
+        const activeJobId = activeBySource.get(`${slotIdentity}:${input.sourceTextHash}`)
+        existingJobId ??= activeJobId
+        if (included.has(slotIdentity) || activeJobId) return []
         included.add(slotIdentity)
         return [
           {
             revisionId: plan.revisionId,
             wordId,
+            reading,
             capability: plan.capability,
             capabilityHash: plan.capabilityHash,
             input,
@@ -282,7 +299,6 @@ export async function createManualTtsJob(
       }),
     )
     if (candidates.length === 0) {
-      const existingJobId = activeItems[0]?.jobId
       if (existingJobId) {
         return {
           jobId: existingJobId,
@@ -338,6 +354,7 @@ export async function createManualTtsJob(
         ttsJobId: job.id,
         wordRevisionId: candidate.wordId ? null : candidate.revisionId,
         wordId: candidate.wordId,
+        ...candidate.reading,
         slotKey: input.slotKey,
         slotInstanceKey: input.slotInstanceKey,
         contentRef: input.contentRef,
@@ -439,7 +456,11 @@ export async function retryFailedTtsJobs(
           .select({
             revisionId: ttsJobItems.wordRevisionId,
             slot: ttsJobItems.slotInstanceKey,
-            wordId: ttsJobItems.wordId,
+            wordId: sql<string | null>`coalesce(${ttsJobItems.wordId}, case
+              when ${ttsJobItems.slotKey} in ('word.pronunciation.us', 'word.pronunciation.uk')
+              then (select word_id from ${wordRevisions} where id = ${ttsJobItems.wordRevisionId}) end)`,
+            phonetic: ttsJobItems.phonetic,
+            readingKey: ttsJobItems.readingKey,
             bindingMode: ttsJobItems.bindingMode,
           })
           .from(ttsJobItems)
@@ -473,46 +494,64 @@ export async function retryFailedTtsJobs(
                     bindingMode: ttsJobItems.bindingMode,
                     expectedBindingVersion: ttsJobItems.expectedBindingVersion,
                     wordId: ttsJobItems.wordId,
+                    readingKey: ttsJobItems.readingKey,
                     createdAt: ttsJobItems.createdAt,
                   },
                 ),
               ),
             ),
           )
-        const groups = new Map<string, { slots: Set<string>; word: boolean; replace: boolean }>()
+        type RetryGroup = {
+          targetId: string
+          slots: Set<string>
+          readings: Map<string, ReturnType<typeof pronunciationReading>>
+          replace: boolean
+        }
+        const groups: RetryGroup[] = []
         for (const item of items) {
           const targetId = item.wordId ?? item.revisionId
           if (!targetId) continue
-          const group = groups.get(targetId) ?? {
+          const group = groups.find(
+            (group) => group.targetId === targetId && !group.readings.has(item.slot),
+          ) ?? {
+            targetId,
             slots: new Set<string>(),
-            word: Boolean(item.wordId),
+            readings: new Map<string, ReturnType<typeof pronunciationReading>>(),
             replace: false,
           }
+          if (!groups.includes(group)) groups.push(group)
           group.slots.add(item.slot)
+          if (item.wordId)
+            group.readings.set(item.slot, { phonetic: item.phonetic, readingKey: item.readingKey })
           group.replace ||= item.bindingMode === 'replace'
-          groups.set(targetId, group)
         }
         if (
           !source.executionSnapshot &&
           !itemIds &&
-          !groups.size &&
+          !groups.length &&
           source.failureCode !== TTS_ACCENT_VOICE_UNAVAILABLE
         ) {
           if (!source.targetRevisionId)
             throw new ContentServiceError('请先重试内容', 'INVALID_STATE')
           if (scope && !scope.includes(source.targetRevisionId))
             throw new ContentServiceError('音频任务不属于所选内容版本', 'INVALID_STATE')
-          groups.set(source.targetRevisionId, { slots: new Set(), word: false, replace: false })
+          groups.push({
+            targetId: source.targetRevisionId,
+            slots: new Set(),
+            readings: new Map(),
+            replace: false,
+          })
         }
-        if (!groups.size)
+        if (!groups.length)
           throw new ContentServiceError('所选任务没有可重试的失败音频', 'INVALID_STATE')
         let count = 0
         let uncovered = 0
         let active = false
         const voiceErrors: NoUsableTtsVoiceError[] = []
-        for (const [targetId, { slots, word, replace }] of [...groups].sort(([left], [right]) =>
-          left.localeCompare(right),
+        for (const { targetId, slots, readings, replace } of groups.sort((left, right) =>
+          left.targetId.localeCompare(right.targetId),
         )) {
+          const word = readings.size > 0
           try {
             const result = await createManualTtsJob(
               {
@@ -525,6 +564,7 @@ export async function retryFailedTtsJobs(
                 transaction: tx,
                 retryOfTtsJobId: jobId,
                 batchId: source.batchId ?? undefined,
+                frozenReadings: word ? readings : undefined,
               },
             )
             count += result.itemCount

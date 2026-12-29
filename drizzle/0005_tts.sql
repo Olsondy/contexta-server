@@ -91,6 +91,7 @@ CREATE TABLE "revision_audio_bindings" (
 --> statement-breakpoint
 CREATE TABLE "tts_bulk_export_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"phonetic" text,
 	"tts_bulk_export_job_id" uuid NOT NULL,
 	"word_revision_id" uuid NOT NULL,
 	"position" integer NOT NULL,
@@ -111,12 +112,12 @@ CREATE TABLE "tts_bulk_export_items" (
 	CONSTRAINT "tts_bulk_export_items_capability_source" CHECK ("tts_bulk_export_items"."capability_source" in ('approved_scheme', 'active_agent_fallback')),
 	CONSTRAINT "tts_bulk_export_items_revision_number_positive" CHECK ("tts_bulk_export_items"."revision_number" > 0),
 	CONSTRAINT "tts_bulk_export_items_accent" CHECK ("tts_bulk_export_items"."accent" in ('american', 'british')),
-	CONSTRAINT "tts_bulk_export_items_audio_file_shape" CHECK ("tts_bulk_export_items"."audio_file" ~ '^audio/[a-z0-9]+(-[a-z0-9]+)*/(pron/(us|uk)|v[1-9][0-9]*(-[1-9][0-9]*)?/(pron/(us|uk)|reading/reading-[1-9][0-9]*|questions/question-[1-9][0-9]*))\.mp3$')
+	CONSTRAINT "tts_bulk_export_items_audio_file_shape" CHECK ("tts_bulk_export_items"."audio_file" ~ '^audio/[a-z0-9]+(-[a-z0-9]+)*/(pron/(us|uk)(-[a-f0-9]{64})?|v[1-9][0-9]*(-[1-9][0-9]*)?/(pron/(us|uk)|reading/reading-[1-9][0-9]*|questions/question-[1-9][0-9]*))\.mp3$')
 );
 --> statement-breakpoint
 CREATE TABLE "tts_bulk_export_jobs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"schema_version" text DEFAULT 'tts-export-package.v2' NOT NULL,
+	"schema_version" text DEFAULT 'tts-export-package.v4' NOT NULL,
 	"status" "job_status" DEFAULT 'pending' NOT NULL,
 	"scope_snapshot" jsonb NOT NULL,
 	"revision_count" integer DEFAULT 0 NOT NULL,
@@ -139,7 +140,7 @@ CREATE TABLE "tts_bulk_export_jobs" (
 	"completed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "tts_bulk_export_jobs_schema_version" CHECK ("tts_bulk_export_jobs"."schema_version" in ('tts-export-package.v2', 'tts-export-package.v3')),
+	CONSTRAINT "tts_bulk_export_jobs_schema_version" CHECK ("tts_bulk_export_jobs"."schema_version" in ('tts-export-package.v2', 'tts-export-package.v3', 'tts-export-package.v4')),
 	CONSTRAINT "tts_bulk_export_jobs_counts_nonnegative" CHECK ("tts_bulk_export_jobs"."revision_count" >= 0 and "tts_bulk_export_jobs"."item_count" >= 0),
 	CONSTRAINT "tts_bulk_export_jobs_attempts_nonnegative" CHECK ("tts_bulk_export_jobs"."attempts" >= 0),
 	CONSTRAINT "tts_bulk_export_jobs_max_attempts_positive" CHECK ("tts_bulk_export_jobs"."max_attempts" > 0),
@@ -148,6 +149,8 @@ CREATE TABLE "tts_bulk_export_jobs" (
 --> statement-breakpoint
 CREATE TABLE "tts_import_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"reading_key" text DEFAULT '' NOT NULL,
+	"phonetic" text,
 	"tts_import_job_id" uuid NOT NULL,
 	"manifest_item_id" uuid NOT NULL,
 	"word_revision_id" uuid,
@@ -205,6 +208,8 @@ CREATE TABLE "tts_import_jobs" (
 --> statement-breakpoint
 CREATE TABLE "tts_job_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"reading_key" text DEFAULT '' NOT NULL,
+	"phonetic" text,
 	"tts_job_id" uuid NOT NULL,
 	"word_revision_id" uuid,
 	"word_id" uuid,
@@ -410,6 +415,8 @@ CREATE TABLE "tts_default_voices" (
 --> statement-breakpoint
 CREATE TABLE "word_pronunciation_bindings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"reading_key" text DEFAULT '' NOT NULL,
+	"phonetic" text,
 	"word_id" uuid NOT NULL,
 	"accent" text NOT NULL,
 	"source_text_hash" text NOT NULL,
@@ -521,10 +528,10 @@ ALTER TABLE "tts_job_batches" ADD CONSTRAINT "tts_job_batches_wordbook_id_wordbo
 ALTER TABLE "tts_job_batches" ADD CONSTRAINT "tts_job_batches_requested_by_admin_user_id_admin_users_id_fk" FOREIGN KEY ("requested_by_admin_user_id") REFERENCES "public"."admin_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "tts_job_batches_wordbook_idx" ON "tts_job_batches" USING btree ("wordbook_id");--> statement-breakpoint
 ALTER TABLE "tts_jobs" ADD CONSTRAINT "tts_jobs_batch_id_tts_job_batches_id_fk" FOREIGN KEY ("batch_id") REFERENCES "public"."tts_job_batches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "word_pronunciation_bindings_version_idx" ON "word_pronunciation_bindings" USING btree ("word_id","accent","binding_version");--> statement-breakpoint
-CREATE UNIQUE INDEX "word_pronunciation_bindings_current_idx" ON "word_pronunciation_bindings" USING btree ("word_id","accent") WHERE "word_pronunciation_bindings"."status" in ('active', 'stale');--> statement-breakpoint
+CREATE UNIQUE INDEX "word_pronunciation_bindings_version_idx" ON "word_pronunciation_bindings" USING btree ("word_id","accent","reading_key","binding_version");--> statement-breakpoint
+CREATE UNIQUE INDEX "word_pronunciation_bindings_current_idx" ON "word_pronunciation_bindings" USING btree ("word_id","accent","reading_key") WHERE "word_pronunciation_bindings"."status" in ('active', 'stale');--> statement-breakpoint
 CREATE INDEX "word_pronunciation_bindings_asset_idx" ON "word_pronunciation_bindings" USING btree ("audio_asset_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "tts_job_items_job_word_accent_idx" ON "tts_job_items" USING btree ("tts_job_id","word_id","accent");--> statement-breakpoint
-CREATE UNIQUE INDEX "tts_job_items_active_word_source_idx" ON "tts_job_items" USING btree ("word_id","accent","source_text_hash") WHERE "tts_job_items"."word_id" is not null and "tts_job_items"."status" in ('pending', 'running');--> statement-breakpoint
+CREATE UNIQUE INDEX "tts_job_items_job_word_accent_idx" ON "tts_job_items" USING btree ("tts_job_id","word_id","accent","reading_key");--> statement-breakpoint
+CREATE UNIQUE INDEX "tts_job_items_active_word_source_idx" ON "tts_job_items" USING btree ("word_id","accent","reading_key","source_text_hash") WHERE "tts_job_items"."word_id" is not null and "tts_job_items"."status" in ('pending', 'running');--> statement-breakpoint
 CREATE INDEX "tts_jobs_batch_idx" ON "tts_jobs" USING btree ("batch_id") WHERE "tts_jobs"."batch_id" is not null;--> statement-breakpoint
 ALTER TABLE "tts_default_voices" ADD CONSTRAINT "tts_default_voices_updated_by_admin_user_id_admin_users_id_fk" FOREIGN KEY ("updated_by_admin_user_id") REFERENCES "public"."admin_users"("id") ON DELETE no action ON UPDATE no action;

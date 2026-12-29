@@ -259,7 +259,7 @@ Kokoro 阅读在转成音素前改写要朗读的文本：
 | 2 | The next word is: | 265 | 1.015 |
 | 3 | Here is the word, | 250 | 0.97 |
 
-Kokoro 忽略 `TTS_SEED` 和 `TTS_CHUNK_CHARACTERS`。相同文本、音标、音色版本和 `take` 在同一运行环境内可复现。音色文件、音标转换和比较规则、引导句、语速及裁剪留白参数都计入音色版本。Kokoro 只支持英语。无法转换的词卡音标返回 `INVALID_PHONETIC`，无法朗读的文本返回 `INVALID_REQUEST`，不可拆分的片段超过模型上限时返回 `AUDIO_GENERATION_LIMIT`。每个词的每种口音只能绑定一种读法。转换后的美音接近产品参考音色，重音、自然度与口音仍需人工抽听。Whisper 可核对听到的词。
+Kokoro 忽略 `TTS_SEED` 和 `TTS_CHUNK_CHARACTERS`。相同文本、音标、音色版本和 `take` 在同一运行环境内可复现。音色文件、音标转换和比较规则、引导句、语速及裁剪留白参数都计入音色版本。Kokoro 只支持英语。无法转换的词卡音标返回 `INVALID_PHONETIC`，无法朗读的文本返回 `INVALID_REQUEST`，不可拆分的片段超过模型上限时返回 `AUDIO_GENERATION_LIMIT`。转换后的美音接近产品参考音色，重音、自然度与口音仍需人工抽听。Whisper 可核对听到的词。
 
 ### 切换引擎
 
@@ -444,7 +444,7 @@ python -c "from dotenv import load_dotenv; import runpy, sys; load_dotenv('.env'
 
 - 输出默认写到同目录的 `<包名>-filled.zip`，可用 `--output` 指定；跨机运行时加 `--url http://<主机IP>:8808`。
 - 每个音频位置按清单给出的口音选择音色。服务对该口音只提供一个音色时自动使用，否则用 `--voice-american`、`--voice-british` 指定音色 ID。
-- 音频写入清单为每个位置指定的路径，例如 `audio/plan/v3/pron/us.mp3`。`manifest.json` 与 `manifest.sig` 原样复制，不能修改，否则导入会因签名不符被拒绝。
+- 音频写入清单为每个位置指定的路径。支持 v2、v3 和 v4 清单。v4 的同一词条和口音可以有多个读音，工具将条目中的音标随请求发送给 Provider。`manifest.json` 与 `manifest.sig` 原样复制，不能修改，否则导入会因签名不符被拒绝。
 - 中断后用相同的命令重新运行，已生成的音频保留，只补剩余的位置。服务拒绝的文本（例如超出 `TTS_MAX_TEXT_CHARACTERS`）会被跳过并在结尾计数，管理端可以导入只含部分音频的包。
 - 控制台只打印音频路径和计数，不打印文本。导出包和生成的包含有业务文本与音频，已被 Git 忽略，用完后自行删除。
 - 管理端单次导入最多 500 个音频、64 MB，更大的批次分多次导出。

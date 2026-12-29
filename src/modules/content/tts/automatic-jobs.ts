@@ -18,6 +18,8 @@ import {
   loadCurrentPronunciations,
   lockPronunciationWords,
   pronunciationAccent,
+  pronunciationReading,
+  readingFacts,
 } from './word-pronunciation'
 
 /** Resolve ancestry using explicit relations, never the latest revision of a word. */
@@ -177,25 +179,47 @@ export async function continueAudioAfterContent(
         .select({
           accent: ttsJobItems.accent,
           hash: ttsJobItems.sourceTextHash,
+          readingKey: ttsJobItems.readingKey,
         })
         .from(ttsJobItems)
         .where(
           and(eq(ttsJobItems.wordId, wordId), inArray(ttsJobItems.status, ['pending', 'running'])),
         )
     : []
+  const pronunciation = content.packageValue.modules.find(
+    ({ moduleType }) => moduleType === 'pronunciation',
+  )
   const candidates = inputs.flatMap((input) => {
     const accent = pronunciationAccent(input.slotKey)
-    if (!accent) return [{ input, wordId: null as string | null, expectedBindingVersion: 0 }]
+    if (!accent)
+      return [
+        {
+          input,
+          wordId: null as string | null,
+          reading: readingFacts(null),
+          expectedBindingVersion: 0,
+        },
+      ]
     if (!word || word.archivedAt) return []
-    const current = bindings.find(({ binding }) => binding.accent === accent)
+    const reading = pronunciationReading(pronunciation?.payload, accent)
+    const current = bindings.find(
+      ({ binding }) => binding.accent === accent && binding.readingKey === reading.readingKey,
+    )
     if (
       (current?.binding.status === 'active' &&
         current.binding.sourceTextHash === input.sourceTextHash &&
         !current.asset.objectDeletedAt) ||
-      activeItems.some((item) => item.accent === accent && item.hash === input.sourceTextHash)
+      activeItems.some(
+        (item) =>
+          item.accent === accent &&
+          item.readingKey === reading.readingKey &&
+          item.hash === input.sourceTextHash,
+      )
     )
       return []
-    return [{ input, wordId, expectedBindingVersion: current?.binding.bindingVersion ?? 0 }]
+    return [
+      { input, wordId, reading, expectedBindingVersion: current?.binding.bindingVersion ?? 0 },
+    ]
   })
   if (!candidates.length) return
   const plan = await planActiveTtsExecution(
@@ -258,7 +282,7 @@ export async function continueAudioAfterContent(
         (plan.ok && plan.coveredAccents.includes(input.accent)) ||
         failureByAccent.has(input.accent),
     )
-    .map(({ input, wordId, expectedBindingVersion }, index) => {
+    .map(({ input, wordId, reading, expectedBindingVersion }, index) => {
       const failure = failureByAccent.get(input.accent)
 
       return {
@@ -267,6 +291,7 @@ export async function continueAudioAfterContent(
         voiceVersionId: plan.ok ? plan.voiceVersionIds[input.accent] : null,
         wordRevisionId: wordId ? null : revisionId,
         wordId,
+        ...reading,
         position: index + 1,
         capabilityHash,
         capabilitySnapshot: capability,

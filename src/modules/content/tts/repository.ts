@@ -1,10 +1,8 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, max, or, sql } from 'drizzle-orm'
-import { alias } from 'drizzle-orm/pg-core'
+import { and, asc, eq, gt, inArray, isNull, lte, max, or, sql } from 'drizzle-orm'
 import { db } from '@/db/client'
 import {
   audioAssets,
   revisionAudioBindings,
-  revisionContentModules,
   ttsJobItems,
   ttsJobs,
   ttsProviderCalls,
@@ -12,7 +10,6 @@ import {
 } from '@/db/schema'
 import { WORKER_LOST_EXHAUSTED_MESSAGE } from '@/lib/job-lock-renewal'
 import { appendAuditLog, type DbTransaction } from '@/modules/audit/service'
-import { pronunciationPayloadV1Schema } from '@/modules/content/generation/content-modules/pronunciation-v1'
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import type { RecipeTtsCapability } from '@/modules/content/generation/tts-capabilities'
 import { loadRevisionContentPackage } from '@/modules/content/revision-content-service'
@@ -24,7 +21,6 @@ import {
   appendWordPronunciation,
   loadCurrentPronunciations,
   lockPronunciationWords,
-  pronunciationAccent,
 } from './word-pronunciation'
 
 export type ClaimedTtsJobItem = {
@@ -37,6 +33,7 @@ export type ClaimedTtsJobItem = {
   contentRef: string | null
   sourceText: string
   phonetic?: string
+  readingKey?: string
   sourceTextHash: string
   language: 'en'
   accent: 'american' | 'british'
@@ -120,55 +117,6 @@ async function failExhaustedStaleTtsJobs(tx: DbTransaction, now: Date, staleBefo
       updatedAt: now,
     })
     .where(inArray(ttsJobs.id, jobIds))
-}
-
-async function loadWordPhonetics(tx: DbTransaction, itemIds: string[]) {
-  const phonetics = new Map<string, string>()
-  if (itemIds.length === 0) return phonetics
-
-  // Older pronunciation items name a revision instead of its base word.
-  const targetRevision = alias(wordRevisions, 'tts_phonetic_target_revision')
-  const approved = eq(wordRevisions.status, 'approved')
-  const rows = await tx
-    .selectDistinctOn([ttsJobItems.id], {
-      itemId: ttsJobItems.id,
-      accent: ttsJobItems.accent,
-      payload: revisionContentModules.payload,
-    })
-    .from(ttsJobItems)
-    .leftJoin(targetRevision, eq(targetRevision.id, ttsJobItems.wordRevisionId))
-    .innerJoin(
-      wordRevisions,
-      eq(wordRevisions.wordId, sql`coalesce(${ttsJobItems.wordId}, ${targetRevision.wordId})`),
-    )
-    .leftJoin(
-      revisionContentModules,
-      and(
-        eq(revisionContentModules.wordRevisionId, wordRevisions.id),
-        eq(revisionContentModules.moduleType, 'pronunciation'),
-        eq(revisionContentModules.schemaVersion, 'pronunciation.v1'),
-      ),
-    )
-    .where(
-      and(inArray(ttsJobItems.id, itemIds), or(approved, isNotNull(revisionContentModules.id))),
-    )
-    // Revision numbers are scoped to a word, purpose and theme, so use the creation date
-    // to compare revisions across scopes.
-    .orderBy(
-      ttsJobItems.id,
-      desc(approved),
-      desc(wordRevisions.createdAt),
-      desc(wordRevisions.revisionNumber),
-      wordRevisions.id,
-      revisionContentModules.position,
-    )
-  for (const row of rows) {
-    const pronunciation = pronunciationPayloadV1Schema.safeParse(row.payload)
-    if (!pronunciation.success) continue
-    const phonetic = row.accent === 'british' ? pronunciation.data.uk : pronunciation.data.us
-    phonetics.set(row.itemId, phonetic)
-  }
-  return phonetics
 }
 
 export async function claimNextTtsJob(
@@ -288,13 +236,6 @@ export async function claimNextTtsJob(
         )
     }
     const execution = ttsExecutionSnapshotSchema.parse(job.executionSnapshot)
-    const phonetics =
-      execution.provider.adapterKey === 'contexta-tts-provider'
-        ? await loadWordPhonetics(
-            tx,
-            itemRows.filter((item) => pronunciationAccent(item.slotKey)).map((item) => item.id),
-          )
-        : new Map<string, string>()
     return {
       jobId: job.id,
       workerId,
@@ -312,7 +253,8 @@ export async function claimNextTtsJob(
         slotInstanceKey: item.slotInstanceKey,
         contentRef: item.contentRef,
         sourceText: item.sourceText,
-        phonetic: phonetics.get(item.id),
+        phonetic: item.phonetic ?? undefined,
+        readingKey: item.readingKey,
         sourceTextHash: item.sourceTextHash,
         language: item.language as 'en',
         accent: item.accent as 'american' | 'british',
@@ -487,7 +429,9 @@ export async function persistTtsJobItemSuccess(input: {
         throw new Error('TTS 源词条已经变化')
       }
       currentWordBinding = (await loadCurrentPronunciations([wordId], tx)).find(
-        ({ binding }) => binding.accent === input.item.accent,
+        ({ binding }) =>
+          binding.accent === input.item.accent &&
+          binding.readingKey === (input.item.readingKey ?? ''),
       )
     } else if (revisionId) {
       const [revision] = await tx
@@ -590,6 +534,8 @@ export async function persistTtsJobItemSuccess(input: {
         ...facts,
         wordId,
         accent: input.item.accent,
+        phonetic: input.item.phonetic ?? null,
+        readingKey: input.item.readingKey ?? '',
       })
     } else if (revisionId) {
       if (currentRevisionBinding) {

@@ -2,9 +2,16 @@ import type { Sql } from 'postgres'
 import { stableQuestionPublicId } from '@/modules/content/generation/stable-content-ids'
 import { classifyPublishChange } from '@/modules/content/release/publish-plan'
 import { type AssetFacts, audioAssetProblem } from '@/modules/content/tts/delivery-readiness'
+import { pronunciationAccent, pronunciationReading } from '@/modules/content/tts/word-pronunciation'
 import type { PublishingSummary } from './contracts'
 
-type AudioBinding = { slot: string; ref: string | null; asset: string | null; metadata: AssetFacts }
+type AudioBinding = {
+  slot: string
+  ref: string | null
+  asset: string | null
+  readingKey: string | null
+  metadata: AssetFacts
+}
 type Member = {
   purpose: PublishingSummary['items'][number]['purpose']
   coverPresetKey: PublishingSummary['items'][number]['coverPresetKey']
@@ -18,6 +25,7 @@ type Member = {
   eligible: boolean
   beforeAudio: Array<[string, string | null]>
   afterAudio: AudioBinding[]
+  pronunciation: unknown
   beforePriority: string
   afterPriority: string
 }
@@ -30,9 +38,9 @@ export async function readPublishingSummary(
 ): Promise<PublishingSummary> {
   const rows = await sql<Member[]>`
     with recursive latest as (
-      select distinct on (word_id,purpose_id) id,word_id,purpose_id,status,content_hash,
-        source_revision_id,generation_run_id,approved_generation_scheme_id
-      from word_revisions order by word_id,purpose_id,revision_number desc
+      select distinct on (word_id,purpose_id,theme_id) id,word_id,purpose_id,theme_id,status,content_hash,
+        source_revision_id,generation_run_id,creation_method,approved_generation_scheme_id
+      from word_revisions order by word_id,purpose_id,theme_id,revision_number desc
     ), origins as (
       select id as root,id,source_revision_id,generation_run_id, array[id] as visited from latest
       union all
@@ -53,7 +61,7 @@ export async function readPublishingSummary(
       (w.archived_at is not null) as "wordArchived",
       i.word_revision_id as before,l.id as latest,
       (l.status='approved' and w.archived_at is null and l.content_hash is not null
-        and l.approved_generation_scheme_id is not null
+        and (l.creation_method <> 'agent' or l.approved_generation_scheme_id is not null)
         and (${environment} <> 'production' or not exists (
           select 1 from origins o join generation_provider_calls c on c.generation_run_id=o.generation_run_id
           where o.root=l.id and c.provider='mock'
@@ -69,22 +77,25 @@ export async function readPublishingSummary(
       coalesce(i.content_snapshot->>'learningPriority','') as "beforePriority",
       coalesce((select lp.level from word_learning_priorities lp where lp.word_id=x.word_id
         and lp.purpose_id=b.purpose_id and lp.theme_id=b.theme_id),'') as "afterPriority",
-      coalesce((select jsonb_agg(jsonb_build_object('slot',a.slot_key,'ref',a.content_ref,'asset',a.audio_asset_id,
+      (select module.payload from revision_content_modules module
+        where module.word_revision_id=l.id and module.module_type='pronunciation'
+          and module.schema_version='pronunciation.v1' order by module.position limit 1) as pronunciation,
+      coalesce((select jsonb_agg(jsonb_build_object('slot',a.slot_key,'ref',a.content_ref,'asset',a.audio_asset_id,'readingKey',a.reading_key,
           'metadata',jsonb_build_object('id',asset.id,'storageBackend',asset.storage_backend,'bucketRole',asset.bucket_role,
             'objectKey',asset.object_key,'sha256',asset.sha256,'mimeType',asset.mime_type,'byteSize',asset.byte_size,'durationMs',asset.duration_ms)))
         from (
-          select rb.slot_key, rb.content_ref, rb.audio_asset_id from revision_audio_bindings rb
+          select rb.slot_key, rb.content_ref, rb.audio_asset_id, null::text as reading_key from revision_audio_bindings rb
           where rb.word_revision_id=l.id and rb.status='active' and rb.slot_key in ('card.reading','question.context')
           union all
           select case p.accent when 'american' then 'word.pronunciation.us' else 'word.pronunciation.uk' end,
-            null, p.audio_asset_id from word_pronunciation_bindings p
+            null, p.audio_asset_id, p.reading_key from word_pronunciation_bindings p
           where p.word_id=w.id and p.status='active'
             and p.source_text_hash=encode(sha256(convert_to(to_json(w.lemma)::text,'UTF8')),'hex')
         ) a left join audio_assets asset on asset.id=a.audio_asset_id and asset.object_deleted_at is null), '[]'::jsonb) as "afterAudio"
     from members x join books b on b.id=x.book_id join words w on w.id=x.word_id
     left join wordbook_words m on m.wordbook_id=b.id and m.word_id=x.word_id
     left join wordbook_release_items i on i.release_id=b.release_id and i.word_id=x.word_id
-    left join latest l on l.word_id=x.word_id and l.purpose_id=b.purpose_id
+    left join latest l on l.word_id=x.word_id and l.purpose_id=b.purpose_id and l.theme_id=b.theme_id
     order by b.id,x.word_id`
   const books = new Map<string, PublishingSummary['items'][number]>()
   const normalize = (slots: Array<[string, string | null]>) =>
@@ -92,7 +103,13 @@ export async function readPublishingSummary(
       slots.filter(([, asset]) => asset !== null).sort(([a], [b]) => a.localeCompare(b)),
     )
   for (const row of rows) {
-    const after: Array<[string, string | null]> = row.afterAudio.map((a) => [
+    const currentAudio = row.afterAudio.filter((binding) => {
+      const accent = pronunciationAccent(binding.slot)
+      return (
+        !accent || pronunciationReading(row.pronunciation, accent).readingKey === binding.readingKey
+      )
+    })
+    const after: Array<[string, string | null]> = currentAudio.map((a) => [
       a.slot === 'question.context' && a.ref && row.latest
         ? `question.context:${stableQuestionPublicId(row.latest, a.ref)}`
         : a.slot,
@@ -103,7 +120,7 @@ export async function readPublishingSummary(
       wordArchived: row.wordArchived,
       eligible:
         row.eligible &&
-        !row.afterAudio.some(
+        !currentAudio.some(
           (a) =>
             audioAssetProblem(a.metadata, storageBackend ?? a.metadata.storageBackend ?? '') ||
             (environment !== 'local' &&

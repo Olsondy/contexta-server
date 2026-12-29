@@ -17922,6 +17922,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "phonetic": {
+          "name": "phonetic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -18041,7 +18047,7 @@
         },
         "tts_bulk_export_items_audio_file_shape": {
           "name": "tts_bulk_export_items_audio_file_shape",
-          "value": "\"tts_bulk_export_items\".\"audio_file\" ~ '^audio/[a-z0-9]+(-[a-z0-9]+)*/(pron/(us|uk)|v[1-9][0-9]*(-[1-9][0-9]*)?/(pron/(us|uk)|reading/reading-[1-9][0-9]*|questions/question-[1-9][0-9]*))\\.mp3$'"
+          "value": "\"tts_bulk_export_items\".\"audio_file\" ~ '^audio/[a-z0-9]+(-[a-z0-9]+)*/(pron/(us|uk)(-[a-f0-9]{64})?|v[1-9][0-9]*(-[1-9][0-9]*)?/(pron/(us|uk)|reading/reading-[1-9][0-9]*|questions/question-[1-9][0-9]*))\\.mp3$'"
         }
       },
       "isRLSEnabled": false
@@ -18062,7 +18068,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'tts-export-package.v2'"
+          "default": "'tts-export-package.v4'"
         },
         "status": {
           "name": "status",
@@ -18250,7 +18256,7 @@
       "checkConstraints": {
         "tts_bulk_export_jobs_schema_version": {
           "name": "tts_bulk_export_jobs_schema_version",
-          "value": "\"tts_bulk_export_jobs\".\"schema_version\" in ('tts-export-package.v2', 'tts-export-package.v3')"
+          "value": "\"tts_bulk_export_jobs\".\"schema_version\" in ('tts-export-package.v2', 'tts-export-package.v3', 'tts-export-package.v4')"
         },
         "tts_bulk_export_jobs_counts_nonnegative": {
           "name": "tts_bulk_export_jobs_counts_nonnegative",
@@ -18373,6 +18379,19 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "phonetic": {
+          "name": "phonetic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reading_key": {
+          "name": "reading_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         }
       },
       "indexes": {
@@ -18920,6 +18939,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "phonetic": {
+          "name": "phonetic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reading_key": {
+          "name": "reading_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         }
       },
       "indexes": {
@@ -18991,6 +19023,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "reading_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
@@ -19009,6 +19047,12 @@
             },
             {
               "expression": "accent",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "reading_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -21816,6 +21860,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "phonetic": {
+          "name": "phonetic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reading_key": {
+          "name": "reading_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         }
       },
       "indexes": {
@@ -21830,6 +21887,12 @@
             },
             {
               "expression": "accent",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "reading_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -21857,6 +21920,12 @@
             },
             {
               "expression": "accent",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "reading_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

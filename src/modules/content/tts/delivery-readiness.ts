@@ -30,7 +30,7 @@ import {
 import { expectedTtsCapability } from './batch-audio-selection'
 import type { TtsSourceInput } from './contracts'
 import { extractTtsSourceInputs, ttsSourceInputsFromTexts } from './source-inputs'
-import { pronunciationSlot } from './word-pronunciation'
+import { pronunciationReading, pronunciationSlot } from './word-pronunciation'
 
 export type TtsDeliveryReasonCode =
   | 'audio_missing'
@@ -175,6 +175,11 @@ async function loadBindings(revisionIds: readonly string[], handle: DbHandle) {
       .select({
         revisionId: wordRevisions.id,
         accent: wordPronunciationBindings.accent,
+        readingKey: wordPronunciationBindings.readingKey,
+        pronunciation: sql<unknown>`(select module.payload from ${revisionContentModules} module
+          where module.word_revision_id = ${wordRevisions.id}
+            and module.module_type = 'pronunciation' and module.schema_version = 'pronunciation.v1'
+          order by module.position limit 1)`,
         sourceTextHash: wordPronunciationBindings.sourceTextHash,
         status: wordPronunciationBindings.status,
         ...assetFields,
@@ -194,10 +199,11 @@ async function loadBindings(revisionIds: readonly string[], handle: DbHandle) {
   ])
   return [
     ...version,
-    ...pronunciation.map(({ accent, ...row }) => ({
-      ...row,
-      slotInstanceKey: pronunciationSlot(accent),
-    })),
+    ...pronunciation.flatMap(({ accent, readingKey, pronunciation: payload, ...row }) =>
+      pronunciationReading(payload, accent).readingKey === readingKey
+        ? [{ ...row, slotInstanceKey: pronunciationSlot(accent) }]
+        : [],
+    ),
   ]
 }
 

@@ -90,7 +90,7 @@ it('round trips manifest and binary objects, with a SHA-256 sidecar', async () =
   await expect(loaded.readObject('../secret')).rejects.toThrow('not in archive')
 })
 it.each([randomUUID(), null, undefined])(
-  'reads a legacy v2 archive with theme sourceId=%s as v4',
+  'reads a legacy v2 archive with theme sourceId=%s as v5',
   async (sourceId) => {
     const { path, bytes, key, manifest } = await fixture()
     const theme = { id: randomUUID(), name: 'Legacy theme', normalizedName: 'legacy theme' }

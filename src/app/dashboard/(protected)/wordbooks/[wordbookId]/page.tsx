@@ -162,7 +162,11 @@ export default async function WordbookDetailPage({ params, searchParams }: PageP
     canManageMembers
       ? getActiveTtsExecutionPreview(environment.APP_ENV, actor)
       : ({ mode: 'unavailable' } as const),
-    listWordPronunciationAudio(wordbook?.members.map((member) => member.wordId) ?? [], actor),
+    listWordPronunciationAudio(
+      wordbook?.members.map((member) => member.wordId) ?? [],
+      actor,
+      new Map(plan.entries.map((entry) => [entry.wordId, entry.latestRevisionId])),
+    ),
   ])
   // What "替换整本音频" covers: the latest revision of every member that is not archived.
   const wordbookAudioKinds = summarizeAudioKinds(

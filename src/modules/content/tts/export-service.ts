@@ -46,15 +46,18 @@ import {
   TTS_SYNC_EXPORT_MAX_REVISIONS,
   type TtsBulkExportScope,
   type TtsExportManifestRow,
+  type TtsExportManifestVersion,
   ttsBulkExportScopeSchema,
   ttsBulkExportScopeSnapshotSchema,
   ttsExportPackageSchemaVersion,
+  ttsWordExportPackageSchemaVersion,
 } from './export-contracts'
 import { extractTtsSourceInputs } from './source-inputs'
 import { ensureTtsStorageWritable } from './storage-write-policy'
 import {
   loadCurrentPronunciations,
   pronunciationAccent,
+  pronunciationReading,
   pronunciationSlot,
 } from './word-pronunciation'
 
@@ -96,14 +99,21 @@ type PreparedExportRow = {
   sourceText: string
   sourceTextHash: string
   capabilitySource: 'approved_scheme' | 'active_agent_fallback'
+  phonetic: string | null
   audioFile: string
 }
 
-function toManifestRow(row: PreparedExportRow): TtsExportManifestRow {
+function toManifestRow(
+  row: PreparedExportRow,
+  version: TtsExportManifestVersion,
+): TtsExportManifestRow {
   return {
     itemId: row.id,
     ...(row.audioFile.split('/')[2] === 'pron'
-      ? { wordId: row.wordId }
+      ? {
+          wordId: row.wordId,
+          ...(version === ttsExportPackageSchemaVersion ? { phonetic: row.phonetic } : {}),
+        }
       : { revisionId: row.wordRevisionId, revisionNumber: row.revisionNumber }),
     word: row.word,
     contentType: row.contentType,
@@ -169,7 +179,7 @@ async function prepareExportRows(
       .filter(({ binding, asset }) => binding.status === 'active' && !asset.objectDeletedAt)
       .map(
         ({ binding }) =>
-          `${binding.wordId}:${pronunciationSlot(binding.accent)}:${binding.sourceTextHash}`,
+          `${binding.wordId}:${pronunciationSlot(binding.accent)}:${binding.readingKey}:${binding.sourceTextHash}`,
       ),
   )
   const seen = new Set<string>()
@@ -185,6 +195,9 @@ async function prepareExportRows(
     if (!content) {
       throw new ContentServiceError('内容版本尚未生成完整文本，不能导出音频', 'INVALID_STATE')
     }
+    const pronunciation = content.packageValue.modules.find(
+      ({ moduleType }) => moduleType === 'pronunciation',
+    )
     for (const source of extractTtsSourceInputs({
       capability: expectedTtsCapability({
         british,
@@ -193,9 +206,13 @@ async function prepareExportRows(
       packageValue: content.packageValue,
       lemma: content.revision.lemma,
     })) {
-      const wordLevel = Boolean(pronunciationAccent(source.slotKey))
+      const accent = pronunciationAccent(source.slotKey)
+      const reading = accent ? pronunciationReading(pronunciation?.payload, accent) : null
+      const wordLevel = Boolean(accent)
       const wordId = content.revision.wordId
-      const key = `${wordLevel ? wordId : revisionId}:${source.slotInstanceKey}:${source.sourceTextHash}`
+      const key = reading
+        ? `${wordId}:${source.slotInstanceKey}:${reading.readingKey}:${source.sourceTextHash}`
+        : `${revisionId}:${source.slotInstanceKey}:${source.sourceTextHash}`
       if (seen.has(key) || (wordLevel ? currentPronunciation : currentAudio).has(key)) continue
       seen.add(key)
       slots.push({
@@ -212,6 +229,7 @@ async function prepareExportRows(
         accent: source.accent,
         sourceText: source.sourceText,
         sourceTextHash: source.sourceTextHash,
+        phonetic: reading?.phonetic ?? null,
         capabilitySource: 'active_agent_fallback',
       })
     }
@@ -273,7 +291,7 @@ export async function buildSelectedTtsExportPackage(
   })
   return {
     bytes: buildTtsExportZip(
-      prepared.rows.map(toManifestRow),
+      prepared.rows.map((row) => toManifestRow(row, ttsExportPackageSchemaVersion)),
       secret,
       ttsExportPackageSchemaVersion,
     ),
@@ -382,7 +400,7 @@ type ClaimedBulkExportJob = {
   maxAttempts: number
   requestedByAdminUserId: string
   scope: TtsBulkExportScope
-  version: typeof legacyTtsExportPackageSchemaVersion | typeof ttsExportPackageSchemaVersion
+  version: TtsExportManifestVersion
 }
 
 async function claimNextBulkExportJob(
@@ -451,7 +469,9 @@ async function claimNextBulkExportJob(
       version:
         job.schemaVersion === legacyTtsExportPackageSchemaVersion
           ? legacyTtsExportPackageSchemaVersion
-          : ttsExportPackageSchemaVersion,
+          : job.schemaVersion === ttsWordExportPackageSchemaVersion
+            ? ttsWordExportPackageSchemaVersion
+            : ttsExportPackageSchemaVersion,
     }
   })
 }
@@ -605,7 +625,11 @@ export async function processNextTtsBulkExportJob(input: {
   })
   try {
     const rows = await loadOrPrepareBulkRows(claim)
-    const bytes = buildTtsExportZip(rows.map(toManifestRow), signingSecret(), claim.version)
+    const bytes = buildTtsExportZip(
+      rows.map((row) => toManifestRow(row, claim.version)),
+      signingSecret(),
+      claim.version,
+    )
     const stored = await storeBulkArchive(claim, bytes, storage)
     const now = new Date()
     await db.transaction(async (tx) => {

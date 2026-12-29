@@ -1,7 +1,7 @@
 # 语音与音频
 
 > 用途：内容音频的归属、生成、导入导出、存储、播放，以及语音服务维护的唯一文档。
-> 代码核对日期：2026-12-22
+> 代码核对日期：2026-12-30
 
 本文只写当前规则与代码入口，以仓库代码为准。文本的生成、审核与发布见[内容生命周期与 Agent 边界](content-lifecycle-and-agent.md)，完成度与真实账号验收见[阶段 B2 路线图](../roadmap/stage-b2-content-generation-agent.md)。
 
@@ -9,15 +9,15 @@
 
 ## 1. 归属与完整度
 
-依据 [ADR 0117](../decisions/0117-own-word-pronunciation-on-the-base-word-and-choose-audio-on-the-confirmation-card.md) 与 [ADR 0118](../decisions/0118-keep-accents-in-business-parameters-and-voices-in-speech-services.md)。
+发音归属和默认读音见 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md)，口音音色设置见 [ADR 0118](../decisions/0118-keep-accents-in-business-parameters-and-voices-in-speech-services.md)。
 
 | 种类 | 归属 | 口音 | 是否应有 |
 | --- | --- | --- | --- |
-| 单词发音 | 基础词条 + 口音 | 美音、英音 | 美音应有；「口音音色」设置了英音音色时，英音也应有 |
+| 单词发音 | 基础词条 + 口音 + 读音 | 美音、英音 | 美音应有；「口音音色」设置了英音音色时，英音也应有 |
 | 词卡阅读 | Revision | 美音 | 应有 |
 | 题目语境 | Revision 的每道题 | 美音 | 默认不计入；该 Revision 有过题目语境的绑定或任务后才逐题判断 |
 
-- 英音设为不生成、但词条已有有效英音时，发布仍会检查并冻结它。
+- 词卡按自己的音标匹配读音，缺少对应发音时显示缺失。英音设为不生成、但词卡已有对应的有效英音时，发布仍会检查并冻结它。
 - 完整度由 [delivery-readiness.ts](../../src/modules/content/tts/delivery-readiness.ts) 统一判断，题目语境的规则见 `loadQuestionContextRevisions`。
 - 绑定按位置追加版本并保留 superseded 历史，记录源文本哈希。编辑 Draft 会重算阅读和语境的哈希；基础词条改名在同一事务内把哈希不符的发音标为 stale。
 - Audio Asset 保存稳定 ID、对象引用、字节 hash、MIME、大小、时长与来源；绑定只引用资产，不保存二进制、凭证或长期 URL。Audio Asset ID 不属于人工审核内容哈希。
@@ -27,14 +27,14 @@
 ### 批次选择与自动接续
 
 - 方案确认卡只展示「口音音色」中可用的口音与音色，总开关和各口音的种类写入 Generation Batch 的 `audio_selection`。缺少选择的历史批次按 `auto_tts_enabled` 决定是否接续，种类取确认卡默认值。
-- 内容首次成功、重试成功或重新生成成功后，按所属批次的选择创建音频任务。词条已有有效发音时跳过；活动发音任务按词条、口音和源文本哈希去重。
+- 内容首次成功、重试成功或重新生成成功后，按所属批次的选择创建音频任务。该读音已有有效发音时跳过。活动发音任务按词条、口音、读音键和源文本哈希去重。
 - 新 Run 的生成输入不含 `scheme.tts`，历史输入仍可读取。
 
 ### 补全与替换
 
 - 手动补全和替换在创建任务时读取系统参数「口音音色」，可只针对单个 Revision 的指定位置。补全不顺带生成题目语境，需要时在确认卡打开题目开关，或按种类显式选择。
 - 替换任务的新音频成功后才取代旧绑定，失败时保留旧音频。
-- 合成请求带 `take`（该位置已绑定过的音频数，首次为 0），能复现不同结果的 Provider 据此给出新结果，本地 GPU 的 Qwen3-TTS 和 VoxCPM2 以 `TTS_SEED + take` 为随机种子，Kokoro 按 `take` 轮换引导句或阅读分组和语速（[ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)）。目前本地 GPU、Qwen 和 Fish Audio 支持；其余服务对相同文本和音色视为输出相同，须先换音色（[provider-capabilities.ts](../../src/modules/content/tts/provider-capabilities.ts)）。同一条目失败重试不改变 `take`。
+- 合成请求带 `take`（该位置已绑定过的音频数，发音按读音独立计数，首次为 0），能复现不同结果的 Provider 据此给出新结果，本地 GPU 的 Qwen3-TTS 和 VoxCPM2 以 `TTS_SEED + take` 为随机种子，Kokoro 按 `take` 轮换引导句或阅读分组和语速（[ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)）。目前本地 GPU、Qwen 和 Fish Audio 支持；其余服务对相同文本和音色视为输出相同，须先换音色（[provider-capabilities.ts](../../src/modules/content/tts/provider-capabilities.ts)）。同一条目失败重试不改变 `take`。
 - 操作更新已有记录还是新建记录、失败何时消除，见[任务中心](../design/UI_DESIGN.md#任务中心)。
 
 ### 执行快照
@@ -47,7 +47,7 @@
 
 ### 单词音标
 
-Worker 领取本地语音服务的单词发音任务时，按基础词条一次读取当次任务所需的音标。优先取最新已审核版本，其次取最新有内容的版本。跨用途或主题比较版本时，以创建时间为准。请求的 `phonetic` 取该条目的英式或美式音标。词条没有内容时省略此字段，阅读、题目语境和其他语音供应商的请求也省略此字段。音标不进入执行快照或源文本哈希，修改词卡音标后可手动替换发音。[ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)
+创建发音任务时，条目冻结所选版本该口音的音标和读音键。只选基础词条时，取其最新已审核版本，其次取最新有内容的版本，跨用途和主题以创建时间排序。没有可用音标时读音键为空。Worker 向本地语音服务传条目上的音标，重试沿用它。修改草稿音标后，词卡按新读音匹配已有发音；缺失时可补全。[ADR 0124](../decisions/0124-share-word-audio-per-reading.md)
 
 Kokoro 在词卡音标与默认读法的主重音或音素有实质差异时才使用词卡音标。无法转换时返回 `INVALID_PHONETIC`，Worker 记录为不可重试的请求错误。[本地语音服务运行手册](../../services/tts-provider/README.md#使用-kokoro-引擎)
 
@@ -74,7 +74,7 @@ Kokoro 在词卡音标与默认读法的主重音或音素有实质差异时才�
 - **导出已选**：实时生成 1–100 个 Revision 的签名 ZIP 并直接下载，不写任务表或对象存储。
 - **批量导出筛选结果**：登记任务，由 Worker 冻结位置输入、生成同一协议的 ZIP 并保存到 `transfer`；只有它保留 Job/Item、恢复与下载状态。
 - 导出只包含没有音频或源文本已变化的位置，没有这样的位置时不生成包。
-- 清单为签名的 `tts-export-package.v3` JSON。发音目录为 `audio/<词条>/pron/`，阅读和语境为 `audio/<词条>/v<版本>/`；v2 清单的发音通过原 Revision 定位词条。目录只是交换布局，导入后的对象键仍按内容寻址。
+- 清单为签名的 `tts-export-package.v4` JSON。发音条目记录音标，文件位于 `audio/<词条>/pron/`，非空读音键的摘要用于区分文件名。阅读和语境位于 `audio/<词条>/v<版本>/`。v2 和 v3 清单的发音导入词条的默认读音，v2 通过原 Revision 定位词条。导入后的对象键仍按内容寻址。
 - 导入时，管理端鉴权后签发受限 Presigned Put URL，浏览器直接写入私有 `transfer`，Next.js 只登记元数据。
 - Worker 解压前限制压缩与展开大小、条目数、路径与符号链接，再验证清单签名，并按目标、位置、内容引用和当前源文本哈希逐项复核真实 MP3。
 - 包可只带部分 MP3，每个文件独立记录成功、业务拒绝或处理失败。合法音频只补齐未被更新的当前位置，先完成的生成或导入不会被覆盖；未赢得绑定的对象留给受控清理。
@@ -91,7 +91,7 @@ Kokoro 在词卡音标与默认读法的主重音或音素有实质差异时才�
 ## 5. 存储、冻结与清理
 
 - 生成与导入共用格式、MIME、可解码、大小、时长和对象元数据校验。资产只记录逻辑 Bucket 角色与对象键；Bucket 名、Endpoint 和凭据不进入内容或 Client 数据。非生产 Fake 与 S3-compatible Adapter 遵循同一契约，真实实现固定 Path-style（[ADR 0035](../decisions/0035-adopt-single-node-garage-for-mvp-object-storage.md)）。
-- 激活 Release 时，读取词条当前发音与 Revision 当前阅读、语境绑定并复核源文本哈希：缺失或过期的位置冻结为 `null`，其余校验对象可读性与 SHA-256。这是交付完整性检查，不表示发音经过人工批准。
+- 激活 Release 时，读取成员 Revision 对应读音的当前发音及其阅读、语境绑定并复核源文本哈希：缺失或过期的位置冻结为 `null`，其余校验对象可读性与 SHA-256。这是交付完整性检查，不表示发音经过人工批准。
 - 冻结后的引用不随后续替换变化，新音频通过新 Release 交付。
 - 磁盘写入门禁关闭时，新的合成、导出和导入暂停，文本流程和已有音频播放不受影响。
 - 永久媒体只在数据库关系与冻结快照（Release 和训练会话）都没有历史引用后删除并审计，资产保留删除时间。门禁阈值、保留期与备份见[部署流程](deployment.md)。

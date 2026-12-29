@@ -147,7 +147,7 @@ it('exports only the selected book ownership and its audio and referenced scope'
   const first = fixtures[0]
   if (!first) throw new Error('Missing book')
   const result = await exportSelection([first.code])
-  expect(result.manifest.schemaVersion).toBe('content-migration-package.v4')
+  expect(result.manifest.schemaVersion).toBe('content-migration-package.v5')
   expect(result.manifest).not.toHaveProperty('contentSources')
   for (const theme of result.manifest.contentThemes) expect(theme).not.toHaveProperty('sourceId')
   for (const purpose of result.manifest.learningPurposes) {

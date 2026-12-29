@@ -10,13 +10,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-SCHEMA_VERSIONS = {"tts-export-package.v2", "tts-export-package.v3"}
+SCHEMA_VERSIONS = {"tts-export-package.v2", "tts-export-package.v3", "tts-export-package.v4"}
 MANIFEST = "manifest.json"
 SIGNATURE = "manifest.sig"
 # Mirrors the business side's rule for where a slot's audio may sit in a package.
 AUDIO_FILE = re.compile(
     r"audio/[a-z0-9]+(?:-[a-z0-9]+)*/"
-    r"(?:pron/(?:us|uk)|v[1-9][0-9]*(?:-[1-9][0-9]*)?/"
+    r"(?:pron/(?:us|uk)(?:-[a-f0-9]{64})?|v[1-9][0-9]*(?:-[1-9][0-9]*)?/"
     r"(?:pron/(?:us|uk)|reading/reading-[1-9][0-9]*|questions/question-[1-9][0-9]*))\.mp3"
 )
 ACCENTS = ("american", "british")
@@ -37,9 +37,12 @@ def read_items(package: Path) -> tuple[bytes, bytes, list[dict]]:
     try:
         manifest = json.loads(manifest_bytes)
         if manifest["schemaVersion"] not in SCHEMA_VERSIONS:
-            raise PackageError("Unsupported package version; expected v2 or v3")
+            raise PackageError("Unsupported package version; expected v2, v3 or v4")
         items = [
-            {key: item[key] for key in ("audioFile", "text", "accent")}
+            {
+                **{key: item[key] for key in ("audioFile", "text", "accent")},
+                **({"phonetic": item["phonetic"]} if "phonetic" in item else {}),
+            }
             for entry in manifest["entries"]
             for item in entry["items"]
         ]
@@ -51,6 +54,10 @@ def read_items(package: Path) -> tuple[bytes, bytes, list[dict]]:
         or len(set(files)) != len(files)
         or any(not isinstance(file, str) or not AUDIO_FILE.fullmatch(file) for file in files)
         or any(item["accent"] not in ACCENTS or not isinstance(item["text"], str) for item in items)
+        or any(
+            item.get("phonetic") is not None and not isinstance(item["phonetic"], str)
+            for item in items
+        )
     ):
         raise PackageError("The package manifest is not readable")
     return manifest_bytes, signature, items
@@ -78,12 +85,15 @@ class Provider:
             for accent in ACCENTS
         }
 
-    def speak(self, text: str, voice: str, *, retries: int = 20) -> bytes:
+    def speak(
+        self, text: str, voice: str, *, phonetic: str | None = None, retries: int = 20
+    ) -> bytes:
+        body = {"text": text, "voice": voice, "format": "mp3"}
+        if phonetic is not None:
+            body["phonetic"] = phonetic
         for _ in range(retries):
             try:
-                with self._open(
-                    "/v1/audio/speech", {"text": text, "voice": voice, "format": "mp3"}
-                ) as response:
+                with self._open("/v1/audio/speech", body) as response:
                     return response.read()
             except urllib.error.HTTPError as error:
                 # Busy or reloading: the provider says when to come back.
@@ -137,7 +147,10 @@ def fill(package: Path, output: Path, provider: Provider, chosen: dict[str, str 
             summary["kept"] += 1
             continue
         try:
-            audio = provider.speak(item["text"], voices[item["accent"]])
+            phonetic = item.get("phonetic")
+            audio = provider.speak(
+                item["text"], voices[item["accent"]], **({"phonetic": phonetic} if phonetic else {})
+            )
         except urllib.error.HTTPError as error:
             # Text the provider refuses is left out; the business side imports partial packages.
             if error.code != 422:

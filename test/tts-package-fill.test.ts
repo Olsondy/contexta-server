@@ -61,7 +61,9 @@ const provider = createServer((request, response) => {
   request.on('end', () => {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     response.writeHead(200, { 'Content-Type': 'audio/mpeg' })
-    response.end(`${body.format}:${body.voice}:${body.text}`)
+    response.end(
+      `${body.format}:${body.voice}:${body.text}${body.phonetic ? `:${body.phonetic}` : ''}`,
+    )
   })
 })
 
@@ -78,7 +80,7 @@ afterAll(async () => {
 })
 
 describe('TTS package fill tool', () => {
-  it.each(['v2', 'v3'] as const)('fills a %s package for server import', async (version) => {
+  it.each(['v2', 'v3', 'v4'] as const)('fills a %s package for server import', async (version) => {
     const manifestRows =
       version === 'v2'
         ? rows
@@ -88,7 +90,11 @@ describe('TTS package fill tool', () => {
             return {
               ...source,
               wordId: '44444444-4444-4444-8444-444444444444',
-              audioFile: 'audio/plan/pron/us.mp3',
+              ...(version === 'v4' ? { phonetic: '/plæn/' } : {}),
+              audioFile:
+                version === 'v4'
+                  ? `audio/plan/pron/us-${'a'.repeat(64)}.mp3`
+                  : 'audio/plan/pron/us.mp3',
             }
           })
     const exported = path.join(directory, `export-${version}.zip`)
@@ -120,6 +126,11 @@ describe('TTS package fill tool', () => {
     expect(parsed.manifestRows).toEqual(manifestRows)
     expect(
       [...parsed.audioFiles].map(([file, bytes]) => [file, Buffer.from(bytes).toString('utf8')]),
-    ).toEqual(manifestRows.map((row) => [row.audioFile, `mp3:us-voice:${row.text}`]))
+    ).toEqual(
+      manifestRows.map((row) => [
+        row.audioFile,
+        `mp3:us-voice:${row.text}${'phonetic' in row && row.phonetic ? `:${row.phonetic}` : ''}`,
+      ]),
+    )
   })
 })

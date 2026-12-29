@@ -21,7 +21,10 @@ import {
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import { ttsContentSlotLabels } from '@/modules/content/generation/tts-capabilities'
-import { loadRevisionContentPackage } from '@/modules/content/revision-content-service'
+import {
+  loadRevisionContentPackage,
+  loadRevisionContentPackages,
+} from '@/modules/content/revision-content-service'
 import { type ContentActor, ContentServiceError } from '@/modules/content/service-contracts'
 import type { ObjectStorageProvider } from '@/modules/object-storage'
 import { britishPronunciationExpected } from '@/modules/system-parameters/service'
@@ -49,7 +52,12 @@ import { ttsItemLabel } from './item-labels'
 import { extractTtsSourceInputs } from './source-inputs'
 import { type AudioTaskGroup, loadAudioTaskGroups, loadAudioTaskIndex } from './task-groups'
 import { audioTaskActivityDay } from './task-presentation'
-import { loadCurrentPronunciations, pronunciationSlot } from './word-pronunciation'
+import {
+  loadCurrentPronunciations,
+  loadDefaultPronunciations,
+  pronunciationReading,
+  pronunciationSlot,
+} from './word-pronunciation'
 
 function jobExecutionSummary(row: {
   execution: TtsJobSummary['execution']
@@ -671,11 +679,21 @@ export async function getRevisionTtsState(
   if (!content) {
     return { configured: false, autoGenerateByDefault: false, items: [], latestJob: null }
   }
-  const [pronunciation, includeBritish, questionContexts] = await Promise.all([
+  const [wordPronunciations, includeBritish, questionContexts] = await Promise.all([
     loadCurrentPronunciations([content.revision.wordId], db),
     britishPronunciationExpected(db),
     loadQuestionContextRevisions([revisionId], db),
   ])
+  const payload = content.packageValue.modules.find(
+    ({ moduleType }) => moduleType === 'pronunciation',
+  )?.payload
+  const readings = {
+    american: pronunciationReading(payload, 'american').readingKey,
+    british: pronunciationReading(payload, 'british').readingKey,
+  }
+  const pronunciation = wordPronunciations.filter(
+    ({ binding }) => binding.readingKey === readings[binding.accent],
+  )
   const capability = expectedTtsCapability({
     british:
       includeBritish ||
@@ -723,7 +741,16 @@ export async function getRevisionTtsState(
             eq(ttsJobItems.wordRevisionId, revisionId),
             inArray(ttsJobItems.slotKey, ['card.reading', 'question.context']),
           ),
-          eq(ttsJobItems.wordId, content.revision.wordId),
+          and(
+            eq(ttsJobItems.wordId, content.revision.wordId),
+            or(
+              and(
+                eq(ttsJobItems.accent, 'american'),
+                eq(ttsJobItems.readingKey, readings.american),
+              ),
+              and(eq(ttsJobItems.accent, 'british'), eq(ttsJobItems.readingKey, readings.british)),
+            ),
+          ),
         ),
       )
       .orderBy(desc(ttsJobItems.createdAt)),
@@ -859,28 +886,54 @@ export async function getAdminAudioAsset(
 
 const pronunciationSlots = ['word.pronunciation.us', 'word.pronunciation.uk'] as const
 
-/**
- * Each word's latest bound US and UK pronunciation. The recording reads the lemma alone, so any
- * content scope's binding plays the same word; the list rows use the newest one.
- */
+/** The selected revision's pronunciation, or the word's default when the list has no revision. */
 export async function listWordPronunciationAudio(
   wordIds: readonly string[],
   actor: ContentActor,
+  revisionByWord?: ReadonlyMap<string, string | null>,
 ): Promise<Record<string, WordPronunciationAudio[]>> {
   assertRead(actor)
   if (wordIds.length === 0) return {}
-  const [pronunciation, lemmas] = await Promise.all([
+  const [pronunciation, lemmas, payloadByWord] = await Promise.all([
     loadCurrentPronunciations([...wordIds], db),
     db
       .select({ id: words.id, lemma: words.lemma })
       .from(words)
       .where(inArray(words.id, [...wordIds])),
+    revisionByWord
+      ? loadRevisionContentPackages(
+          wordIds.flatMap((wordId) => {
+            const revisionId = revisionByWord.get(wordId)
+            return revisionId ? [revisionId] : []
+          }),
+          db,
+        ).then(
+          (packages) =>
+            new Map(
+              [...packages.values()].flatMap((content) =>
+                content
+                  ? [
+                      [
+                        content.revision.wordId,
+                        content.packageValue.modules.find(
+                          ({ moduleType }) => moduleType === 'pronunciation',
+                        )?.payload,
+                      ] as const,
+                    ]
+                  : [],
+              ),
+            ),
+        )
+      : loadDefaultPronunciations(wordIds, db),
   ])
   const lemmaHash = new Map(lemmas.map(({ id, lemma }) => [id, stableGenerationHash(lemma)]))
   const assetBySlot = new Map(
     pronunciation.flatMap(({ binding, asset }) =>
       binding.status === 'active' &&
       !asset.objectDeletedAt &&
+      (!revisionByWord || payloadByWord.has(binding.wordId)) &&
+      binding.readingKey ===
+        pronunciationReading(payloadByWord.get(binding.wordId), binding.accent).readingKey &&
       binding.sourceTextHash === lemmaHash.get(binding.wordId)
         ? [[`${binding.wordId}:${pronunciationSlot(binding.accent)}`, asset.id] as const]
         : [],

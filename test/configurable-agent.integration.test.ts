@@ -2452,6 +2452,154 @@ describe('configurable Agent persistence', () => {
     expect(await frozen(published.releaseId)).toEqual([{ pronunciation: american?.audioAssetId }])
   }, 60_000)
 
+  it('generates, edits, replaces and freezes both readings of one word independently', async () => {
+    const batch = await createExecutionBatch(() => ({ enabled: false, accents: {} }))
+    const [runId] = await pendingRunIds(batch.batchId, 1)
+    if (!runId) throw new Error('Expected a run')
+    await generateDrafts([runId], 'two-readings')
+
+    const [first] = await sql<
+      { id: string; word_id: string; purpose_id: string; wordbook_id: string }[]
+    >`
+      select r.id,r.word_id,r.purpose_id,p.wordbook_id from word_revisions r
+      join generation_batch_purposes p on p.generation_batch_id=${batch.batchId}
+      where r.generation_run_id=${runId}`
+    if (!first) throw new Error('Expected the generated revision')
+    const wordId = first.word_id
+    const revisions = await import('@/modules/content/revision-content-service')
+    const review = await import('@/modules/content/service')
+    const { createTestContentTheme } = await import('./fixtures/content-theme')
+    const { getRevisionTtsState } = await import('@/modules/content/tts/admin-query')
+    const { createManualTtsJob, retryFailedTtsJobs } = await import('@/modules/content/tts/service')
+    const { buildSelectedTtsExportPackage } = await import('@/modules/content/tts/export-service')
+    const { parseTtsExportManifestJson } = await import('@/modules/content/tts/export-contracts')
+    const { strFromU8, unzipSync } = await import('fflate')
+    const { publishWordbook } = await import('@/modules/content/release/wordbook-publishing')
+    const { themeId } = await createTestContentTheme(sql, adminUserId)
+    const original = await revisions.loadRevisionContentPackage(first.id)
+    if (!original) throw new Error('Missing the generated content package')
+    const noun = '/ˈkɑːntent/'
+    const adjective = '/kənˈtent/'
+    const newPhonetic = '/ˈkʌntent/'
+    const modulesWith = (phonetic: string) =>
+      original.packageValue.modules.map((module) =>
+        module.moduleType === 'pronunciation'
+          ? { ...module, payload: { ipa: phonetic, us: phonetic, uk: phonetic } }
+          : module,
+      )
+    const edit = (id: string, phonetic: string) =>
+      revisions.updateDraftRevisionContent(id, { modules: modulesWith(phonetic) }, actor())
+    await edit(first.id, noun)
+    const { revisionId: second } = await revisions.createManualWordRevision(
+      wordId,
+      {
+        purposeId: first.purpose_id,
+        themeId,
+        modules: modulesWith(adjective),
+      },
+      actor(),
+    )
+    const slot = 'word.pronunciation.us'
+    const state = async (id: string) =>
+      (await getRevisionTtsState(id, actor())).items.find((item) => item.slotKey === slot)
+    const fill = (...revisionIds: string[]) =>
+      createManualTtsJob({ revisionIds, slotKeys: [slot] }, actor())
+
+    const exported = await buildSelectedTtsExportPackage(
+      { revisionIds: [first.id, second] },
+      actor(),
+    )
+    const manifest = unzipSync(exported.bytes)['manifest.json']
+    if (!manifest) throw new Error('Expected an exchange manifest')
+    const wordRows = parseTtsExportManifestJson(strFromU8(manifest)).filter(
+      (row) => row.contentType === slot,
+    )
+    expect(wordRows).toHaveLength(2)
+    expect(wordRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ wordId, phonetic: noun }),
+        expect.objectContaining({ wordId, phonetic: adjective }),
+      ]),
+    )
+    expect(new Set(wordRows.map((row) => row.audioFile)).size).toBe(2)
+
+    const job = await fill(first.id, second)
+    expect(job).toMatchObject({ created: true, itemCount: 2 })
+    await processAllTtsJobs('reading-pair')
+    const nounAudio = (await state(first.id))?.audioAssetId
+    const adjectiveAudio = (await state(second))?.audioAssetId
+    expect(nounAudio).toEqual(expect.any(String))
+    expect(adjectiveAudio).toEqual(expect.any(String))
+    expect(adjectiveAudio).not.toBe(nounAudio)
+    expect(
+      await sql`select binding_version from word_pronunciation_bindings where word_id=${wordId}`,
+    ).toEqual([{ binding_version: 1 }, { binding_version: 1 }])
+
+    await edit(second, '/ˈkɑːntɛnt/')
+    expect((await state(second))?.audioAssetId).toBe(nounAudio)
+    await expect(fill(second)).rejects.toMatchObject({ code: 'INVALID_STATE' })
+    await edit(second, newPhonetic)
+    expect(await state(second)).toMatchObject({ status: 'missing', audioAssetId: null })
+    const failed = await fill(second)
+    await sql`update tts_job_items set status='failed' where tts_job_id=${failed.jobId}`
+    await sql`update tts_jobs set status='failed' where id=${failed.jobId}`
+    await edit(second, adjective)
+    expect((await state(second))?.audioAssetId).toBe(adjectiveAudio)
+    expect(await retryFailedTtsJobs([failed.jobId], actor(), [wordId])).toMatchObject({
+      created: 1,
+      errors: [],
+    })
+    expect(
+      await sql`select i.phonetic from tts_job_items i join tts_jobs j on j.id=i.tts_job_id
+      where j.retry_of_tts_job_id=${failed.jobId}`,
+    ).toEqual([{ phonetic: newPhonetic }])
+    await processAllTtsJobs('reading-retry')
+    await edit(second, newPhonetic)
+    expect(await state(second)).toMatchObject({
+      status: 'succeeded',
+      audioAssetId: expect.any(String),
+    })
+    await edit(second, adjective)
+
+    await createManualTtsJob(
+      { revisionIds: [first.id], slotKeys: [slot], mode: 'replace' },
+      actor(),
+    )
+    await processAllTtsJobs('reading-replace')
+    const replaced = (await state(first.id))?.audioAssetId
+    expect(replaced).toEqual(expect.any(String))
+    expect(replaced).not.toBe(nounAudio)
+    expect((await state(second))?.audioAssetId).toBe(adjectiveAudio)
+
+    const [otherBook] = await sql<{ id: string }[]>`insert into wordbooks
+      (code,name,title_en,purpose_id,theme_id,cover_preset_key,created_by_admin_user_id)
+      values (${randomUUID()},'Other reading','Other reading',${first.purpose_id},${themeId},'arch-book',${adminUserId}) returning id`
+    if (!otherBook) throw new Error('Expected a second wordbook')
+    await sql`insert into wordbook_words(wordbook_id,word_id,position,created_by_admin_user_id)
+      values (${otherBook.id},${wordId},1,${adminUserId})`
+    await sql`update wordbooks set cover_preset_key='arch-book' where id=${first.wordbook_id}`
+    for (const [revisionId, wordbookId, asset] of [
+      [first.id, first.wordbook_id, replaced],
+      [second, otherBook.id, adjectiveAudio],
+    ] as const) {
+      await review.submitWordRevision(revisionId, undefined, actor())
+      await review.approveWordRevision(revisionId, actor())
+      const published = await publishWordbook(
+        {
+          wordbookId,
+          expectedWordIds: [wordId],
+          expectedActiveReleaseId: null,
+          idempotencyKey: randomUUID(),
+        },
+        actor(),
+      )
+      expect(
+        await sql`select content_snapshot #>> '{card,pronunciation,americanAudioAssetId}' as audio
+        from wordbook_release_items where release_id=${published.releaseId}`,
+      ).toEqual([{ audio: asset }])
+    }
+  }, 60_000)
+
   it('deduplicates pronunciation across concurrent batches and treats American skip as missing', async () => {
     const selection = () => ({
       enabled: true,
@@ -3201,7 +3349,7 @@ describe('configurable Agent persistence', () => {
         const selectedManifest = fflate.strFromU8(
           selectedFiles['manifest.json'] ?? new Uint8Array(),
         )
-        expect(selectedManifest).toContain('tts-export-package.v3')
+        expect(selectedManifest).toContain('tts-export-package.v4')
         expect(selectedManifest).toContain(frozenRevisionId)
         expect(selectedManifest).toContain(legacyRevisionId)
 

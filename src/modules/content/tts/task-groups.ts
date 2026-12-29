@@ -385,7 +385,7 @@ export async function loadAudioTaskGroups(
       from members member order by member.task_key, member.job_id
     ), ranked_items as (
       select member.task_key, item.*, member.status as job_status,
-        row_number() over (partition by member.task_key, coalesce(item.word_id, item.word_revision_id), item.slot_instance_key
+        row_number() over (partition by member.task_key, coalesce(item.word_id, item.word_revision_id), item.slot_instance_key, item.reading_key
           order by member.created_at desc, member.job_id desc, item.id desc) as slot_rank
       from members member join tts_job_items item on item.tts_job_id = member.job_id
         and coalesce(item.word_id, item.word_revision_id) = coalesce(member.word_id, member.revision_id)
@@ -400,6 +400,7 @@ export async function loadAudioTaskGroups(
               bindingMode: sql`ranked.binding_mode`,
               expectedBindingVersion: sql`ranked.expected_binding_version`,
               wordId: sql`ranked.word_id`,
+              readingKey: sql`ranked.reading_key`,
               createdAt: sql`ranked.created_at`,
             },
           )} then 'succeeded'
@@ -407,6 +408,7 @@ export async function loadAudioTaskGroups(
           when ranked.status in ('succeeded', 'failed') and ${slotRevoicedAfter({
             revisionId: sql`ranked.word_revision_id`,
             wordId: sql`ranked.word_id`,
+            readingKey: sql`ranked.reading_key`,
             slot: sql`ranked.slot_instance_key`,
             textHash: sql`ranked.source_text_hash`,
             createdAt: sql`ranked.created_at`,

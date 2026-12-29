@@ -9,7 +9,7 @@ import {
   contentMigrationManifestSchema,
   type LoadedContentMigrationPackage,
   loadContentMigrationPackage,
-  migrationAudioEntries,
+  migrationAudioObjects,
 } from './package'
 
 // Audio is already compressed. A small JSON index followed by raw objects permits bounded-memory
@@ -49,16 +49,18 @@ export async function archiveSha256(path: string): Promise<string> {
 export async function writeContentMigrationArchive(directory: string, destination: string) {
   const pkg = await loadContentMigrationPackage(directory)
   const objects = new Map<string, { key: string; size: number; sha256: string }>()
-  for (const { asset } of migrationAudioEntries(pkg.manifest)) {
-    assertObjectKey(asset.objectKey)
-    const object = { key: asset.objectKey, size: asset.byteSize, sha256: asset.sha256 }
+  for (const object of migrationAudioObjects(pkg.manifest)) {
+    assertObjectKey(object.key)
     const previous = objects.get(object.key)
     if (previous && JSON.stringify(previous) !== JSON.stringify(object))
       throw new ContentMigrationError('Conflicting archive object metadata')
     objects.set(object.key, object)
   }
   const index = Buffer.from(
-    JSON.stringify({ manifest: pkg.manifest, objects: [...objects.values()] }),
+    JSON.stringify({
+      manifest: JSON.parse(new TextDecoder().decode(pkg.manifestBytes)),
+      objects: [...objects.values()],
+    }),
   )
   if (index.length > MAX_INDEX_BYTES) throw new ContentMigrationError('Archive index is too large')
   const length = Buffer.alloc(4)
@@ -116,9 +118,9 @@ export async function loadContentMigrationArchive(
     }
     if ((await stat(path)).size !== offset)
       throw new ContentMigrationError('Archive length mismatch')
-    for (const { asset } of migrationAudioEntries(index.manifest)) {
-      const object = objects.get(asset.objectKey)
-      if (!object || object.sha256 !== asset.sha256 || object.size !== asset.byteSize)
+    for (const entry of migrationAudioObjects(index.manifest)) {
+      const object = objects.get(entry.key)
+      if (!object || object.sha256 !== entry.sha256 || object.size !== entry.size)
         throw new ContentMigrationError('Archive object metadata mismatch')
     }
     const manifestBytes = Buffer.from(JSON.stringify(index.manifest))

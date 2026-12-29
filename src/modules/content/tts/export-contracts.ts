@@ -1,16 +1,20 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { strToU8, zipSync } from 'fflate'
 import { z } from 'zod'
+import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import {
   type TtsContentSlotKey,
   ttsAccentRequirementSchema,
   ttsContentSlotKeySchema,
 } from '@/modules/content/generation/tts-capabilities'
+import { readingKey } from './reading-key'
 
-export const ttsExportPackageSchemaVersion = 'tts-export-package.v3' as const
+export const ttsExportPackageSchemaVersion = 'tts-export-package.v4' as const
+export const ttsWordExportPackageSchemaVersion = 'tts-export-package.v3' as const
 export const legacyTtsExportPackageSchemaVersion = 'tts-export-package.v2' as const
-type ManifestVersion =
+export type TtsExportManifestVersion =
   | typeof ttsExportPackageSchemaVersion
+  | typeof ttsWordExportPackageSchemaVersion
   | typeof legacyTtsExportPackageSchemaVersion
 export const TTS_SYNC_EXPORT_MAX_REVISIONS = 100
 export const TTS_BULK_EXPORT_MAX_REVISIONS = 10_000
@@ -35,7 +39,7 @@ export const ttsBulkExportScopeSnapshotSchema = z.preprocess((value) => {
 
 /** Where an audio slot's file sits inside a package: one folder per word, then per content version. */
 export const ttsExportAudioFilePattern =
-  /^audio\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:pron\/(?:us|uk)|v[1-9][0-9]*(?:-[1-9][0-9]*)?\/(?:pron\/(?:us|uk)|reading\/reading-[1-9][0-9]*|questions\/question-[1-9][0-9]*))\.mp3$/u
+  /^audio\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:pron\/(?:us|uk)(?:-[a-f0-9]{64})?|v[1-9][0-9]*(?:-[1-9][0-9]*)?\/(?:pron\/(?:us|uk)|reading\/reading-[1-9][0-9]*|questions\/question-[1-9][0-9]*))\.mp3$/u
 
 const manifestItemSchema = z.strictObject({
   itemId: z.uuid(),
@@ -71,14 +75,23 @@ const wordEntrySchema = manifestEntrySchema.pick({ word: true }).extend({
   items: z.array(manifestItemSchema).min(1),
 })
 
+const phoneticSchema = z.string().trim().min(1).max(20_000).nullable()
+const readingEntrySchema = wordEntrySchema.extend({
+  items: z.array(manifestItemSchema.extend({ phonetic: phoneticSchema })).min(1),
+})
+
 export const ttsExportManifestSchema = z.discriminatedUnion('schemaVersion', [
   z.strictObject({
     schemaVersion: z.literal(legacyTtsExportPackageSchemaVersion),
     entries: z.array(manifestEntrySchema).min(1),
   }),
   z.strictObject({
-    schemaVersion: z.literal(ttsExportPackageSchemaVersion),
+    schemaVersion: z.literal(ttsWordExportPackageSchemaVersion),
     entries: z.array(z.union([wordEntrySchema, manifestEntrySchema])).min(1),
+  }),
+  z.strictObject({
+    schemaVersion: z.literal(ttsExportPackageSchemaVersion),
+    entries: z.array(z.union([readingEntrySchema, manifestEntrySchema])).min(1),
   }),
 ])
 
@@ -91,6 +104,7 @@ const revisionRowSchema = manifestItemSchema.extend({
 const pronunciationRowSchema = manifestItemSchema.extend({
   wordId: z.uuid(),
   word: manifestEntrySchema.shape.word,
+  phonetic: phoneticSchema.optional(),
 })
 
 export const ttsExportManifestRowSchema = z.union([revisionRowSchema, pronunciationRowSchema])
@@ -114,6 +128,7 @@ export function assignTtsExportAudioFiles<
     revisionId: string
     word: string
     wordLevel?: boolean
+    phonetic?: string | null
     revisionNumber: number
     contentType: TtsContentSlotKey
   },
@@ -134,9 +149,11 @@ export function assignTtsExportAudioFiles<
       directoryByWord.set(slot.word, directory)
     }
     if (slot.wordLevel) {
+      const key = readingKey(slot.phonetic)
+      const suffix = key ? `-${stableGenerationHash(key)}` : ''
       return {
         ...slot,
-        audioFile: `audio/${directory}/pron/${slot.contentType.endsWith('.us') ? 'us' : 'uk'}.mp3`,
+        audioFile: `audio/${directory}/pron/${slot.contentType.endsWith('.us') ? 'us' : 'uk'}${suffix}.mp3`,
       }
     }
     let root = rootByRevision.get(slot.revisionId)
@@ -189,13 +206,18 @@ export function verifyTtsExportManifestSignature(
 
 export function buildTtsExportManifestJson(
   rows: readonly TtsExportManifestRow[],
-  version: ManifestVersion = rows.some((row) => 'wordId' in row)
+  version: TtsExportManifestVersion = rows.some((row) => 'phonetic' in row)
     ? ttsExportPackageSchemaVersion
-    : legacyTtsExportPackageSchemaVersion,
+    : rows.some((row) => 'wordId' in row)
+      ? ttsWordExportPackageSchemaVersion
+      : legacyTtsExportPackageSchemaVersion,
 ): string {
   const entries = new Map<
     string,
-    z.infer<typeof manifestEntrySchema> | z.infer<typeof wordEntrySchema>
+    | z.infer<typeof manifestEntrySchema>
+    | (Omit<z.infer<typeof wordEntrySchema>, 'items'> & {
+        items: Array<z.infer<typeof manifestItemSchema> & { phonetic?: string | null }>
+      })
   >()
   for (const row of rows) {
     const parsed = ttsExportManifestRowSchema.parse(row)
@@ -234,7 +256,7 @@ export function parseTtsExportManifestJson(json: string): TtsExportManifestRow[]
         item.contentType === 'word.pronunciation.us' || item.contentType === 'word.pronunciation.uk'
       if (
         !item.audioFile.startsWith(`${directory}/`) ||
-        (manifest.schemaVersion === ttsExportPackageSchemaVersion &&
+        (manifest.schemaVersion !== legacyTtsExportPackageSchemaVersion &&
           pronunciation !== 'wordId' in entry)
       ) {
         throw new Error('TTS export manifest item lies outside its target directory')
@@ -249,7 +271,7 @@ const fixedZipTimestamp = new Date('2000-01-01T00:00:00.000Z')
 export function buildTtsExportZip(
   rows: readonly TtsExportManifestRow[],
   secret: string,
-  version?: ManifestVersion,
+  version?: TtsExportManifestVersion,
 ): Uint8Array {
   const manifest = buildTtsExportManifestJson(rows, version)
   const manifestBytes = strToU8(manifest)

@@ -180,6 +180,8 @@ export const ttsJobItems = pgTable(
       .references(() => ttsJobs.id),
     wordRevisionId: uuid('word_revision_id').references(() => wordRevisions.id),
     wordId: uuid('word_id').references(() => words.id),
+    phonetic: text('phonetic'),
+    readingKey: text('reading_key').notNull().default(''),
     position: integer('position').notNull(),
     voiceVersionId: uuid('voice_version_id').references(() => ttsVoiceVersions.id),
     slotKey: text('slot_key').notNull(),
@@ -210,9 +212,14 @@ export const ttsJobItems = pgTable(
       table.wordRevisionId,
       table.slotInstanceKey,
     ),
-    uniqueIndex('tts_job_items_job_word_accent_idx').on(table.ttsJobId, table.wordId, table.accent),
+    uniqueIndex('tts_job_items_job_word_accent_idx').on(
+      table.ttsJobId,
+      table.wordId,
+      table.accent,
+      table.readingKey,
+    ),
     uniqueIndex('tts_job_items_active_word_source_idx')
-      .on(table.wordId, table.accent, table.sourceTextHash)
+      .on(table.wordId, table.accent, table.readingKey, table.sourceTextHash)
       .where(sql`${table.wordId} is not null and ${table.status} in ('pending', 'running')`),
     check(
       'tts_job_items_target',
@@ -246,7 +253,7 @@ export const ttsBulkExportJobs = pgTable(
   'tts_bulk_export_jobs',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    schemaVersion: text('schema_version').notNull().default('tts-export-package.v2'),
+    schemaVersion: text('schema_version').notNull().default('tts-export-package.v4'),
     status: jobStatus('status').notNull().default('pending'),
     scopeSnapshot: jsonb('scope_snapshot').$type<TtsBulkExportScope>().notNull(),
     revisionCount: integer('revision_count').notNull().default(0),
@@ -276,7 +283,7 @@ export const ttsBulkExportJobs = pgTable(
     index('tts_bulk_export_jobs_claim_idx').on(table.status, table.availableAt),
     check(
       'tts_bulk_export_jobs_schema_version',
-      sql`${table.schemaVersion} in ('tts-export-package.v2', 'tts-export-package.v3')`,
+      sql`${table.schemaVersion} in ('tts-export-package.v2', 'tts-export-package.v3', 'tts-export-package.v4')`,
     ),
     check(
       'tts_bulk_export_jobs_counts_nonnegative',
@@ -311,6 +318,7 @@ export const ttsBulkExportItems = pgTable(
     sourceText: text('source_text').notNull(),
     sourceTextHash: text('source_text_hash').notNull(),
     capabilitySource: text('capability_source').notNull(),
+    phonetic: text('phonetic'),
     audioFile: text('audio_file').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -341,7 +349,7 @@ export const ttsBulkExportItems = pgTable(
     check('tts_bulk_export_items_accent', sql`${table.accent} in ('american', 'british')`),
     check(
       'tts_bulk_export_items_audio_file_shape',
-      sql`${table.audioFile} ~ '^audio/[a-z0-9]+(-[a-z0-9]+)*/(pron/(us|uk)|v[1-9][0-9]*(-[1-9][0-9]*)?/(pron/(us|uk)|reading/reading-[1-9][0-9]*|questions/question-[1-9][0-9]*))\\.mp3$'`,
+      sql`${table.audioFile} ~ '^audio/[a-z0-9]+(-[a-z0-9]+)*/(pron/(us|uk)(-[a-f0-9]{64})?|v[1-9][0-9]*(-[1-9][0-9]*)?/(pron/(us|uk)|reading/reading-[1-9][0-9]*|questions/question-[1-9][0-9]*))\\.mp3$'`,
     ),
   ],
 )
@@ -403,6 +411,8 @@ export const ttsImportItems = pgTable(
     manifestItemId: uuid('manifest_item_id').notNull(),
     wordRevisionId: uuid('word_revision_id').references(() => wordRevisions.id),
     wordId: uuid('word_id').references(() => words.id),
+    phonetic: text('phonetic'),
+    readingKey: text('reading_key').notNull().default(''),
     slotInstanceKey: text('slot_instance_key').notNull(),
     sourceTextHash: text('source_text_hash').notNull(),
     status: jobStatus('status').notNull(),
@@ -550,6 +560,8 @@ export const wordPronunciationBindings = pgTable(
       .notNull()
       .references(() => words.id),
     accent: text('accent', { enum: ['american', 'british'] }).notNull(),
+    phonetic: text('phonetic'),
+    readingKey: text('reading_key').notNull().default(''),
     sourceTextHash: text('source_text_hash').notNull(),
     bindingVersion: integer('binding_version').notNull().default(1),
     status: text('status').notNull().default('active'),
@@ -567,10 +579,11 @@ export const wordPronunciationBindings = pgTable(
     uniqueIndex('word_pronunciation_bindings_version_idx').on(
       table.wordId,
       table.accent,
+      table.readingKey,
       table.bindingVersion,
     ),
     uniqueIndex('word_pronunciation_bindings_current_idx')
-      .on(table.wordId, table.accent)
+      .on(table.wordId, table.accent, table.readingKey)
       .where(sql`${table.status} in ('active', 'stale')`),
     index('word_pronunciation_bindings_asset_idx').on(table.audioAssetId),
     check('word_pronunciation_bindings_accent', sql`${table.accent} in ('american', 'british')`),

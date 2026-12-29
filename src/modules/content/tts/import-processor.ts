@@ -30,8 +30,11 @@ import { extractTtsSourceInputs } from './source-inputs'
 import {
   appendWordPronunciation,
   loadCurrentPronunciations,
+  loadDefaultPronunciations,
   lockPronunciationWords,
   pronunciationAccent,
+  pronunciationReading,
+  readingFacts,
 } from './word-pronunciation'
 
 type ClaimedImportJob = {
@@ -156,7 +159,12 @@ async function renewImportLock(claim: ClaimedImportJob): Promise<boolean> {
 
 type ManifestRow = ReturnType<typeof parseTtsImportPackage>['manifestRows'][number]
 
-async function loadCandidate(tx: DbTransaction, row: ManifestRow, lock = false) {
+async function loadCandidate(
+  tx: DbTransaction,
+  row: ManifestRow,
+  frozenReading?: ReturnType<typeof readingFacts>,
+  lock = false,
+) {
   const accent = pronunciationAccent(row.contentType)
   if (accent) {
     const [legacy] =
@@ -181,6 +189,11 @@ async function loadCandidate(tx: DbTransaction, row: ManifestRow, lock = false) 
       throw new TtsImportPackageError('目标词条已经变化', 'SOURCE_TEXT_CHANGED')
     if (row.accent !== accent || row.slotInstanceKey !== row.contentType || row.contentRef !== null)
       throw new TtsImportPackageError('清单发音位置与口音不匹配', 'ITEM_MISMATCH')
+    const reading =
+      frozenReading ??
+      ('phonetic' in row
+        ? readingFacts(row.phonetic)
+        : pronunciationReading((await loadDefaultPronunciations([wordId], tx)).get(wordId), accent))
     return {
       wordId,
       accent,
@@ -189,6 +202,7 @@ async function loadCandidate(tx: DbTransaction, row: ManifestRow, lock = false) 
       slotInstanceKey: row.slotInstanceKey,
       contentRef: null,
       sourceTextHash: hash,
+      reading,
     }
   }
   if (!('revisionId' in row)) throw new TtsImportPackageError('清单缺少目标版本', 'ITEM_MISMATCH')
@@ -227,6 +241,7 @@ async function loadCandidate(tx: DbTransaction, row: ManifestRow, lock = false) 
     slotInstanceKey: row.slotInstanceKey,
     contentRef: source.contentRef,
     sourceTextHash: source.sourceTextHash,
+    reading: undefined,
   }
 }
 
@@ -269,6 +284,7 @@ async function bindImportedAudio(input: {
   claim: ClaimedImportJob
   importItemId: string
   row: ManifestRow
+  frozenReading?: ReturnType<typeof readingFacts>
   stored: Awaited<ReturnType<ObjectStorageProvider['putImmutable']>>
   durationMs: number
 }): Promise<{ audioAssetId: string; storedObjectReferenced: boolean }> {
@@ -286,10 +302,12 @@ async function bindImportedAudio(input: {
       )
       .for('update')
     if (!owned) throw new Error('TTS 导入任务租约已经失效')
-    const candidate = await loadCandidate(tx, input.row, true)
+    const candidate = await loadCandidate(tx, input.row, input.frozenReading, true)
     const wordBinding = candidate.wordId
       ? (await loadCurrentPronunciations([candidate.wordId], tx)).find(
-          ({ binding }) => binding.accent === candidate.accent,
+          ({ binding }) =>
+            binding.accent === candidate.accent &&
+            binding.readingKey === candidate.reading.readingKey,
         )
       : undefined
     const [revisionBinding] = candidate.revisionId
@@ -366,6 +384,7 @@ async function bindImportedAudio(input: {
         ...facts,
         wordId: candidate.wordId,
         accent: candidate.accent,
+        ...candidate.reading,
       })
     } else if (candidate.revisionId) {
       if (revisionBinding) {
@@ -559,6 +578,7 @@ export async function processNextTtsImportJob(input: {
           .set({
             wordRevisionId: candidate.revisionId,
             wordId: candidate.wordId,
+            ...candidate.reading,
             slotInstanceKey: candidate.slotInstanceKey,
             sourceTextHash: candidate.sourceTextHash,
             mediaObjectKey: stored.objectKey,
@@ -566,6 +586,7 @@ export async function processNextTtsImportJob(input: {
           })
           .where(eq(ttsImportItems.id, importItemId))
         const binding = await bindImportedAudio({
+          frozenReading: candidate.reading,
           claim,
           importItemId,
           row,

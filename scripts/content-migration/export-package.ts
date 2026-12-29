@@ -22,6 +22,7 @@ import {
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import {
   loadCurrentPronunciations,
+  pronunciationReading,
   pronunciationSlot,
 } from '@/modules/content/tts/word-pronunciation'
 import { ObjectStorageError, type ObjectStorageProvider } from '@/modules/object-storage/provider'
@@ -351,7 +352,11 @@ async function exportFromSnapshot(
   let audioObjects = 0
   const audioConversion = { transcoded: 0, copied: 0, bytesBefore: 0, bytesAfter: 0 }
   const lemmaByWord = new Map(wordRows.map(({ id, lemma }) => [id, lemma]))
-  async function exportAudioAsset(asset: typeof audioAssets.$inferSelect, label: string) {
+  async function exportAudioAsset(
+    asset: typeof audioAssets.$inferSelect,
+    label: string,
+    packageObjectKey?: (prepared: { mimeType: string }) => string,
+  ) {
     if (asset.bucketRole !== 'media')
       throw new ContentMigrationError(`音频资产不在 media bucket：${asset.id}`)
     if (asset.storageBackend !== input.storage.adapterKey) {
@@ -371,7 +376,7 @@ async function exportFromSnapshot(
           : { asset, bytes: object.bytes, transcoded: false }
       await writeContentMigrationObject(
         input.outputDirectory,
-        prepared.asset.objectKey,
+        packageObjectKey?.(prepared.asset) ?? prepared.asset.objectKey,
         prepared.bytes,
       )
       audioConversion[prepared.transcoded ? 'transcoded' : 'copied'] += 1
@@ -387,12 +392,21 @@ async function exportFromSnapshot(
   }
 
   const missingAudio: string[] = []
+  const scopedReadings = new Set<string>()
   await mkdir(input.outputDirectory, { recursive: true })
   for (const revision of revisionRows) {
     const contentModules = await db
       .select()
       .from(revisionContentModules)
       .where(eq(revisionContentModules.wordRevisionId, revision.id))
+    if (input.wordbookCodes?.length) {
+      const pronunciation = contentModules.find(({ moduleType }) => moduleType === 'pronunciation')
+      for (const accent of ['american', 'british'] as const) {
+        scopedReadings.add(
+          `${revision.wordId}:${accent}:${pronunciationReading(pronunciation?.payload, accent).readingKey}`,
+        )
+      }
+    }
     const senses = await db
       .select()
       .from(wordSenses)
@@ -486,13 +500,19 @@ async function exportFromSnapshot(
         binding.status !== 'active' ||
         asset.objectDeletedAt ||
         binding.sourceTextHash !== stableGenerationHash(lemma) ||
+        (input.wordbookCodes?.length &&
+          !scopedReadings.has(`${binding.wordId}:${binding.accent}:${binding.readingKey}`)) ||
         (input.audioSlots?.length && !input.audioSlots.includes(slot))
       )
         continue
-      const prepared = await exportAudioAsset(asset, `${lemma} ${slot}`)
+      const readingHash = stableGenerationHash(binding.readingKey)
+      const packageObjectKey = ({ mimeType }: { mimeType: string }) =>
+        `word-pronunciations/${binding.wordId}/${binding.accent}-${readingHash}.${mimeType === 'audio/mpeg' ? 'mp3' : 'wav'}`
+      const prepared = await exportAudioAsset(asset, `${lemma} ${slot}`, packageObjectKey)
       if (prepared)
         pronunciations.push({
           binding,
+          packageObjectKey: packageObjectKey(prepared),
           asset: { ...prepared, mimeType: prepared.mimeType as 'audio/mpeg' | 'audio/wav' },
         })
     }

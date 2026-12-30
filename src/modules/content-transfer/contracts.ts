@@ -8,8 +8,8 @@ export const exportSlots = [
   'question.context',
 ] as const
 export const exportDefaults = {
-  statuses: ['approved', 'in_review'],
-  audioSlots: [...exportSlots],
+  statuses: ['draft'],
+  audioSlots: ['word.pronunciation.us', 'word.pronunciation.uk', 'card.reading'],
 } satisfies Pick<ExportSelection, 'statuses' | 'audioSlots'>
 
 export const exportSelectionSchema = z.object({

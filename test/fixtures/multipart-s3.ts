@@ -14,6 +14,7 @@ export async function multipartS3Fixture(directory: string, options?: { writable
   const objects = new Map<string, Part[]>()
   const metadata = new Map<string, { mimeType: string; sha256: string }>()
   const putParts: number[] = []
+  const partHeaders: IncomingMessage['headers'][] = []
   const mediaWrites: string[] = []
   const aborted: string[] = []
   const errors: unknown[] = []
@@ -51,6 +52,7 @@ export async function multipartS3Fixture(directory: string, options?: { writable
         await pipeline(request, createWriteStream(file))
         upload.parts.set(part, { file, size: (await stat(file)).size })
         putParts.push(part)
+        partHeaders.push(request.headers)
         return response.writeHead(200, { ETag: `"${part}"` }).end()
       }
       if (request.method === 'GET') {
@@ -167,6 +169,7 @@ export async function multipartS3Fixture(directory: string, options?: { writable
   return {
     endpoint: `http://127.0.0.1:${address.port}`,
     putParts,
+    partHeaders,
     mediaWrites,
     aborted,
     errors,

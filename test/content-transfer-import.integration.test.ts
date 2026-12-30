@@ -1,7 +1,10 @@
-import { randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { openAsBlob } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import postgres from 'postgres'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createDeterministicFakeWav } from '@/lib/fakes/deterministic-audio'
@@ -16,6 +19,7 @@ import {
 } from '@/modules/content-transfer/browser-upload'
 import { FakeObjectStorageProvider, sha256Bytes } from '@/modules/object-storage'
 import {
+  archiveSha256,
   readContentMigrationArchive,
   writeContentMigrationArchive,
 } from '../scripts/content-migration/archive'
@@ -24,10 +28,17 @@ import {
   writeContentMigrationManifest,
   writeContentMigrationObject,
 } from '../scripts/content-migration/package'
+import { contentPushHttpFixture } from './fixtures/content-push-http'
 import { createTestContentTheme } from './fixtures/content-theme'
 import { validGenerationInput } from './fixtures/generation-input'
 import { ensureTestLearningPurpose } from './fixtures/learning-purpose'
 import { multipartS3Fixture } from './fixtures/multipart-s3'
+
+const requestHeaders = vi.hoisted(() => vi.fn<() => Promise<Headers>>())
+vi.mock('next/headers', async (load) => ({
+  ...(await load<typeof import('next/headers')>()),
+  headers: requestHeaders,
+}))
 
 const sql = postgres(process.env.DATABASE_URL ?? '', { max: 1, onnotice: () => {} })
 const bookId = randomUUID()
@@ -36,6 +47,8 @@ const oldAssetId = randomUUID()
 const storage = new FakeObjectStorageProvider()
 let temporary: string
 let fixture: Awaited<ReturnType<typeof multipartS3Fixture>>
+let receiver: Awaited<ReturnType<typeof contentPushHttpFixture>>
+const pushArtifacts: string[] = []
 let actor: { adminUserId: string; role: 'admin' }
 let adminEmail: string
 let archive: string
@@ -44,13 +57,26 @@ let service: typeof import('@/modules/content-transfer/import-service')
 let cleanup: typeof import('@/modules/content-transfer/import-cleanup')
 let importer: typeof import('../scripts/content-migration/import-package')
 let digestTarget: typeof import('../scripts/content-migration/target-state').migrationTargetDigest
+let settings: typeof import('@/modules/content-transfer/push-settings')
+let pushes: typeof import('@/modules/content-transfer/push-runs')
+let signatures: typeof import('@/modules/content-transfer/push-signature')
+let protocol: typeof import('@/modules/content-transfer/push-client')
+let exporter: typeof import('@/modules/content-transfer/service')
+let pushRoute: typeof import('@/app/api/content-transfer/[...operation]/route')
+let clipRoute: typeof import('@/app/dashboard/(protected)/wordbooks/import/[packageId]/audio/[clipId]/route')
+let exportArtifact: typeof import('@/modules/content-transfer/artifacts').exportArtifact
+let confirmContentImportAction: typeof import('@/app/dashboard/actions/content-import').confirmContentImportAction
+let runStorageCleanup: typeof import('../scripts/storage/maintenance').runStorageCleanup
+let decryptProviderApiKey: typeof import('@/modules/content/generation/provider-secret').decryptProviderApiKey
 let database: typeof import('@/db/client').db
 
 beforeAll(async () => {
   temporary = await mkdtemp(resolve('.local/import-preview-test-'))
   fixture = await multipartS3Fixture(temporary)
+  receiver = await contentPushHttpFixture()
   for (const [name, value] of Object.entries({
     APP_ENV: 'test',
+    BETTER_AUTH_URL: receiver.origin,
     NODE_ENV: process.env.CONTEXTA_CHECK_RUN_BUILT === '1' ? 'production' : 'development',
     OBJECT_STORAGE_BACKEND: 's3',
     OBJECT_STORAGE_ENDPOINT: fixture.endpoint,
@@ -73,6 +99,20 @@ beforeAll(async () => {
     '../scripts/content-migration/export-package'
   )
   service = await import('@/modules/content-transfer/import-service')
+  pushRoute = await import('@/app/api/content-transfer/[...operation]/route')
+  receiver.use(pushRoute)
+  clipRoute = await import(
+    '@/app/dashboard/(protected)/wordbooks/import/[packageId]/audio/[clipId]/route'
+  )
+  ;({ exportArtifact } = await import('@/modules/content-transfer/artifacts'))
+  ;({ confirmContentImportAction } = await import('@/app/dashboard/actions/content-import'))
+  ;({ runStorageCleanup } = await import('../scripts/storage/maintenance'))
+  ;({ decryptProviderApiKey } = await import('@/modules/content/generation/provider-secret'))
+  settings = await import('@/modules/content-transfer/push-settings')
+  pushes = await import('@/modules/content-transfer/push-runs')
+  signatures = await import('@/modules/content-transfer/push-signature')
+  protocol = await import('@/modules/content-transfer/push-client')
+  exporter = await import('@/modules/content-transfer/service')
   cleanup = await import('@/modules/content-transfer/import-cleanup')
   const { createManualWordRevision, loadRevisionContentPackage } = await import(
     '@/modules/content/revision-content-service'
@@ -165,7 +205,9 @@ beforeAll(async () => {
 }, 30_000)
 
 afterAll(async () => {
+  await receiver?.close()
   await fixture?.close()
+  for (const path of pushArtifacts) await rm(path, { force: true, recursive: true })
   if (temporary) await rm(temporary, { force: true, recursive: true })
   await sql.end()
   vi.unstubAllEnvs()
@@ -399,4 +441,420 @@ it('reconciles an abandoned check and never lists a package from another environ
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }
+})
+
+async function registerPushSigner(name: string) {
+  const { publicKey, privateKey: key } = generateKeyPairSync('ed25519')
+  const info = signatures.decodePushPublicKey(
+    publicKey.export({ format: 'der', type: 'spki' }).toString('base64url'),
+  )
+  const entry = await settings.registerReceiverKey({ name, publicKey: info.publicKey }, actor)
+  return { key, fingerprint: info.fingerprint, id: entry.id }
+}
+
+async function sendArchive(
+  signer: Awaited<ReturnType<typeof settings.loadPushSigner>>,
+  sha256: string,
+) {
+  const file = await openAsBlob(archive)
+  const document = { sourceId: randomUUID(), filename: 'source.ctxa', size: file.size, sha256 }
+  const request = (method: 'GET' | 'POST', path: string, body?: unknown) =>
+    protocol.requestContentPush(receiver.origin, signer, method, path, body)
+  const receipt = (await request('POST', '/deliveries', document)) as { packageId: string }
+  expect(await request('POST', '/deliveries', document)).toEqual(receipt)
+  const endpoint = `/deliveries/${receipt.packageId}`
+  await uploadMissingTransferParts(
+    file,
+    [],
+    async (part) => {
+      const response = (await request('POST', `${endpoint}/part`, { part })) as { url: string }
+      return signatures.signedPartUrl(response.url, true)
+    },
+    () => {},
+  )
+  await request('POST', `${endpoint}/complete`)
+  return receipt.packageId
+}
+
+it('uses the same preview for browser uploads and signed pushes and rejects a mismatched archive hash', async () => {
+  const browserId = await receive(archive)
+  const signer = await registerPushSigner('Preview source')
+  const id = await sendArchive(signer, await archiveSha256(archive))
+  const pushState = (packageId: string) =>
+    protocol.requestContentPush(receiver.origin, signer, 'GET', `/deliveries/${packageId}`)
+  await expect.poll(() => pushState(id), { timeout: 20_000 }).toEqual({ status: 'ready' })
+  expect(await service.readImportPreview(id, bookCode, actor)).toEqual(
+    await service.readImportPreview(browserId, bookCode, actor),
+  )
+  expect(await service.readContentImport(id, actor)).toMatchObject({
+    method: 'push',
+    pushKeyName: 'Preview source',
+    status: 'ready',
+  })
+  expect(await service.readContentImports(actor, { page: 1 })).toMatchObject({
+    records: expect.arrayContaining([
+      expect.objectContaining({ id, method: 'push', pushKeyName: 'Preview source' }),
+    ]),
+  })
+  const wrong = await sendArchive(signer, 'a'.repeat(64))
+  await expect
+    .poll(() => pushState(wrong), { timeout: 20_000 })
+    .toEqual({
+      status: 'failed',
+      reason: 'hash_mismatch',
+    })
+  expect(await service.readImportPreview(wrong, bookCode, actor)).toBeNull()
+  expect(await service.readContentImport(wrong, actor)).toMatchObject({
+    status: 'failed',
+    failureReason: expect.stringContaining('校验'),
+  })
+})
+
+it('rejects unknown and revoked keys, invalid signatures and concurrent replay before changing a delivery', async () => {
+  const signer = await registerPushSigner('Signature cases')
+  const another = await registerPushSigner('Other source')
+  const path = '/api/content-transfer/ping?probe=1'
+  const create = '/api/content-transfer/deliveries'
+  const sign = (fields: Partial<Parameters<typeof signatures.signPushRequest>[1]> = {}) =>
+    signatures.signPushRequest(signer.key, {
+      method: 'GET',
+      path,
+      target: receiver.origin,
+      fingerprint: signer.fingerprint,
+      body: '',
+      ...fields,
+    })
+  const request = (
+    options: { url?: string; headers?: HeadersInit; method?: 'GET' | 'POST'; body?: string } = {},
+  ) =>
+    fetch(receiver.origin + (options.url ?? path), {
+      headers: options.headers ?? sign(),
+      method: options.method ?? 'GET',
+      body: options.body,
+    })
+  const rejection = async (response: Promise<Response>, status: number, code: string) => {
+    const result = await response
+    expect(result.status).toBe(status)
+    expect(await result.json()).toEqual({ code })
+  }
+  await rejection(
+    request({ headers: sign({ fingerprint: 'c'.repeat(64) }) }),
+    401,
+    'authentication',
+  )
+  await rejection(
+    request({ headers: sign({ fingerprint: another.fingerprint }) }),
+    401,
+    'authentication',
+  )
+  await rejection(
+    request({ headers: sign({ timestamp: Math.floor(Date.now() / 1000) - 301 }) }),
+    401,
+    'expired_signature',
+  )
+  await rejection(request({ headers: sign({ target: 'https://wrong.example' }) }), 400, 'target')
+  await rejection(request({ url: '/api/content-transfer/ping?probe=2' }), 401, 'authentication')
+  await rejection(request({ headers: sign({ method: 'POST' }) }), 401, 'authentication')
+  await rejection(
+    request({
+      url: create,
+      method: 'POST',
+      body: '{}',
+      headers: sign({ method: 'POST', path: create, body: '{"changed":true}' }),
+    }),
+    401,
+    'authentication',
+  )
+  await rejection(request({ url: create, method: 'POST', body: 'a'.repeat(4097) }), 413, 'invalid')
+  // A running import holds this lock for a whole wordbook.
+  await sql.begin(async (tx) => {
+    await tx`select id from admin_users where id=${actor.adminUserId} for share`
+    expect((await request()).status).toBe(200)
+  })
+  const { publicKey } = (await settings.readReceiverKeys(actor)).find(
+    ({ id }) => id === signer.id,
+  ) ?? { publicKey: '' }
+  await expect(
+    settings.registerReceiverKey({ name: 'Duplicate', publicKey }, actor),
+  ).rejects.toMatchObject({ code: 'key_exists' })
+  await expect(
+    settings.registerReceiverKey({ name: 'Broken', publicKey: 'not-a-key' }, actor),
+  ).rejects.toMatchObject({ code: 'public_key' })
+  const nonce = randomUUID()
+  const headers = sign({ nonce })
+  const concurrent = await Promise.all([request({ headers }), request({ headers })])
+  expect(concurrent.map((result) => result.status).sort()).toEqual([200, 409])
+  await rejection(request({ headers }), 409, 'replay')
+  const entries =
+    await sql`select nonce from content_transfer_push_nonces where key_id=${signer.id} and nonce=${nonce}`
+  expect(entries).toHaveLength(1)
+  expect(await settings.readReceiverKeys(actor)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: signer.id, lastUsedAt: expect.any(Date) }),
+    ]),
+  )
+
+  const hostMismatch = await pushRoute.GET(
+    new Request(`https://untrusted-host.example${path}`, {
+      headers: { ...sign(), host: 'untrusted-host.example' },
+    }),
+    { params: Promise.resolve({ operation: ['ping'] }) },
+  )
+  expect(hostMismatch.status).toBe(200)
+  const expiredNonce = randomUUID()
+  await sql`insert into content_transfer_push_nonces(key_id,nonce,expires_at)
+    values (${signer.id},${expiredNonce},now()-interval '1 second')`
+  const retention = await runStorageCleanup({
+    storage,
+    transferRetentionDays: 3650,
+    mediaRetentionDays: 3650,
+  })
+  expect(retention.pushNoncesDeleted).toBe(1)
+  expect(
+    await sql`select nonce from content_transfer_push_nonces where key_id=${signer.id} and nonce=${nonce}`,
+  ).toHaveLength(1)
+
+  const file = await stat(archive)
+  const receipt = (await protocol.requestContentPush(
+    receiver.origin,
+    signer,
+    'POST',
+    '/deliveries',
+    {
+      filename: 'source.ctxa',
+      size: file.size,
+      sourceId: randomUUID(),
+      sha256: await archiveSha256(archive),
+    },
+  )) as { packageId: string }
+  const endpoint = `/deliveries/${receipt.packageId}`
+  for (const [method, path, body] of [
+    ['GET', endpoint, undefined],
+    ['POST', `${endpoint}/part`, { part: 1 }],
+    ['POST', `${endpoint}/complete`, undefined],
+  ] as const) {
+    await expect(
+      protocol.requestContentPush(receiver.origin, another, method, path, body),
+    ).rejects.toMatchObject({ code: 'not_found' })
+  }
+  expect(await service.readContentImport(receipt.packageId, actor)).toMatchObject({
+    status: 'uploading',
+  })
+  for (const otherRoute of [`${endpoint}/confirm`, `${endpoint}/preview`, `${endpoint}/audio`]) {
+    const url = `/api/content-transfer${otherRoute}`
+    expect(
+      (await request({ url, method: 'POST', headers: sign({ method: 'POST', path: url }) })).status,
+    ).toBe(404)
+  }
+  // Signed headers cannot create a dashboard session, including for confirmation or audio.
+  requestHeaders.mockResolvedValue(new Headers(sign()))
+  await expect(confirmContentImportAction(receipt.packageId, randomUUID())).rejects.toMatchObject({
+    digest: 'NEXT_HTTP_ERROR_FALLBACK;404',
+  })
+  await expect(
+    clipRoute.GET(
+      new Request(
+        `${receiver.origin}/dashboard/wordbooks/import/${receipt.packageId}/audio/${clipId}`,
+      ),
+      {
+        params: Promise.resolve({ packageId: receipt.packageId, clipId }),
+      },
+    ),
+  ).rejects.toMatchObject({ digest: 'NEXT_HTTP_ERROR_FALLBACK;404' })
+  await settings.revokeReceiverKey(signer.id, actor)
+  await rejection(request(), 401, 'authentication')
+  await expect(
+    protocol.requestContentPush(receiver.origin, signer, 'GET', endpoint),
+  ).rejects.toMatchObject({ code: 'authentication' })
+})
+
+it('pushes automatically after packing, keeps a download and allows a new delivery of that package', async () => {
+  const encryption = process.env.PROVIDER_SECRET_ENCRYPTION_KEY
+  vi.stubEnv('PROVIDER_SECRET_ENCRYPTION_KEY', undefined)
+  try {
+    await expect(settings.rotatePushKey(null, actor)).rejects.toMatchObject({ code: 'encryption' })
+  } finally {
+    vi.stubEnv('PROVIDER_SECRET_ENCRYPTION_KEY', encryption)
+  }
+  await settings.rotatePushKey(null, actor)
+  const sender = await settings.readPushSettings(actor)
+  if (!sender.sender) throw new Error('Missing sender key')
+  const registered = await settings.registerReceiverKey(
+    { name: 'Local dashboard', publicKey: sender.sender.publicKey },
+    actor,
+  )
+  const target = await settings.addPushTarget(
+    { name: 'Loopback target', origin: receiver.origin },
+    actor,
+  )
+  await expect(settings.testPushTarget(target.id, actor)).resolves.toBeUndefined()
+  const result = await exporter.startContentExport(
+    {
+      wordbookIds: [bookId],
+      statuses: ['draft'],
+      audioSlots: [],
+    },
+    actor,
+    target.id,
+  )
+  if ('error' in result) throw new Error(result.error)
+  pushArtifacts.push(exportArtifact('test', result.packageId).directory)
+  const waitForPush = () =>
+    expect
+      .poll(async () => (await pushes.readPushes(result.packageId, actor))[0]?.status, {
+        timeout: 20_000,
+      })
+      .toBe('succeeded')
+  await waitForPush()
+  const [first] = await pushes.readPushes(result.packageId, actor)
+  expect(first?.previewHref).toMatch(
+    new RegExp(`^${receiver.origin}/dashboard/wordbooks/import/[a-f0-9-]+$`, 'u'),
+  )
+  const download = await exporter.openContentExportDownload(result.packageId, actor)
+  expect(download?.byteSize).toBeGreaterThan(0)
+  if (!download) throw new Error('Missing download')
+  await new Response(download.stream).arrayBuffer()
+  await pushes.startContentPush(result.packageId, target.id, actor)
+  await waitForPush()
+  const deliveries = await pushes.readPushes(result.packageId, actor)
+  expect(deliveries.map(({ status }) => status)).toEqual(['succeeded', 'succeeded'])
+  expect(deliveries[0]?.previewHref).not.toBe(first?.previewHref)
+
+  // Source-side failures are persisted as localized user messages without the remote response.
+  await settings.revokeReceiverKey(registered.id, actor)
+  await expect(settings.testPushTarget(target.id, actor)).rejects.toMatchObject({
+    code: 'authentication',
+  })
+  await pushes.startContentPush(result.packageId, target.id, actor)
+  await expect
+    .poll(async () => (await pushes.readPushes(result.packageId, actor))[0], { timeout: 20_000 })
+    .toMatchObject({ status: 'failed', failureReason: expect.stringContaining('目标拒绝了签名') })
+  vi.stubEnv('PROVIDER_SECRET_ENCRYPTION_KEY', undefined)
+  try {
+    const fallback = await exporter.openContentExportDownload(result.packageId, actor)
+    expect(fallback?.byteSize).toBe(download.byteSize)
+    if (fallback) await new Response(fallback.stream).arrayBuffer()
+  } finally {
+    vi.stubEnv('PROVIDER_SECRET_ENCRYPTION_KEY', encryption)
+  }
+  const { sender: current } = await settings.readPushSettings(actor)
+  await settings.rotatePushKey(current?.fingerprint ?? null, actor)
+  await settings.removePushTarget(target.id, actor)
+  expect((await settings.readPushSettings(actor)).targets).toEqual([])
+  const audits = await sql`select action from audit_logs where action like 'content_transfer.%'`
+  expect(audits.map(({ action }) => action)).toEqual(
+    expect.arrayContaining([
+      'content_transfer.sender_key_created',
+      'content_transfer.sender_key_rotated',
+      'content_transfer.target_added',
+      'content_transfer.target_removed',
+      'content_transfer.receiver_key_registered',
+      'content_transfer.receiver_key_revoked',
+    ]),
+  )
+})
+
+it('continues a killed push without re-sending the accepted part and keeps signing material private', async () => {
+  if (!(await settings.readPushSettings(actor)).sender) await settings.rotatePushKey(null, actor)
+  const signer = await settings.loadPushSigner('test')
+  const dto = await settings.readPushSettings(actor)
+  if (!dto.sender) throw new Error('Missing sender key')
+  await settings.registerReceiverKey(
+    { name: 'Recovery source', publicKey: dto.sender.publicKey },
+    actor,
+  )
+  const target = await settings.addPushTarget(
+    { name: 'Recovery target', origin: receiver.origin },
+    actor,
+  )
+  const packageId = randomUUID()
+  const artifact = exportArtifact('test', packageId)
+  pushArtifacts.push(artifact.directory)
+  await mkdir(artifact.directory, { recursive: true })
+  // The index is JSON. Use legal trailing whitespace to create a two-part package with the same manifest and audio.
+  const bytes = await readFile(archive)
+  const headerSize = Buffer.byteLength('contexta-content-archive.v1\n')
+  const indexSize = bytes.readUInt32BE(headerSize)
+  const padding = Buffer.alloc(16 * 1024 * 1024, ' ')
+  bytes.writeUInt32BE(indexSize + padding.length, headerSize)
+  const indexEnd = headerSize + 4 + indexSize
+  await writeFile(
+    artifact.archive,
+    Buffer.concat([bytes.subarray(0, indexEnd), padding, bytes.subarray(indexEnd)]),
+  )
+  const sha256 = await archiveSha256(artifact.archive)
+  const { size } = await stat(artifact.archive)
+  await sql`insert into content_transfer_packages (id,environment,direction,selection,wordbooks,requested_by_admin_user_id,sha256,byte_size)
+    values (${packageId},'test','export','{"wordbookIds":[],"statuses":["draft"],"audioSlots":[]}','[]',${actor.adminUserId},${sha256},${size})`
+  await sql`insert into content_transfer_runs (package_id,kind,status) values (${packageId},'pack','succeeded')`
+  const { runId, deliveryId } = await database.transaction((tx) =>
+    pushes.enqueueContentPush(tx, 'test', actor, packageId, target.id),
+  )
+  const before = fixture.putParts.length
+  const started = receiver.pauseSecondPart()
+  const args =
+    process.env.NODE_ENV === 'production'
+      ? ['dist/content-transfer/content-transfer/push-process.js']
+      : ['--conditions=react-server', '--import', 'tsx', 'scripts/content-transfer/push-process.ts']
+  const child = spawn(process.execPath, [...args, runId], {
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  })
+  const exited = once(child, 'exit')
+  let logs = ''
+  for (const stream of [child.stdout, child.stderr])
+    stream?.on('data', (chunk) => {
+      logs += String(chunk)
+    })
+  try {
+    const stopped = await Promise.race([
+      started.then(() => 'paused'),
+      exited.then(() => 'exited'),
+      delay(12_000, 'timeout', { ref: false }),
+    ])
+    expect(stopped).toBe('paused')
+    expect(fixture.putParts.slice(before)).toEqual([1])
+    child.kill('SIGKILL')
+    expect(await exited).toEqual([null, 'SIGKILL'])
+  } finally {
+    child.kill('SIGKILL')
+    await exited
+    receiver.resumeParts()
+  }
+  // Advance the lease beyond the same 60-second cutoff used after a Web restart.
+  await sql`update content_transfer_runs set heartbeat_at=now()-interval '61 seconds' where id=${runId}`
+  const interrupted = await exporter.readContentExport(packageId, actor)
+  expect(interrupted?.pushes).toMatchObject([{ id: deliveryId, status: 'interrupted' }])
+  await pushes.retryContentPush(packageId, deliveryId, actor)
+  await expect
+    .poll(async () => (await pushes.readPushes(packageId, actor))[0]?.status, {
+      timeout: 20_000,
+    })
+    .toBe('succeeded')
+  expect(fixture.putParts.slice(before)).toEqual([1, 2])
+  for (const headers of fixture.partHeaders.slice(before)) {
+    expect(Object.keys(headers).some((header) => header.startsWith('x-ctxa-'))).toBe(false)
+    expect(headers.cookie).toBeUndefined()
+    expect(headers.authorization).toBeUndefined()
+  }
+
+  const plaintext = signer.key.export({ type: 'pkcs8', format: 'der' }).toString('base64url')
+  const [stored] = await sql`select encrypted_private_key, to_jsonb(sender)::text as row
+    from content_transfer_sender_keys sender where environment='test'`
+  if (!stored) throw new Error('Missing encrypted key')
+  const audit =
+    await sql`select to_jsonb(log)::text as row from audit_logs log where action like 'content_transfer.%'`
+  const ping = await protocol.requestContentPush(receiver.origin, signer, 'GET', '/ping')
+  for (const value of [
+    stored.row,
+    JSON.stringify(audit),
+    JSON.stringify(dto),
+    JSON.stringify(ping),
+    logs,
+  ]) {
+    expect(value).not.toContain(plaintext)
+    if (value !== stored.row) expect(value).not.toContain(stored.encrypted_private_key)
+  }
+  expect(stored.encrypted_private_key).toMatch(/^v1\./u)
+  expect(() => decryptProviderApiKey(stored.encrypted_private_key)).toThrow()
+  expect(receiver.errors).toEqual([])
 })

@@ -1,18 +1,20 @@
 import { mkdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
 import { contentTransferPackages, contentTransferRuns } from '@/db/schema'
 import { logger } from '@/lib/logger'
 import { exportArtifact } from '@/modules/content-transfer/artifacts'
 import { exportSelectionSchema } from '@/modules/content-transfer/contracts'
+import { interruptExpiredPushes } from '@/modules/content-transfer/push-runs'
 import { discardIncompleteExport, exportRunScope } from '@/modules/content-transfer/repository'
 import { getResourceStorageProvider } from '@/modules/object-storage'
 import { writeContentMigrationArchive } from '../content-migration/archive'
 import { exportContentMigrationPackage } from '../content-migration/export-package'
 
 import { claimTransferRun, runTransferProcess, TransferStopped } from './run-process'
+import { sendPush } from './send-push'
 
 async function pack(runId: string) {
   const environment = getServerEnvironment().APP_ENV
@@ -24,6 +26,7 @@ async function pack(runId: string) {
   const artifact = exportArtifact(environment, run.packageId)
   const staging = join(artifact.directory, 'staging')
   let wordCount = 0
+  let pushRunId: string | undefined
 
   try {
     const [pkg] = await db
@@ -39,7 +42,7 @@ async function pack(runId: string) {
       database: db,
       storage,
       outputDirectory: staging,
-      sourceEnvironment: environment,
+      sourceEnvironment: 'local',
       wordbookCodes: pkg.wordbooks.map((book) => book.code),
       statuses: selection.statuses,
       audioSlots: selection.audioSlots,
@@ -66,7 +69,7 @@ async function pack(runId: string) {
     const { size } = await stat(artifact.archive)
     await rm(staging, { recursive: true, force: true })
     await rm(`${artifact.archive}.sha256`, { force: true })
-    await db.transaction(async (tx) => {
+    pushRunId = await db.transaction(async (tx) => {
       const [finished] = await tx
         .update(contentTransferRuns)
         .set({ status: 'succeeded', progress: 100, completedAt: new Date() })
@@ -86,6 +89,18 @@ async function pack(runId: string) {
           },
         })
         .where(eq(contentTransferPackages.id, run.packageId))
+      const [push] = await tx
+        .update(contentTransferRuns)
+        .set({ heartbeatAt: new Date() })
+        .where(
+          and(
+            eq(contentTransferRuns.packageId, run.packageId),
+            eq(contentTransferRuns.kind, 'push'),
+            eq(contentTransferRuns.status, 'pending'),
+          ),
+        )
+        .returning({ id: contentTransferRuns.id })
+      return push?.id
     })
   } catch (error) {
     if (!(error instanceof TransferStopped)) {
@@ -100,9 +115,11 @@ async function pack(runId: string) {
         .where(activeRun)
     }
     await discardIncompleteExport(environment, run.packageId)
+    await interruptExpiredPushes(environment)
   } finally {
     await run.close()
   }
+  if (pushRunId) await sendPush(pushRunId)
 }
 
 await runTransferProcess(pack)

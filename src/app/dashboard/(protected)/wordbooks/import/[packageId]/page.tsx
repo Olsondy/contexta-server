@@ -73,7 +73,8 @@ export default async function ContentImportPage({
           ['内容包', record.filename],
           ['来源', record.sourceEnvironment === 'local' ? '本地' : null],
           ['导出时间', record.exportedAt && formatDateTime(record.exportedAt)],
-          ['到达方式', '手动上传'],
+          ['到达方式', record.method === 'push' ? '签名推送' : '手动上传'],
+          ['密钥', record.pushKeyName],
           ['大小', formatExportSize(record.size)],
           ['接收时间', record.receivedAt && formatDateTime(record.receivedAt)],
           ['保留至', formatDateTime(record.expiresAt)],
@@ -87,10 +88,17 @@ export default async function ContentImportPage({
             ),
         )}
       </dl>
-      <ExportPolling active={status === 'checking'} />
-      {status === 'uploading' && (
-        <ImportUpload existing={{ id: packageId, filename: record.filename }} />
-      )}
+      <ExportPolling
+        active={status === 'checking' || (status === 'uploading' && record.method === 'push')}
+      />
+      {status === 'uploading' &&
+        (record.method === 'push' ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            正在等待源服务器传完内容包。传输中断后可在源服务器继续推送。
+          </p>
+        ) : (
+          <ImportUpload existing={{ id: packageId, filename: record.filename }} />
+        ))}
       {status === 'checking' && (
         <Card>
           <CardContent>

@@ -127,6 +127,10 @@ export function importRecords(environment: ServerEnvironment['APP_ENV'], filter?
       receivedAt: contentTransferUploads.receivedAt,
       expiresAt: contentTransferUploads.expiresAt,
       actorName: adminUsers.name,
+      pushKeyName: contentTransferUploads.pushKeyName,
+      method: sql<
+        'push' | 'upload'
+      >`case when ${contentTransferUploads.pushKeyId} is null then 'upload' else 'push' end`,
       sourceEnvironment: contentTransferUploads.sourceEnvironment,
       exportedAt: contentTransferUploads.exportedAt,
       wordbooks: contentTransferPackages.wordbooks,

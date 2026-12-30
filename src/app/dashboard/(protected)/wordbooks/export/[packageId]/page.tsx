@@ -9,6 +9,7 @@ import {
   ExportStatus,
 } from '@/components/content-transfer/export-display'
 import { AutoDownloadExport, ExportPolling } from '@/components/content-transfer/export-polling'
+import { ExportPushes } from '@/components/content-transfer/export-pushes'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -24,18 +25,25 @@ import {
 } from '@/components/ui/table'
 import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
 import { exportHistoryPath, newExportHref } from '@/modules/content-transfer/contracts'
+import { readPushSettings } from '@/modules/content-transfer/push-settings'
 import { readContentExport } from '@/modules/content-transfer/service'
 
-export const metadata: Metadata = { title: '导出并下载文件' }
+export const metadata: Metadata = { title: '导出内容包' }
 
 export default async function ContentExportProgressPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ packageId: string }>
+  searchParams: Promise<{ download?: string }>
 }) {
   const actor = await requireContentExportActor()
   const { packageId } = await params
-  const record = await readContentExport(packageId, actor)
+  const [record, settings, query] = await Promise.all([
+    readContentExport(packageId, actor),
+    readPushSettings(actor),
+    searchParams,
+  ])
   if (!record) notFound()
   const active = record.status === 'running' || record.status === 'pending'
   const ready = Boolean(record.status === 'succeeded' && record.summary && record.byteSize)
@@ -48,7 +56,12 @@ export default async function ContentExportProgressPage({
       <ExportBackLink href={exportHistoryPath}>返回内容导出</ExportBackLink>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Heading as="h1" title={delivered ? '导出文件已下载' : '导出并下载文件'} />
+          <Heading
+            as="h1"
+            title={
+              record.pushes.length ? '导出并推送' : delivered ? '导出文件已下载' : '导出并下载文件'
+            }
+          />
           <ExportStatus status={record.status} download={record.deliveries[0]?.status} />
         </div>
         {active ? (
@@ -124,11 +137,18 @@ export default async function ContentExportProgressPage({
           </CardContent>
         </Card>
       ) : null}
-      {ready ? <AutoDownloadExport id={record.id} /> : null}
+      <ExportPushes
+        id={record.id}
+        pushes={record.pushes}
+        targets={settings.targets}
+        enabled={ready && settings.configured && Boolean(settings.sender)}
+      />
+      {ready && query.download === '1' ? <AutoDownloadExport id={record.id} /> : null}
       <ExportPolling
         active={
           active ||
-          (ready && !delivered) ||
+          (ready && query.download === '1' && !delivered) ||
+          record.pushes.some((push) => push.status === 'running' || push.status === 'pending') ||
           record.deliveries.some((delivery) => delivery.status === 'running')
         }
       />

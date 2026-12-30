@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { GET as pushGet } from '@/app/api/content-transfer/[...operation]/route'
 import { GET } from '@/app/dashboard/(protected)/wordbooks/export/[packageId]/download/route'
 import ImportRecord from '@/app/dashboard/(protected)/wordbooks/import/[packageId]/page'
 import NewImport from '@/app/dashboard/(protected)/wordbooks/import/new/page'
@@ -7,6 +8,7 @@ import { type AdminRole, adminRoles, hasAdminPermission } from '@/modules/auth/r
 import { contentTransferAccess } from '@/modules/content-transfer/access'
 import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
 import * as importService from '@/modules/content-transfer/import-service'
+import { readPushSettings, readReceiverKeys } from '@/modules/content-transfer/push-settings'
 import * as service from '@/modules/content-transfer/service'
 
 type Environment = 'local' | 'test' | 'staging' | 'production'
@@ -52,9 +54,17 @@ it.each(cases)(
       canImport: role === 'admin' && environment !== 'local',
     })
 
+    if (role !== 'admin' || environment === 'local') {
+      expect(() => readReceiverKeys({ adminUserId: 'admin-1', role })).toThrow(
+        importService.ImportAccessDenied,
+      )
+    }
     if (canExport) {
       await expect(requireContentExportActor()).resolves.toEqual({ adminUserId: 'admin-1', role })
     } else {
+      await expect(readPushSettings({ adminUserId: 'admin-1', role })).rejects.toBeInstanceOf(
+        service.ExportAccessDenied,
+      )
       await expect(requireContentExportActor()).rejects.toThrow('ROUTE_NOT_FOUND')
       const actor = { adminUserId: 'admin-1', role }
       await expect(service.startContentExport({}, actor)).rejects.toBeInstanceOf(
@@ -90,6 +100,10 @@ it('hides online import in local mode, rejects every import page and refuses ser
   const actor = { adminUserId: 'admin-1', role: 'admin' } as const
   const id = 'd1acf8fb-5307-4e22-9d0e-d504d7a9aec5'
   await expect(importService.getContentImportEntry(actor)).resolves.toBeUndefined()
+  const ping = await pushGet(new Request('http://127.0.0.1/api/content-transfer/ping'), {
+    params: Promise.resolve({ operation: ['ping'] }),
+  })
+  expect(ping.status).toBe(404)
   await expect(ImportHistory({ searchParams: Promise.resolve({}) })).rejects.toThrow(
     'ROUTE_NOT_FOUND',
   )

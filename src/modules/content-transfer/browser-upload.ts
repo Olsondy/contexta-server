@@ -18,6 +18,7 @@ export async function uploadMissingTransferParts(
   sign: (part: number) => Promise<string>,
   progress: (sent: number) => void,
   signal?: AbortSignal,
+  partTimeoutMs?: number,
 ) {
   const finished = new Set(received)
   const partCount = Math.ceil(file.size / transferPartBytes)
@@ -32,10 +33,12 @@ export async function uploadMissingTransferParts(
     const url = await sign(part)
     const start = (part - 1) * transferPartBytes
     const body = file.slice(start, start + transferPartBytes)
+    const partTimeout = partTimeoutMs ? AbortSignal.timeout(partTimeoutMs) : undefined
     const response = await fetch(url, {
       method: 'PUT',
       body,
-      signal,
+      signal:
+        signal && partTimeout ? AbortSignal.any([signal, partTimeout]) : (signal ?? partTimeout),
       credentials: 'omit',
       redirect: 'error',
     })

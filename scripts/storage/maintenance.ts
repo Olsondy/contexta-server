@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { sql as databaseClient, db } from '@/db/client'
 import {
   audioAssets,
+  contentTransferPushNonces,
   learnerCustomAvatars,
   learningTrainingSessions,
   revisionAudioBindings,
@@ -431,7 +432,11 @@ export async function runStorageCleanup(input: {
   const now = input.now ?? new Date()
   const transferCutoff = new Date(now.getTime() - (input.transferRetentionDays ?? 7) * 86_400_000)
   const mediaCutoff = new Date(now.getTime() - (input.mediaRetentionDays ?? 30) * 86_400_000)
+  const expiredNonces = await db
+    .delete(contentTransferPushNonces)
+    .where(lte(contentTransferPushNonces.expiresAt, now))
   return {
+    pushNoncesDeleted: expiredNonces.count,
     transferPurged:
       (await cleanupTransferObjects(input.storage, transferCutoff)) +
       (await cleanupContentUploads(now, input.storage)),

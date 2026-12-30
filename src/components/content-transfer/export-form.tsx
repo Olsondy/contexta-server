@@ -1,6 +1,7 @@
 'use client'
 
-import { Download, Search, TriangleAlert } from 'lucide-react'
+import { Download, Search, Send, TriangleAlert } from 'lucide-react'
+import Link from 'next/link'
 import { useActionState, useRef, useState, useTransition } from 'react'
 import {
   estimateContentExportAction,
@@ -21,6 +22,13 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { LoadingButton } from '@/components/ui/loading-button'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Table,
   TableBody,
   TableCell,
@@ -38,6 +46,8 @@ import {
   formatExportSize,
 } from '@/modules/content-transfer/contracts'
 
+import { exportPushSettingsPath } from '@/modules/content-transfer/push-contracts'
+
 const statusLabels = { approved: '已批准', in_review: '待审核', draft: '草稿' }
 const slotLabels = {
   'word.pronunciation.us': '美式发音',
@@ -54,11 +64,16 @@ export function ContentExportForm({
   books,
   initial,
   initialEstimate,
+  targets,
+  pushReady,
 }: {
   books: ExportBookOption[]
   initial: ExportSelection
   initialEstimate: ExportEstimate | null
+  targets: { id: string; name: string }[]
+  pushReady: boolean
 }) {
+  const [target, setTarget] = useState('')
   const [selection, setSelection] = useState(initial)
   const [estimate, setEstimate] = useState(initialEstimate)
   const [estimateError, setEstimateError] = useState('')
@@ -244,12 +259,34 @@ export function ContentExportForm({
         <Card>
           <CardHeader className="border-b">
             <CardTitle>送到哪里</CardTitle>
+            <CardAction>
+              <Button size="sm" variant="ghost" render={<Link href={exportPushSettingsPath} />}>
+                推送设置
+              </Button>
+            </CardAction>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 font-medium">
-              <Download className="size-4" aria-hidden="true" />
-              下载文件
-            </div>
+            <Select
+              name="targetId"
+              value={target}
+              onValueChange={(value) => setTarget(value ?? '')}
+              items={[
+                { value: '', label: '下载文件' },
+                ...targets.map(({ id, name }) => ({ value: id, label: name })),
+              ]}
+            >
+              <SelectTrigger aria-label="送出目标">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">下载文件</SelectItem>
+                {targets.map(({ id, name }) => (
+                  <SelectItem key={id} value={id} disabled={!pushReady}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <dl
               aria-live="polite"
               className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-sm tabular-nums"
@@ -313,8 +350,12 @@ export function ContentExportForm({
               disabled={estimating || !estimate?.wordCount}
               loadingLabel="正在创建导出…"
             >
-              <Download aria-hidden="true" data-icon="inline-start" />
-              导出并下载
+              {target ? (
+                <Send aria-hidden="true" data-icon="inline-start" />
+              ) : (
+                <Download aria-hidden="true" data-icon="inline-start" />
+              )}
+              {target ? '导出并推送' : '导出并下载'}
             </LoadingButton>
           </CardFooter>
         </Card>

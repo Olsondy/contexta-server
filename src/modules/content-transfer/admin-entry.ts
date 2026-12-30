@@ -13,3 +13,13 @@ export async function requireContentExportActor() {
     notFound()
   return { adminUserId: session.user.id, role: session.user.role }
 }
+
+export async function requireContentImportActor() {
+  const session = await getOptionalAdminSession()
+  if (
+    !session ||
+    !contentTransferAccess(getServerEnvironment().APP_ENV, session.user.role).canImport
+  )
+    notFound()
+  return { adminUserId: session.user.id, role: session.user.role }
+}

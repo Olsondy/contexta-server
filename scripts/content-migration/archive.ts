@@ -7,6 +7,7 @@ import { assertObjectKey, sha256Bytes } from '@/modules/object-storage/provider'
 import { ContentMigrationError } from './failure'
 import {
   contentMigrationManifestSchema,
+  describeMigrationField,
   type LoadedContentMigrationPackage,
   loadContentMigrationPackage,
   migrationAudioObjects,
@@ -100,9 +101,11 @@ export async function loadContentMigrationArchive(
 }
 
 /** Inspect the archive structure and manifest before establishing an upload checksum. */
-export async function readContentMigrationArchive(
-  path: string,
-): Promise<LoadedContentMigrationPackage> {
+export async function readContentMigrationArchive(path: string): Promise<
+  LoadedContentMigrationPackage & {
+    objectRanges: ReadonlyMap<string, { offset: number; size: number; sha256: string }>
+  }
+> {
   const file = await open(path, 'r')
   try {
     const header = Buffer.alloc(MAGIC.length + 4)
@@ -113,7 +116,26 @@ export async function readContentMigrationArchive(
     if (length > MAX_INDEX_BYTES) throw new ContentMigrationError('Archive index is too large')
     const bytes = Buffer.alloc(length)
     await readExactly(file, bytes, header.length)
-    const index = indexSchema.parse(JSON.parse(bytes.toString('utf8')))
+    let raw: unknown
+    try {
+      raw = JSON.parse(bytes.toString('utf8'))
+    } catch {
+      throw new ContentMigrationError('内容包索引损坏，无法读取清单。')
+    }
+    const parsed = indexSchema.safeParse(raw)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      const manifest =
+        raw && typeof raw === 'object' && 'manifest' in raw ? raw.manifest : undefined
+      if (issue?.path[0] === 'manifest' && issue.path[1] === 'schemaVersion')
+        throw new ContentMigrationError('此内容包的清单版本不受支持，请重新导出。')
+      const location =
+        issue?.path[0] === 'manifest'
+          ? describeMigrationField(manifest, issue.path.slice(1))
+          : issue?.path.join('.')
+      throw new ContentMigrationError(`内容包清单字段不完整或无效：${location || 'manifest'}。`)
+    }
+    const index = parsed.data
     let offset = header.length + length
     const objects = new Map<string, { offset: number; size: number; sha256: string }>()
     for (const object of index.objects) {
@@ -127,11 +149,27 @@ export async function readContentMigrationArchive(
       throw new ContentMigrationError('Archive length mismatch')
     for (const entry of migrationAudioObjects(index.manifest)) {
       const object = objects.get(entry.key)
-      if (!object || object.sha256 !== entry.sha256 || object.size !== entry.size)
-        throw new ContentMigrationError('Archive object metadata mismatch')
+      if (!object || object.sha256 !== entry.sha256 || object.size !== entry.size) {
+        const revision = index.manifest.revisions.findIndex((row) =>
+          row.audio.some(({ asset }) => asset.objectKey === entry.key),
+        )
+        const pronunciation = index.manifest.pronunciations?.findIndex(
+          ({ asset, packageObjectKey }) => (packageObjectKey ?? asset.objectKey) === entry.key,
+        )
+        const location = describeMigrationField(
+          index.manifest,
+          revision >= 0
+            ? ['revisions', revision, 'audio']
+            : ['pronunciations', pronunciation ?? -1, 'asset'],
+        )
+        throw new ContentMigrationError(`内容包缺少音频对象，或对象大小与清单不符：${location}。`)
+      }
     }
+    if (objects.size !== new Set(migrationAudioObjects(index.manifest).map(({ key }) => key)).size)
+      throw new ContentMigrationError('内容包包含清单未引用的对象。')
     const manifestBytes = Buffer.from(JSON.stringify(index.manifest))
     return {
+      objectRanges: objects,
       manifest: index.manifest,
       manifestBytes,
       manifestSha256: sha256Bytes(manifestBytes),

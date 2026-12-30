@@ -23,7 +23,7 @@ export function RevisionAudioControl({
   item,
   label = '试听',
 }: {
-  item?: RevisionAudioItem
+  item?: Pick<RevisionAudioItem, 'status' | 'playbackPath' | 'label'>
   label?: string
 }) {
   const router = useRouter()

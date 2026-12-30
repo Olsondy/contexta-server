@@ -127,6 +127,13 @@
       "when": 1798647602727,
       "tag": "0017_content_transfer",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798654115504,
+      "tag": "0018_content_transfer_uploads",
+      "breakpoints": true
     }
   ]
 }

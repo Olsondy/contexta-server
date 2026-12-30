@@ -18,6 +18,7 @@ import {
   wordPronunciationBindings,
 } from '@/db/schema'
 import { appendAuditLog, systemAuditActor } from '@/modules/audit/service'
+import { cleanupContentUploads } from '@/modules/content-transfer/import-cleanup'
 import { createDrizzleLearnerAvatarRepository } from '@/modules/learner-identity/avatar-repository'
 import { purgeSupersededLearnerAvatars } from '@/modules/learner-identity/avatar-service'
 import {
@@ -431,7 +432,9 @@ export async function runStorageCleanup(input: {
   const transferCutoff = new Date(now.getTime() - (input.transferRetentionDays ?? 7) * 86_400_000)
   const mediaCutoff = new Date(now.getTime() - (input.mediaRetentionDays ?? 30) * 86_400_000)
   return {
-    transferPurged: await cleanupTransferObjects(input.storage, transferCutoff),
+    transferPurged:
+      (await cleanupTransferObjects(input.storage, transferCutoff)) +
+      (await cleanupContentUploads(now, input.storage)),
     mediaDeleted: await cleanupUnreferencedMedia(input.storage, mediaCutoff),
     referencesDeleted: await cleanupUnboundTtsReferences(
       input.storage,

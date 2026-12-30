@@ -46,15 +46,30 @@ import {
   pickRandomWordbookCoverPresetKey,
   wordbookCoverPresetKeySchema,
 } from '@/modules/content/wordbook-cover-presets'
+import type {
+  ContentMigrationImportReport,
+  EntityCounts,
+  RevisionCounts,
+} from '@/modules/content-transfer/import-contracts'
 import {
   ObjectStorageError,
   type ObjectStorageProvider,
   sha256Bytes,
 } from '@/modules/object-storage/provider'
 import { prepareMigrationAudio } from './audio'
-import { type MigrationDatabase, withMigrationImportSession } from './database'
+import {
+  type MigrationDatabase,
+  type MigrationHandle,
+  withMigrationImportSession,
+} from './database'
 import { ContentMigrationError } from './failure'
 import { decideRevisionImport } from './fast-forward'
+import {
+  type MigrationAudioPlan,
+  type MigrationGroupPlan,
+  type MigrationRevisionPlan,
+  migrationGroupDigest,
+} from './group-plan'
 import {
   type ContentMigrationAudioEntry,
   type ContentMigrationManifest,
@@ -77,57 +92,14 @@ export type ContentMigrationImportInput = {
   audioOnly?: boolean
   /** Lemmas whose content goes on top even though the target changed it. */
   forceWords?: string[]
+  onGroupPlan?: (plan: MigrationGroupPlan, tx: MigrationHandle) => Promise<void>
 }
 
-type DbTransaction = MigrationDatabase
+type DbTransaction = MigrationHandle
 
-type EntityCounts = { inserted: number; matched: number }
-type RevisionCounts = { inserted: number; updated: number; matched: number; skippedChanged: number }
 type RevisionOutcome = keyof RevisionCounts
-type AudioCounts = {
-  bound: number
-  filled: number
-  replaced: number
-  unchanged: number
-  sourceChanged: number
-  assetsReused: number
-  objectsWritten: number
-}
 
-export type ContentMigrationImportReport = {
-  dryRun: boolean
-  audioOnly: boolean
-  sourceEnvironment: string
-  manifestSha256: string
-  learningPurposes: EntityCounts
-  words: EntityCounts
-  wordbooks: EntityCounts
-  wordbookWords: EntityCounts
-  /**
-   * fast-forward: content goes on top only of a target revision the source line already went
-   * through. legacy: the package carries no line history, so any differing content goes on top.
-   */
-  matching: 'fast-forward' | 'legacy'
-  revisions: RevisionCounts
-  /** Revision outcomes per package wordbook of the line; null holds lines outside any book. */
-  wordbookRevisions: Array<{ wordbookCode: string | null } & RevisionCounts>
-  /** Lines the target changed itself: skipped, or put on top because the word was forced. */
-  changedInTarget: Array<{
-    lemma: string
-    targetRevisionNumber: number
-    sourceRevisionNumber: number
-    action: 'skipped' | 'forced'
-  }>
-  /** Every inserted revision enters review; those failing the submission checks stay drafts. */
-  review: { inReview: number; keptDraft: string[] }
-  audio: AudioCounts
-  wordbookAudio: Array<{ wordbookCode: string | null } & AudioCounts>
-  /** Queued audio work for the slots this import updated. */
-  queuedAudio: { cancelledItems: number; closedJobs: number; leftRunning: number }
-  ttsImportJobId: string | null
-  ttsImportJobIds: string[]
-  conflicts: string[]
-}
+export type { ContentMigrationImportReport } from '@/modules/content-transfer/import-contracts'
 
 class DryRunRollback extends Error {}
 
@@ -158,7 +130,7 @@ async function idExists(
 }
 
 async function resolveAdmin(
-  db: MigrationDatabase,
+  db: MigrationHandle,
   email: string,
 ): Promise<{ id: string; email: string }> {
   const normalized = email.trim().toLowerCase()
@@ -215,6 +187,9 @@ function createGroupReport(input: ContentMigrationImportInput, reported: Readonl
     report,
     firstOccurrences,
     entries,
+    revisions: [] as MigrationRevisionPlan[],
+    audio: [] as MigrationAudioPlan[],
+    facts: [] as string[],
     recordEntry(entry: object): RecordImportResult {
       // Grouping keeps the original manifest entry objects, including entries with reused IDs.
       const first = !reported.has(entry) && !entries.has(entry)
@@ -263,7 +238,7 @@ export async function importContentMigrationPackage(
     const runGroup = async (tx: DbTransaction, group: (typeof groups)[number]) => {
       const scopedInput = { ...input, package: { ...input.package, manifest: group.manifest } }
       const result = createGroupReport(scopedInput, reported)
-      await importGroup(tx, scopedInput, admin, result, forcedLemmas)
+      await executeImportGroup(tx, scopedInput, admin, result, forcedLemmas, group.wordbookCode)
       if (!report.dryRun) {
         await tx.insert(auditLogs).values({
           actorAdminUserId: admin.id,
@@ -299,6 +274,64 @@ export async function importContentMigrationPackage(
     await auditSummary('succeeded')
     return report
   })
+}
+
+async function executeImportGroup(
+  tx: MigrationHandle,
+  input: ContentMigrationImportInput,
+  admin: { id: string },
+  result: ReturnType<typeof createGroupReport>,
+  forcedLemmas: ReadonlySet<string>,
+  wordbookCode: string | null,
+) {
+  await importGroup(tx, input, admin, result, forcedLemmas)
+  if (input.onGroupPlan) {
+    const plan = {
+      wordbookCode,
+      report: result.report,
+      revisions: result.revisions,
+      audio: result.audio,
+    }
+    await input.onGroupPlan({ ...plan, digest: migrationGroupDigest(plan, result.facts) }, tx)
+  }
+}
+
+/** Use the same group planner in an existing write transaction. Its provisional writes roll back. */
+export async function calculateContentMigrationGroupPlan(
+  tx: MigrationHandle,
+  input: ContentMigrationImportInput,
+  wordbookCode: string | null,
+): Promise<MigrationGroupPlan> {
+  const group = groupImportManifest(input.package.manifest).find(
+    (group) => group.wordbookCode === wordbookCode,
+  )
+  if (!group) throw new ContentMigrationError('内容包中没有此词本')
+  const admin = await resolveAdmin(tx, input.adminEmail)
+  let plan: MigrationGroupPlan | undefined
+  const scoped = {
+    ...input,
+    dryRun: true,
+    package: { ...input.package, manifest: group.manifest },
+    async onGroupPlan(result: MigrationGroupPlan) {
+      plan = result
+    },
+  }
+  await tx.execute(sql`savepoint content_migration_plan`)
+  try {
+    await executeImportGroup(
+      tx,
+      scoped,
+      admin,
+      createGroupReport(scoped, new Set()),
+      new Set((input.forceWords ?? []).map((word) => word.trim().toLowerCase())),
+      wordbookCode,
+    )
+  } finally {
+    await tx.execute(sql`rollback to savepoint content_migration_plan`)
+    await tx.execute(sql`release savepoint content_migration_plan`)
+  }
+  if (!plan) throw new Error('Missing content migration group plan')
+  return plan
 }
 
 function mergeGroupReport(
@@ -459,11 +492,12 @@ function groupImportManifest(manifest: ContentMigrationManifest) {
 async function importGroup(
   tx: DbTransaction,
   input: ContentMigrationImportInput,
-  admin: Awaited<ReturnType<typeof resolveAdmin>>,
-  { report, recordEntry }: ReturnType<typeof createGroupReport>,
+  admin: { id: string },
+  result: ReturnType<typeof createGroupReport>,
   forcedLemmas: ReadonlySet<string>,
 ) {
   const { manifest } = input.package
+  const { report, recordEntry, facts } = result
   const insertMissing = !report.audioOnly
   const lemmas = new Map(manifest.words.map((word) => [word.id, word.normalizedLemma]))
   const lemmaOf = (wordId: string) => lemmas.get(wordId) ?? wordId
@@ -482,6 +516,7 @@ async function importGroup(
       )
       .orderBy(sql`${learningPurposes.id} = ${purpose.id} desc`)
       .limit(1)
+    if (input.onGroupPlan) facts.push(`purpose:${purpose.id}:${existing?.id ?? purpose.id}`)
     if (existing) {
       purposeMap.set(purpose.id, existing.id)
       record((result) => {
@@ -575,6 +610,7 @@ async function importGroup(
   for (const word of manifest.words) {
     const record = recordEntry(word)
     const existing = wordsById.get(word.id) ?? wordsByLemma.get(word.normalizedLemma)
+    if (input.onGroupPlan) facts.push(`word:${word.id}:${existing?.id ?? word.id}`)
     if (existing) {
       wordMap.set(word.id, existing.id)
       record((result) => {
@@ -594,10 +630,18 @@ async function importGroup(
   await writeBatches(newWords, (batch) => tx.insert(words).values(batch))
 
   if (insertMissing) {
-    await importWordbooks(tx, input, { admin, report, recordEntry, purposeMap, themeMap, wordMap })
+    await importWordbooks(tx, input, {
+      admin,
+      report,
+      recordEntry,
+      purposeMap,
+      themeMap,
+      wordMap,
+      facts,
+    })
   }
 
-  const audio = createAudioImporter({ tx, input, admin, report, recordEntry })
+  const audio = createAudioImporter({ tx, input, admin, report, recordEntry, plans: result.audio })
   let revisionBatch = createRevisionBatch(tx)
   const scopes = new Set<string>()
   const pendingAudio: Array<{
@@ -610,7 +654,7 @@ async function importGroup(
     for (const { revisionId, lemma, entry } of pendingAudio) {
       for (const audioEntry of entry.audio) {
         if (!pronunciationAccent(audioEntry.binding.slotKey))
-          await audio.bind(revisionId, lemma, audioEntry)
+          await audio.bind(revisionId, lemma, entry.revision, audioEntry)
       }
     }
     revisionBatch = createRevisionBatch(tx)
@@ -647,6 +691,7 @@ async function importGroup(
       insertMissing,
       forced: forcedLemmas.has(lemma),
       record,
+      plan: input.onGroupPlan ? (entry) => result.revisions.push(entry) : undefined,
     })
     if (outcome)
       record((result) => {
@@ -692,6 +737,7 @@ async function importWordbooks(
     purposeMap: Map<string, string>
     themeMap: Map<string, string>
     wordMap: Map<string, string>
+    facts: string[]
   },
 ): Promise<void> {
   const { manifest } = input.package
@@ -708,6 +754,7 @@ async function importWordbooks(
       .where(or(eq(wordbooks.id, book.id), eq(wordbooks.code, book.code)))
       .orderBy(sql`${wordbooks.id} = ${book.id} desc`)
       .limit(1)
+    if (input.onGroupPlan) context.facts.push(`book:${book.id}:${existing?.id ?? book.id}`)
     if (existing) {
       if (existing.purposeId !== purposeId || existing.themeId !== themeId) {
         recordEntry(book)((result) => {
@@ -795,6 +842,7 @@ async function importWordbooks(
     const position = taken.has(membership.position)
       ? (lastPositions.get(wordbookId) ?? 0) + 1
       : membership.position
+    if (input.onGroupPlan) context.facts.push(`membership:${key}:${position}`)
     const id = occupiedIds.has(membership.id) ? randomUUID() : membership.id
     newMembers.push(
       toInsertValues(wordbookWords, membership, {
@@ -837,6 +885,7 @@ async function importRevision(
     insertMissing: boolean
     forced: boolean
     record: RecordImportResult
+    plan?: (entry: MigrationRevisionPlan) => void
   },
 ): Promise<{ revisionId: string | null; outcome: RevisionOutcome | null }> {
   const source = entry.revision
@@ -847,7 +896,11 @@ async function importRevision(
   )
   if (!entry.lineage) {
     const [same] = await tx
-      .select({ id: wordRevisions.id })
+      .select({
+        id: wordRevisions.id,
+        revisionNumber: wordRevisions.revisionNumber,
+        contentHash: wordRevisions.contentHash,
+      })
       .from(wordRevisions)
       .where(
         and(
@@ -859,7 +912,16 @@ async function importRevision(
         ),
       )
       .limit(1)
-    if (same) return { revisionId: same.id, outcome: 'matched' }
+    if (same) {
+      context.plan?.({
+        id: source.id,
+        outcome: 'matched',
+        targetId: same.id,
+        targetNumber: same.revisionNumber,
+        targetHash: same.contentHash,
+      })
+      return { revisionId: same.id, outcome: 'matched' }
+    }
   }
 
   // Lock the word so concurrent revision creation cannot take the same number or slip in
@@ -876,6 +938,14 @@ async function importRevision(
     .where(inLine)
     .orderBy(desc(wordRevisions.revisionNumber))
     .limit(1)
+  const plan = (outcome: RevisionOutcome) =>
+    context.plan?.({
+      id: source.id,
+      outcome,
+      targetId: latest?.id,
+      targetHash: latest?.contentHash,
+      targetNumber: latest?.revisionNumber,
+    })
   if (entry.lineage) {
     const lineage = entry.lineage
     const target = latest
@@ -890,7 +960,10 @@ async function importRevision(
       lineage,
       target,
     })
-    if (decision === 'match' && latest) return { revisionId: latest.id, outcome: 'matched' }
+    if (decision === 'match' && latest) {
+      plan('matched')
+      return { revisionId: latest.id, outcome: 'matched' }
+    }
     if (decision === 'changed' && latest) {
       context.record((result) => {
         result.changedInTarget.push({
@@ -905,6 +978,7 @@ async function importRevision(
           context.record((result) => {
             result.conflicts.push(`${context.lemma}：目标环境没有内容相同的版本，已跳过音频`)
           })
+        plan('skippedChanged')
         return { revisionId: null, outcome: 'skippedChanged' }
       }
     }
@@ -1024,7 +1098,9 @@ async function importRevision(
     )
   }
   batch.inserted.push({ id: revisionId, lemma: context.lemma, record: context.record })
-  return { revisionId, outcome: latest ? 'updated' : 'inserted' }
+  const outcome = latest ? 'updated' : 'inserted'
+  plan(outcome)
+  return { revisionId, outcome }
 }
 
 /** The target edited this revision's content in place; every such edit is audited. */
@@ -1141,6 +1217,7 @@ function createAudioImporter(context: {
   admin: { id: string }
   report: ContentMigrationImportReport
   recordEntry: ReturnType<typeof createGroupReport>['recordEntry']
+  plans: MigrationAudioPlan[]
 }) {
   const { tx, input, admin, report, recordEntry } = context
   let job: { id: string } | null = null
@@ -1152,7 +1229,9 @@ function createAudioImporter(context: {
   async function ensureJob(): Promise<string> {
     if (job) return job.id
     const id = randomUUID()
-    const zipBytes = zipSync({ 'manifest.json': input.package.manifestBytes })
+    const zipBytes = input.dryRun
+      ? new Uint8Array([0])
+      : zipSync({ 'manifest.json': input.package.manifestBytes })
     const objectKey = `content-migrations/${id}.zip`
     const sha256 = sha256Bytes(zipBytes)
     if (!input.dryRun) {
@@ -1390,7 +1469,12 @@ function createAudioImporter(context: {
   }
 
   return {
-    async bind(revisionId: string, lemma: string, entry: ContentMigrationAudioEntry) {
+    async bind(
+      revisionId: string,
+      lemma: string,
+      source: ContentMigrationRevisionEntry['revision'],
+      entry: ContentMigrationAudioEntry,
+    ) {
       const record = recordEntry(entry)
       // Share the target row lock with the audio Worker and content editor.
       await tx
@@ -1401,7 +1485,11 @@ function createAudioImporter(context: {
       const slots = await tx
         .select({
           binding: revisionAudioBindings,
-          asset: { sha256: audioAssets.sha256, objectDeletedAt: audioAssets.objectDeletedAt },
+          asset: {
+            id: audioAssets.id,
+            sha256: audioAssets.sha256,
+            objectDeletedAt: audioAssets.objectDeletedAt,
+          },
         })
         .from(revisionAudioBindings)
         .innerJoin(audioAssets, eq(audioAssets.id, revisionAudioBindings.audioAssetId))
@@ -1414,8 +1502,22 @@ function createAudioImporter(context: {
       const current = slots.find(
         ({ binding }) => binding.status === 'active' || binding.status === 'stale',
       )
+      const plan = (disposition: MigrationAudioPlan['disposition'], incomingHash?: string) => {
+        if (!input.onGroupPlan) return
+        context.plans.push({
+          id: entry.binding.id,
+          wordId: source.wordId,
+          revisionId: source.id,
+          slot: entry.binding.slotInstanceKey,
+          disposition,
+          incomingHash,
+          previousAssetId: current?.asset.objectDeletedAt ? undefined : current?.asset.id,
+          previousHash: current?.asset.sha256,
+        })
+      }
       const expectedHash = await targetSourceTextHash(tx, revisionId, entry.binding)
       if (expectedHash !== entry.binding.sourceTextHash) {
+        plan('sourceChanged')
         record((result) => {
           result.audio.sourceChanged += 1
           result.conflicts.push(
@@ -1426,6 +1528,7 @@ function createAudioImporter(context: {
       }
       const prepared = await prepare(entry)
       if (unchanged(current, expectedHash, prepared.asset.sha256)) {
+        plan('unchanged', prepared.asset.sha256)
         record((result) => {
           result.audio.unchanged += 1
         })
@@ -1479,6 +1582,7 @@ function createAudioImporter(context: {
         result.audio.bound += 1
         result.audio[current && !current.asset.objectDeletedAt ? 'replaced' : 'filled'] += 1
       })
+      plan(current && !current.asset.objectDeletedAt ? 'replaced' : 'filled', prepared.asset.sha256)
       changedSlots.push({ revisionId, slotInstanceKey: entry.binding.slotInstanceKey })
     },
     async bindPronunciation(
@@ -1502,8 +1606,21 @@ function createAudioImporter(context: {
       const current = (await loadCurrentPronunciations([wordId], tx)).find(
         ({ binding }) => binding.accent === accent && binding.readingKey === reading.readingKey,
       )
+      const plan = (disposition: MigrationAudioPlan['disposition'], incomingHash: string) => {
+        if (!input.onGroupPlan) return
+        context.plans.push({
+          id: entry.binding.id,
+          wordId: entry.binding.wordId,
+          slot: pronunciationSlot(accent),
+          disposition,
+          incomingHash,
+          previousAssetId: current?.asset.objectDeletedAt ? undefined : current?.asset.id,
+          previousHash: current?.asset.sha256,
+        })
+      }
       const prepared = await prepare(entry, entry.packageObjectKey)
       if (unchanged(current, entry.binding.sourceTextHash, prepared.asset.sha256)) {
+        plan('unchanged', prepared.asset.sha256)
         record((result) => {
           result.audio.unchanged += 1
         })
@@ -1549,6 +1666,7 @@ function createAudioImporter(context: {
         result.audio.bound += 1
         result.audio[current && !current.asset.objectDeletedAt ? 'replaced' : 'filled'] += 1
       })
+      plan(current && !current.asset.objectDeletedAt ? 'replaced' : 'filled', prepared.asset.sha256)
       changedSlots.push({ wordId, slotInstanceKey, readingKey: reading.readingKey })
     },
     async finish(): Promise<void> {

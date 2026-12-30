@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { GET } from '@/app/dashboard/(protected)/wordbooks/export/[packageId]/download/route'
+import ImportRecord from '@/app/dashboard/(protected)/wordbooks/import/[packageId]/page'
+import NewImport from '@/app/dashboard/(protected)/wordbooks/import/new/page'
+import ImportHistory from '@/app/dashboard/(protected)/wordbooks/import/page'
 import { type AdminRole, adminRoles, hasAdminPermission } from '@/modules/auth/roles'
 import { contentTransferAccess } from '@/modules/content-transfer/access'
 import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
+import * as importService from '@/modules/content-transfer/import-service'
 import * as service from '@/modules/content-transfer/service'
 
 type Environment = 'local' | 'test' | 'staging' | 'production'
@@ -79,4 +83,33 @@ it('returns not found for a direct download without an admin session', async () 
       })
     ).status,
   ).toBe(404)
+})
+
+it('hides online import in local mode, rejects every import page and refuses service calls', async () => {
+  state.environment = 'local'
+  const actor = { adminUserId: 'admin-1', role: 'admin' } as const
+  const id = 'd1acf8fb-5307-4e22-9d0e-d504d7a9aec5'
+  await expect(importService.getContentImportEntry(actor)).resolves.toBeUndefined()
+  await expect(ImportHistory({ searchParams: Promise.resolve({}) })).rejects.toThrow(
+    'ROUTE_NOT_FOUND',
+  )
+  await expect(NewImport()).rejects.toThrow('ROUTE_NOT_FOUND')
+  await expect(
+    ImportRecord({ params: Promise.resolve({ packageId: id }), searchParams: Promise.resolve({}) }),
+  ).rejects.toThrow('ROUTE_NOT_FOUND')
+  await expect(importService.startContentUpload({}, actor)).rejects.toBeInstanceOf(
+    importService.ImportAccessDenied,
+  )
+  await expect(importService.finishContentUpload(id, actor)).rejects.toBeInstanceOf(
+    importService.ImportAccessDenied,
+  )
+  await expect(importService.readContentImport(id, actor)).rejects.toBeInstanceOf(
+    importService.ImportAccessDenied,
+  )
+  await expect(importService.readImportPreview(id, undefined, actor)).rejects.toBeInstanceOf(
+    importService.ImportAccessDenied,
+  )
+  await expect(importService.openImportPreviewAudio(id, id, false, actor)).rejects.toBeInstanceOf(
+    importService.ImportAccessDenied,
+  )
 })

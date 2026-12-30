@@ -18,7 +18,7 @@ import { contentTransferAccess } from './access'
 import { exportArtifact } from './artifacts'
 import { type ExportRunStatus, exportSelectionSchema } from './contracts'
 import { estimateExport, exportBookOptions } from './estimate'
-import { launchExportProcess } from './launch'
+import { launchTransferProcess } from './launch'
 import {
   exportActiveStatuses,
   exportDeliveryHistory,
@@ -84,7 +84,7 @@ export async function startContentExport(
     )
   })
   try {
-    await launchExportProcess(runId)
+    await launchTransferProcess('export', runId)
   } catch {
     await failExportLaunch(environment, runId)
   }

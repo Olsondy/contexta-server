@@ -40,6 +40,26 @@ export class CapacityGuardedObjectStorageProvider implements ObjectStorageProvid
     this.adapterKey = delegate.adapterKey
   }
 
+  get multipartTransfer() {
+    const transfer = this.delegate.multipartTransfer
+    if (!transfer) return undefined
+    return {
+      ...transfer,
+      create: async (key: string) => {
+        await this.assertWritable()
+        return transfer.create(key)
+      },
+      sign: async (...args: Parameters<typeof transfer.sign>) => {
+        await this.assertWritable()
+        return transfer.sign(...args)
+      },
+      complete: async (...args: Parameters<typeof transfer.complete>) => {
+        await this.assertWritable()
+        return transfer.complete(...args)
+      },
+    }
+  }
+
   async assertWritable(): Promise<void> {
     try {
       const state = stateSchema.parse(JSON.parse(await readFile(this.stateFile, 'utf8')))

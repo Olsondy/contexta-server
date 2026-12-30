@@ -17,6 +17,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
 import { exportHistoryPath } from '@/modules/content-transfer/contracts'
+import { importHistoryPath } from '@/modules/content-transfer/import-contracts'
 
 export interface AdminBreadcrumbItem {
   label: string
@@ -88,6 +89,18 @@ export function resolveAdminBreadcrumbs(pathname: string): AdminBreadcrumbItem[]
         ...menuCrumbs(destination, '内容导出').slice(0, -1),
         { label: '内容导出', href: onHistory ? undefined : exportHistoryPath },
         ...(onHistory ? [] : [{ label: normalized.endsWith('/new') ? '新建导出' : '导出详情' }]),
+      ]
+    }
+  }
+
+  if (isWithin(normalized, importHistoryPath)) {
+    const destination = menuDestinations.find((item) => item.id === 'wordbooks')
+    if (destination) {
+      const onHistory = normalized === importHistoryPath
+      return [
+        ...menuCrumbs(destination, '内容导入').slice(0, -1),
+        { label: '内容导入', href: onHistory ? undefined : importHistoryPath },
+        ...(onHistory ? [] : [{ label: normalized.endsWith('/new') ? '导入内容包' : '导入详情' }]),
       ]
     }
   }

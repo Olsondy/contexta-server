@@ -54,7 +54,29 @@ export class ObjectStorageError extends Error {
   }
 }
 
+export type TransferPart = { number: number; size: number; etag: string }
+export type TransferUpload = { objectKey: string; uploadId: string }
+
+/** Multipart access is limited to the private transfer bucket. */
+export interface MultipartTransferStorage {
+  create(objectKey: string): Promise<string>
+  list(upload: TransferUpload): Promise<TransferPart[]>
+  sign(upload: TransferUpload, part: number, size: number): Promise<PresignedObjectAccess>
+  complete(upload: TransferUpload, parts: TransferPart[]): Promise<void>
+  abort(upload: TransferUpload): Promise<void>
+  size(objectKey: string): Promise<number | null>
+  read(
+    objectKey: string,
+    range?: { start: number; end: number },
+  ): Promise<{
+    stream: ReadableStream<Uint8Array>
+    size: number
+  }>
+  delete(objectKey: string): Promise<void>
+}
+
 export interface ObjectStorageProvider {
+  readonly multipartTransfer?: MultipartTransferStorage
   readonly adapterKey: string
   assertWritable?(): Promise<void>
   putImmutable(input: {

@@ -1,17 +1,23 @@
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListPartsCommand,
   PutObjectCommand,
   S3Client,
   type S3ClientConfig,
+  UploadPartCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import {
   assertObjectKey,
   assertSha256,
   isObjectStorageMimeType,
+  type MultipartTransferStorage,
   normalizeExpirySeconds,
   type ObjectStorageBucketRole,
   ObjectStorageError,
@@ -21,6 +27,7 @@ import {
   type PresignedObjectAccess,
   type StoredObject,
   sha256Bytes,
+  type TransferPart,
 } from './provider'
 
 type RoleConfiguration = {
@@ -315,6 +322,126 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
       category: 'unavailable',
       retryable: true,
     })
+  }
+
+  // Keep raw SDK errors out of this path. They can include the signed query or upload ID.
+  private async transferRequest<T>(objectKey: string, send: (role: RoleClient) => Promise<T>) {
+    assertObjectKey(objectKey)
+    try {
+      return await send(this.roles.transfer)
+    } catch (error) {
+      const mapped = mapS3Error(error)
+      throw new ObjectStorageError({ category: mapped.category, message: mapped.message })
+    }
+  }
+
+  readonly multipartTransfer: MultipartTransferStorage = {
+    create: (key) =>
+      this.transferRequest(key, async ({ bucket, client }) => {
+        const result = await client.send(
+          new CreateMultipartUploadCommand({
+            Bucket: bucket,
+            Key: key,
+            ContentType: 'application/octet-stream',
+          }),
+        )
+        if (!result.UploadId) throw new Error('Multipart creation returned no ID')
+        return result.UploadId
+      }),
+    list: (upload) =>
+      this.transferRequest(upload.objectKey, async ({ bucket, client }) => {
+        const parts: TransferPart[] = []
+        let marker: string | undefined
+        do {
+          const page = await client.send(
+            new ListPartsCommand({
+              Bucket: bucket,
+              Key: upload.objectKey,
+              UploadId: upload.uploadId,
+              PartNumberMarker: marker,
+            }),
+          )
+          for (const part of page.Parts ?? []) {
+            if (!part.PartNumber || part.Size === undefined || !part.ETag)
+              throw new Error('Multipart listing returned incomplete metadata')
+            parts.push({ number: part.PartNumber, size: part.Size, etag: part.ETag })
+          }
+          const next = page.NextPartNumberMarker
+          if (page.IsTruncated && (!next || next === marker))
+            throw new Error('Multipart pagination returned an invalid marker')
+          marker = page.IsTruncated ? next : undefined
+        } while (marker)
+        return parts
+      }),
+    sign: (upload, part, size) =>
+      this.transferRequest(upload.objectKey, async () => {
+        const { client, bucket } = this.presignRoles.transfer
+        const expiresIn = Math.min(this.configuration.putUrlTtlSeconds, 300)
+        const url = await getSignedUrl(
+          client,
+          new UploadPartCommand({
+            Bucket: bucket,
+            Key: upload.objectKey,
+            UploadId: upload.uploadId,
+            PartNumber: part,
+            ContentLength: size,
+          }),
+          { expiresIn },
+        )
+        return { url, expiresAt: new Date(Date.now() + expiresIn * 1000) }
+      }),
+    complete: (upload, parts) =>
+      this.transferRequest(upload.objectKey, async ({ bucket, client }) => {
+        await client.send(
+          new CompleteMultipartUploadCommand({
+            Bucket: bucket,
+            Key: upload.objectKey,
+            UploadId: upload.uploadId,
+            MultipartUpload: {
+              Parts: parts.map(({ number, etag }) => ({ PartNumber: number, ETag: etag })),
+            },
+          }),
+        )
+      }),
+    abort: (upload) =>
+      this.transferRequest(upload.objectKey, async ({ bucket, client }) => {
+        await client.send(
+          new AbortMultipartUploadCommand({
+            Bucket: bucket,
+            Key: upload.objectKey,
+            UploadId: upload.uploadId,
+          }),
+        )
+      }),
+    size: async (key) => {
+      try {
+        return await this.transferRequest(key, async ({ bucket, client }) => {
+          const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+          if (result.ContentLength === undefined) throw new Error('Transfer size is unavailable')
+          return result.ContentLength
+        })
+      } catch (error) {
+        if (error instanceof ObjectStorageError && error.category === 'not_found') return null
+        throw error
+      }
+    },
+    read: (key, range) =>
+      this.transferRequest(key, async ({ bucket, client }) => {
+        const response = await client.send(
+          new GetObjectCommand({
+            Bucket: bucket,
+            Key: key,
+            Range: range && `bytes=${range.start}-${range.end}`,
+          }),
+        )
+        if (!response.Body || response.ContentLength === undefined)
+          throw new Error('Transfer response has no body or length')
+        return { stream: response.Body.transformToWebStream(), size: response.ContentLength }
+      }),
+    delete: (key) =>
+      this.transferRequest(key, async ({ bucket, client }) => {
+        await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
+      }),
   }
 
   async healthCheck(): Promise<void> {

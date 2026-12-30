@@ -2,7 +2,7 @@
 
 > 核对日期：2026-12-05。依据：[Drizzle Schema](../../src/db/schema/)、[SQL migrations](../../drizzle/) 与当前业务代码；表数不表示目标环境已迁移。
 
-共 **146 张表**：`public` 中 145 张应用表，以及 `drizzle` 中 1 张迁移记录表。本文描述代码目标结构，不代表业务库已经迁移。本文只记录表名、功能和关系；完整字段及约束以 Schema 和 [SQL migrations](../../drizzle/) 为准。数据库初始化与运维见[数据库运行手册](../../scripts/db/README.md)。
+共 **148 张表**：`public` 中 147 张应用表，以及 `drizzle` 中 1 张迁移记录表。本文描述代码目标结构，不代表业务库已经迁移。本文只记录表名、功能和关系；完整字段及约束以 Schema 和 [SQL migrations](../../drizzle/) 为准。数据库初始化与运维见[数据库运行手册](../../scripts/db/README.md)。
 
 关系列的 `→` 表示本表通过外键引用目标表，多数为多对一；“业务关联”表示通过 ID、代码注册表或 JSON 快照关联，没有对应数据库外键。常见创建、审核、激活等操作人外键统一指向 `admin_users`，下表仅在认证和审计处单列。
 
@@ -73,15 +73,17 @@ Schema：[content.ts](../../src/db/schema/content.ts)、[learning-priority.ts](.
 | `wordbooks` | 固定用途与主题的词本及展示信息，含免费或付费的访问等级（ADR 0104）；同归属多本可共享内容 | → `learning_purposes`、`content_themes` |
 | `words` | 全局唯一基础词条、规范化词形、首次登记方式及归档状态，不绑定来源 | 被内容、成员、任务与学习事实引用 |
 
-## 词本内容迁移（3 张）
+## 词本内容迁移（5 张）
 
 Schema：[content-transfer.ts](../../src/db/schema/content-transfer.ts)，使用方式见[本地内容迁移](deployment.md#本地内容迁移)。
 
 | 表名 | 功能作用 | 主要关系 |
 | --- | --- | --- |
-| `content_transfer_packages` | 导出选择、词本名称快照与完成后的归档摘要、大小和 SHA-256 | → `admin_users` |
-| `content_transfer_runs` | 打包任务的状态、进度、心跳和结束原因 | → `content_transfer_packages` |
-| `content_transfer_deliveries` | 同一内容包每次下载的操作人、时间与结果 | → `content_transfer_packages`、`admin_users` |
+| `content_transfer_packages` | 导出或导入的内容包：导出选择、词本名称快照、归档大小和 SHA-256 | → `admin_users` |
+| `content_transfer_runs` | 打包、检查任务的状态、进度、心跳和结束原因；同时最多一个检查任务 | → `content_transfer_packages` |
+| `content_transfer_deliveries` | 同一内容包每次下载或上传的操作人、时间与结果 | → `content_transfer_packages`、`admin_users` |
+| `content_transfer_uploads` | 收到的内容包：分块上传状态、保留期限、来源、预览汇总与试听范围 | → `content_transfer_packages` |
+| `content_transfer_previews` | 每个词本的逐词预览与计划摘要，归档到期时删除 | → `content_transfer_uploads` |
 
 ## 内容助手与文案配置（10 张）
 

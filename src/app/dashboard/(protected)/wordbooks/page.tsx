@@ -8,6 +8,7 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { WordbookList } from '@/components/wordbook-list'
 import { WordbookSheet } from '@/components/wordbook-sheet'
+import { getServerEnvironment } from '@/config/env'
 import { businessDateRange } from '@/lib/business-calendar'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { requireAdminPermission } from '@/modules/auth/service'
@@ -19,6 +20,7 @@ import {
 } from '@/modules/content/generation/wordbook-service'
 import { getWordbookPublishSummaries } from '@/modules/content/release/wordbook-publishing'
 import { listContentThemeOptions } from '@/modules/content/theme-service'
+import { contentTransferAccess } from '@/modules/content-transfer/access'
 import { getWordbookPricingCatalog } from '@/modules/purchases/store-settings'
 
 export const metadata: Metadata = { title: '词本管理' }
@@ -78,6 +80,9 @@ export default async function WordbooksPage({ searchParams }: { searchParams: Se
         publishSummaries={Object.fromEntries(publishSummaries)}
         grouped={!params.purpose}
         filterKey={JSON.stringify(stableParams)}
+        canExport={
+          contentTransferAccess(getServerEnvironment().APP_ENV, session.user.role).canExport
+        }
         canEdit={canEdit}
         canManageAccess={canManageAccess}
         canReadAudit={canReadAudit}

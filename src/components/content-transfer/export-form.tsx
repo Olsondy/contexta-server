@@ -1,0 +1,347 @@
+'use client'
+
+import { Download, Search, TriangleAlert } from 'lucide-react'
+import { useActionState, useRef, useState, useTransition } from 'react'
+import {
+  estimateContentExportAction,
+  startContentExportAction,
+} from '@/app/dashboard/actions/content-transfer'
+import { CheckboxFieldGroup } from '@/components/checkbox-field-group'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { LoadingButton } from '@/components/ui/loading-button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  type ExportBookOption,
+  type ExportEstimate,
+  type ExportSelection,
+  exportBookWordCount,
+  exportSlots,
+  exportStatuses,
+  formatExportSize,
+} from '@/modules/content-transfer/contracts'
+
+const statusLabels = { approved: '已批准', in_review: '待审核', draft: '草稿' }
+const slotLabels = {
+  'word.pronunciation.us': '美式发音',
+  'word.pronunciation.uk': '英式发音',
+  'card.reading': '词卡朗读',
+  'question.context': '题目语境',
+}
+
+function toggle<T>(items: T[], value: T, checked: boolean): T[] {
+  return checked ? [...items, value] : items.filter((item) => item !== value)
+}
+
+export function ContentExportForm({
+  books,
+  initial,
+  initialEstimate,
+}: {
+  books: ExportBookOption[]
+  initial: ExportSelection
+  initialEstimate: ExportEstimate | null
+}) {
+  const [selection, setSelection] = useState(initial)
+  const [estimate, setEstimate] = useState(initialEstimate)
+  const [estimateError, setEstimateError] = useState('')
+  const [query, setQuery] = useState('')
+  const [estimating, transition] = useTransition()
+  const request = useRef(0)
+  const [state, submit, submitting] = useActionState(startContentExportAction, {})
+  const visible = books.filter((book) =>
+    [book.name, book.purpose, book.theme].some((value) =>
+      value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+    ),
+  )
+
+  function change(next: ExportSelection) {
+    const id = ++request.current
+    setSelection(next)
+    setEstimateError('')
+    setEstimate(null)
+    if (!next.wordbookIds.length || !next.statuses.length) return
+    transition(async () => {
+      try {
+        const result = await estimateContentExportAction(next)
+        if (request.current !== id) return
+        if ('error' in result) setEstimateError(result.error)
+        else setEstimate(result.estimate)
+      } catch {
+        if (request.current === id) setEstimateError('暂时无法预估内容包，请重试。')
+      }
+    })
+  }
+
+  return (
+    <form
+      action={submit}
+      className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]"
+    >
+      <Card>
+        <CardHeader className="border-b">
+          <CardTitle>
+            选择词本（已选 {selection.wordbookIds.length} / {books.length}）
+          </CardTitle>
+          <CardAction className="flex flex-wrap gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!visible.length}
+              onClick={() =>
+                change({
+                  ...selection,
+                  wordbookIds: [
+                    ...new Set([...selection.wordbookIds, ...visible.map((book) => book.id)]),
+                  ],
+                })
+              }
+            >
+              全选
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!selection.wordbookIds.length}
+              onClick={() => change({ ...selection, wordbookIds: [] })}
+            >
+              清空
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent className="flex min-w-0 flex-col gap-3">
+          <InputGroup>
+            <InputGroupAddon align="inline-start">
+              <Search aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.preventDefault()
+              }}
+              aria-label="搜索词本、用途或主题"
+              placeholder="搜索词本、用途或主题"
+            />
+          </InputGroup>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>
+                  <span className="sr-only">选择</span>
+                </TableHead>
+                <TableHead>词本</TableHead>
+                <TableHead>用途 · 主题</TableHead>
+                <TableHead className="text-right">词数</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((book) => (
+                <TableRow
+                  key={book.id}
+                  data-state={selection.wordbookIds.includes(book.id) ? 'selected' : undefined}
+                >
+                  <TableCell>
+                    <Checkbox
+                      aria-label={`选择${book.name}`}
+                      checked={selection.wordbookIds.includes(book.id)}
+                      onCheckedChange={(checked) =>
+                        change({
+                          ...selection,
+                          wordbookIds: toggle(selection.wordbookIds, book.id, checked),
+                        })
+                      }
+                    />
+                  </TableCell>
+                  <TableCell className="font-medium">{book.name}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {book.purpose} · {book.theme}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {exportBookWordCount(book, selection.statuses)} 词
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!visible.length && (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-muted-foreground">
+                    没有符合条件的词本
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <div className="flex min-w-0 flex-col gap-4">
+        <ChoiceCard title="审核状态">
+          <CheckboxFieldGroup
+            cards
+            name="statuses"
+            legend="审核状态"
+            options={exportStatuses.map((value) => ({ value, label: statusLabels[value] }))}
+            values={selection.statuses}
+            onChange={(value, checked) =>
+              change({ ...selection, statuses: toggle(selection.statuses, value, checked) })
+            }
+          />
+        </ChoiceCard>
+        <ChoiceCard
+          title="音频种类"
+          actions={
+            <div className="flex flex-wrap gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => change({ ...selection, audioSlots: [...exportSlots] })}
+              >
+                全选
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => change({ ...selection, audioSlots: [] })}
+              >
+                仅文本
+              </Button>
+            </div>
+          }
+        >
+          <CheckboxFieldGroup
+            cards
+            name="audioSlots"
+            legend="音频种类"
+            options={exportSlots.map((value) => ({ value, label: slotLabels[value] }))}
+            values={selection.audioSlots}
+            onChange={(value, checked) =>
+              change({ ...selection, audioSlots: toggle(selection.audioSlots, value, checked) })
+            }
+          />
+        </ChoiceCard>
+        <Card>
+          <CardHeader className="border-b">
+            <CardTitle>送到哪里</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 font-medium">
+              <Download className="size-4" aria-hidden="true" />
+              下载文件
+            </div>
+            <dl
+              aria-live="polite"
+              className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-sm tabular-nums"
+            >
+              <dt className="text-muted-foreground">已选词本</dt>
+              <dd className="text-right">{selection.wordbookIds.length} 本</dd>
+              <dt className="text-muted-foreground">预计词数</dt>
+              <dd className="text-right">
+                {estimating ? '预估中…' : `${estimate?.wordCount ?? 0} 词`}
+              </dd>
+              <dt className="text-muted-foreground">音频</dt>
+              <dd className="text-right">
+                {selection.audioSlots.length
+                  ? estimate
+                    ? `${estimate.audioCount} 条`
+                    : '—'
+                  : '不含音频'}
+              </dd>
+              <dt className="text-muted-foreground">预估体积</dt>
+              <dd className="text-right">
+                {estimate ? `约 ${formatExportSize(estimate.estimatedBytes)}` : '—'}
+              </dd>
+            </dl>
+            {estimate?.missingAudio.length ? (
+              <Alert>
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription>
+                  <details>
+                    <summary>缺失 {estimate.missingAudio.length} 条音频（不阻止导出）</summary>
+                    <ul className="mt-2 max-h-40 overflow-auto">
+                      {estimate.missingAudio.map(({ key, word, slot }) => (
+                        <li key={key}>
+                          {word} — 缺「{slotLabels[slot]}」
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {estimateError && (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  {estimateError}
+                  <Button type="button" variant="link" size="sm" onClick={() => change(selection)}>
+                    重试
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+            {state.error && (
+              <Alert variant="destructive">
+                <AlertDescription>{state.error}</AlertDescription>
+              </Alert>
+            )}
+          </CardContent>
+          <CardFooter className="justify-end">
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              disabled={estimating || !estimate?.wordCount}
+              loadingLabel="正在创建导出…"
+            >
+              <Download aria-hidden="true" data-icon="inline-start" />
+              导出并下载
+            </LoadingButton>
+          </CardFooter>
+        </Card>
+      </div>
+      {selection.wordbookIds.map((id) => (
+        <input key={id} type="hidden" name="wordbookIds" value={id} />
+      ))}
+    </form>
+  )
+}
+
+function ChoiceCard({
+  title,
+  actions,
+  children,
+}: {
+  title: string
+  actions?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <Card>
+      <CardHeader className="border-b">
+        <CardTitle>{title}</CardTitle>
+        {actions && <CardAction>{actions}</CardAction>}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
+}

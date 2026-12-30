@@ -1,0 +1,82 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { GET } from '@/app/dashboard/(protected)/wordbooks/export/[packageId]/download/route'
+import { type AdminRole, adminRoles, hasAdminPermission } from '@/modules/auth/roles'
+import { contentTransferAccess } from '@/modules/content-transfer/access'
+import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
+import * as service from '@/modules/content-transfer/service'
+
+type Environment = 'local' | 'test' | 'staging' | 'production'
+const state = vi.hoisted(() => ({
+  environment: 'local' as Environment,
+  role: 'admin' as AdminRole | null,
+}))
+vi.mock('@/config/env', async (original) => {
+  const actual = await original<typeof import('@/config/env')>()
+  return {
+    ...actual,
+    getServerEnvironment: () => ({ ...actual.getServerEnvironment(), APP_ENV: state.environment }),
+  }
+})
+vi.mock('@/modules/auth/service', () => ({
+  getOptionalAdminSession: async () =>
+    state.role ? { user: { role: state.role, id: 'admin-1' } } : null,
+}))
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('ROUTE_NOT_FOUND')
+  },
+}))
+vi.mock('@/db/client', () => ({ db: {}, sql: {} }))
+
+afterEach(() => {
+  state.role = 'admin'
+})
+
+const environments = ['local', 'test', 'staging', 'production'] as const
+const cases = environments.flatMap((environment) =>
+  adminRoles.map((role) => ({ environment, role })),
+)
+it.each(cases)(
+  'resolves export and import rights for $role in $environment',
+  async ({ environment, role }) => {
+    state.environment = environment
+    state.role = role
+    const canExport = role === 'admin' && (environment === 'local' || environment === 'test')
+    expect(hasAdminPermission(role, { contentTransfer: ['manage'] })).toBe(role === 'admin')
+    expect(contentTransferAccess(environment, role)).toEqual({
+      canExport,
+      canImport: role === 'admin' && environment !== 'local',
+    })
+
+    if (canExport) {
+      await expect(requireContentExportActor()).resolves.toEqual({ adminUserId: 'admin-1', role })
+    } else {
+      await expect(requireContentExportActor()).rejects.toThrow('ROUTE_NOT_FOUND')
+      const actor = { adminUserId: 'admin-1', role }
+      await expect(service.startContentExport({}, actor)).rejects.toBeInstanceOf(
+        service.ExportAccessDenied,
+      )
+      await expect(service.getExportEstimate({}, actor)).rejects.toBeInstanceOf(
+        service.ExportAccessDenied,
+      )
+      await expect(service.readContentExports({ page: 1 }, actor)).rejects.toBeInstanceOf(
+        service.ExportAccessDenied,
+      )
+      const response = await GET(new Request('http://127.0.0.1/download'), {
+        params: Promise.resolve({ packageId: 'irrelevant' }),
+      })
+      expect(response.status).toBe(404)
+    }
+  },
+)
+
+it('returns not found for a direct download without an admin session', async () => {
+  state.role = null
+  expect(
+    (
+      await GET(new Request('http://127.0.0.1/download'), {
+        params: Promise.resolve({ packageId: 'irrelevant' }),
+      })
+    ).status,
+  ).toBe(404)
+})

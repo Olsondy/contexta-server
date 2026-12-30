@@ -38,6 +38,7 @@ import {
 import { ContentServiceError } from '@/modules/content/service-contracts'
 import { listWordPronunciationAudio } from '@/modules/content/tts/admin-query'
 import { getActiveTtsExecutionPreview } from '@/modules/content/tts/governance-service'
+import { contentTransferAccess } from '@/modules/content-transfer/access'
 import { getWordbookStoreDetails } from '@/modules/purchases/store-settings'
 
 export const metadata: Metadata = { title: '词本详情' }
@@ -280,6 +281,9 @@ export default async function WordbookDetailPage({ params, searchParams }: PageP
             archived={Boolean(wordbook.archivedAt)}
             archiveBlock={wordbook.archiveBlock}
             canArchive={canManageMembers}
+            canExport={
+              contentTransferAccess(getServerEnvironment().APP_ENV, session.user.role).canExport
+            }
             canReadAudit={hasAdminPermission(session.user.role, { audit: ['read'] })}
             accessTier={wordbook.accessTier}
             canManageAccess={hasAdminPermission(session.user.role, { learner: ['manage'] })}

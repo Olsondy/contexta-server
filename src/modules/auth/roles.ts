@@ -7,6 +7,7 @@ export type AdminRole = (typeof adminRoles)[number]
 export const adminPermissionStatements = {
   ...defaultStatements,
   content: ['read', 'create', 'update', 'submit_review', 'approve', 'publish'],
+  contentTransfer: ['manage'],
   generationConfig: ['read', 'write'],
   agentCopy: ['read', 'write'],
   audit: ['read'],
@@ -22,6 +23,7 @@ export const editorRole = adminAccessControl.newRole({
   user: [],
   session: [],
   content: ['read', 'create', 'update', 'submit_review'],
+  contentTransfer: [],
   generationConfig: [],
   agentCopy: ['read', 'write'],
   audit: [],
@@ -35,6 +37,7 @@ export const publisherRole = adminAccessControl.newRole({
   user: [],
   session: [],
   content: ['read', 'create', 'update', 'submit_review', 'approve', 'publish'],
+  contentTransfer: [],
   generationConfig: ['read'],
   agentCopy: ['read', 'write'],
   audit: ['read'],
@@ -48,6 +51,7 @@ export const administratorRole = adminAccessControl.newRole({
   user: [...defaultStatements.user],
   session: [...defaultStatements.session],
   content: ['read', 'create', 'update', 'submit_review', 'approve', 'publish'],
+  contentTransfer: ['manage'],
   generationConfig: ['read', 'write'],
   agentCopy: ['read', 'write'],
   audit: ['read'],
@@ -65,6 +69,7 @@ export const betterAuthAdminRoles = {
 
 export type AdminPermissionRequest = {
   content?: (typeof adminPermissionStatements.content)[number][]
+  contentTransfer?: (typeof adminPermissionStatements.contentTransfer)[number][]
   generationConfig?: (typeof adminPermissionStatements.generationConfig)[number][]
   agentCopy?: (typeof adminPermissionStatements.agentCopy)[number][]
   audit?: (typeof adminPermissionStatements.audit)[number][]

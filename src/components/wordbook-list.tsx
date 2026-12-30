@@ -5,10 +5,12 @@ import {
   ArchiveRestore,
   Check,
   ChevronRight,
+  Download,
   ListChecks,
   LockKeyhole,
   LockKeyholeOpen,
 } from 'lucide-react'
+import Link from 'next/link'
 import { type ReactNode, useState } from 'react'
 import { setWordbooksArchivedAction } from '@/app/dashboard/actions/content'
 import { setWordbooksAccessTierAction } from '@/app/dashboard/actions/entitlements'
@@ -26,6 +28,7 @@ import {
 import { WordbookMoreActions } from '@/components/wordbook-more-actions'
 import type { WordbookCardDto } from '@/modules/content/generation/wordbook-service'
 import type { WordbookPublishSummary } from '@/modules/content/release/wordbook-publishing'
+import { exportHistoryPath, newExportHref } from '@/modules/content-transfer/contracts'
 
 type WordbookGroup = { purposeCode: string; purposeName: string; items: WordbookCardDto[] }
 
@@ -50,6 +53,7 @@ type Permissions = {
   canEdit: boolean
   canManageAccess: boolean
   canReadAudit: boolean
+  canExport?: boolean
   /** Present only for actors who can change store pricing. */
   pricing?: WordbookPricingCatalog
 }
@@ -79,7 +83,8 @@ export function WordbookList({
   chips: ReactNode
   empty: ReactNode
 } & Permissions) {
-  const canSelect = permissions.canEdit || permissions.canManageAccess
+  const canSelect =
+    permissions.canEdit || permissions.canManageAccess || permissions.canExport === true
   const [selecting, setSelecting] = useState(false)
   const [selection, setSelection] = useState<{ key: string; ids: string[] }>({
     key: filterKey,
@@ -135,6 +140,12 @@ export function WordbookList({
               {selecting ? '完成' : '选择'}
             </Button>
           ) : null}
+          {permissions.canExport && !selecting && (
+            <Button variant="outline" render={<Link href={exportHistoryPath} />}>
+              <Download aria-hidden="true" data-icon="inline-start" />
+              导出
+            </Button>
+          )}
           {createAction}
         </div>
       </div>
@@ -167,6 +178,7 @@ function WordbookGrid({
   canEdit,
   canManageAccess,
   canReadAudit,
+  canExport,
   pricing,
   selecting,
   selectedIds,
@@ -192,12 +204,13 @@ function WordbookGrid({
               : undefined
           }
           moreActions={
-            canEdit || canManageAccess || canReadAudit ? (
+            canEdit || canManageAccess || canReadAudit || canExport ? (
               <WordbookMoreActions
                 wordbookId={wordbook.id}
                 archived={Boolean(wordbook.archivedAt)}
                 archiveBlock={wordbook.archiveBlock}
                 canArchive={canEdit}
+                canExport={canExport}
                 canReadAudit={canReadAudit}
                 accessTier={wordbook.accessTier}
                 canManageAccess={canManageAccess}
@@ -282,8 +295,10 @@ function WordbookBulkActions({
   onClear,
   canEdit,
   canManageAccess,
+  canExport,
 }: { selected: WordbookCardDto[]; onClear: () => void } & Permissions) {
   const plan = planWordbookBulkActions(selected)
+  const exportable = selected.filter((book) => !book.archivedAt)
   const blockedNote = Object.entries(archiveBlockLabels)
     .map(([block, label]) => {
       const count = plan.archiveBlocked.filter((item) => item.archiveBlock === block).length
@@ -293,6 +308,15 @@ function WordbookBulkActions({
     .join('、')
   return (
     <BulkSelectionActions count={selected.length} unit="本词本" onClear={onClear}>
+      {canExport && exportable.length > 0 && (
+        <Button
+          variant="outline"
+          render={<Link href={newExportHref(exportable.map((book) => book.id))} />}
+        >
+          <Download aria-hidden="true" data-icon="inline-start" />
+          导出（{exportable.length}）
+        </Button>
+      )}
       {canManageAccess ? (
         <>
           <BulkConfirmDialog

@@ -21,7 +21,7 @@ const usage = `Usage: pnpm content:export --out <archive.ctxa> [--wordbook <code
 
 Exports words, the latest revision per content scope among the selected statuses (default
 in_review and approved; --include-drafts adds draft), wordbook memberships and the referenced
-audio objects. --audio-format defaults to original; mp3 converts WAV in the package only.
+audio objects. --audio-format defaults to original; mp3 limits package audio to 48 kbps.
 --slot limits exported audio to those slot keys; text content is unaffected.
 --wordbook limits each member to its book purpose/theme lines; combined
 --word filters those members. Without --wordbook, words retain all their content lines.

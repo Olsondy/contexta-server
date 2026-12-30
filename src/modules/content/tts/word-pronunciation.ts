@@ -67,7 +67,7 @@ export function pronunciationAccent(slotKey: string): TtsAccentRequirement | nul
   return null
 }
 
-export async function lockPronunciationWords(wordIds: string[], tx: DbTransaction) {
+export async function lockPronunciationWords(wordIds: string[], tx: Pick<DbTransaction, 'select'>) {
   if (!wordIds.length) return []
   return tx
     .select({ id: words.id, lemma: words.lemma, archivedAt: words.archivedAt })
@@ -95,7 +95,7 @@ export async function loadCurrentPronunciations(wordIds: string[], handle: DbHan
 }
 
 export async function appendWordPronunciation(
-  tx: DbTransaction,
+  tx: Pick<DbTransaction, 'insert' | 'update'>,
   current: typeof wordPronunciationBindings.$inferSelect | undefined,
   values: Pick<
     typeof wordPronunciationBindings.$inferInsert,

@@ -1,4 +1,4 @@
-import { S3Client } from '@aws-sdk/client-s3'
+import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { describe, expect, it, vi } from 'vitest'
 import {
   FakeObjectStorageProvider,
@@ -58,6 +58,61 @@ describe('Object Storage Provider contract', () => {
         expiresInSeconds: 3_601,
       }),
     ).rejects.toMatchObject({ category: 'invalid_request', retryable: false })
+  })
+
+  it('never sends a conflicting PUT to storage that ignores If-None-Match', async () => {
+    const storage = new S3CompatibleObjectStorageProvider({
+      endpoint: 'https://objects.example.test',
+      region: 'garage',
+      media: { bucket: 'test-media', accessKeyId: 'media-key', secretAccessKey: 'media-secret' },
+      transfer: {
+        bucket: 'test-transfer',
+        accessKeyId: 'transfer-key',
+        secretAccessKey: 'transfer-secret',
+      },
+      getUrlTtlSeconds: 120,
+      putUrlTtlSeconds: 90,
+    })
+    let storedBytes: Uint8Array | undefined
+    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementation(async (command) => {
+      if (command instanceof PutObjectCommand) {
+        // This double unconditionally overwrites its object, like the deployed Garage version.
+        if (!(command.input.Body instanceof Uint8Array)) throw new Error('Expected object bytes')
+        storedBytes = command.input.Body.slice()
+        return {}
+      }
+      if (command instanceof HeadObjectCommand && storedBytes)
+        return {
+          ContentLength: storedBytes.length,
+          ContentType: 'audio/mpeg',
+          Metadata: { sha256: sha256Bytes(storedBytes) },
+        }
+      throw Object.assign(new Error('missing'), { name: 'NotFound' })
+    })
+    const bytes = new Uint8Array([1, 2, 3])
+    const input = {
+      bucketRole: 'media' as const,
+      objectKey: 'tts/import/audio.mp3',
+      mimeType: 'audio/mpeg' as const,
+      bytes,
+    }
+    try {
+      expect(await storage.putImmutable(input)).toMatchObject({ sha256: sha256Bytes(bytes) })
+      expect(await storage.putImmutable(input)).toMatchObject({ sha256: sha256Bytes(bytes) })
+      await expect(
+        storage.putImmutable({ ...input, bytes: new Uint8Array([4, 5, 6]) }),
+      ).rejects.toMatchObject({ category: 'conflict' })
+      expect(send.mock.calls.map(([command]) => command.constructor.name)).toEqual([
+        'HeadObjectCommand',
+        'PutObjectCommand',
+        'HeadObjectCommand',
+        'HeadObjectCommand',
+        'HeadObjectCommand',
+      ])
+      expect(storedBytes).toEqual(bytes)
+    } finally {
+      send.mockRestore()
+    }
   })
 
   it('signs path-style S3 URLs against the configured endpoint without bucket subdomains', async () => {

@@ -46,13 +46,18 @@ import {
   pickRandomWordbookCoverPresetKey,
   wordbookCoverPresetKeySchema,
 } from '@/modules/content/wordbook-cover-presets'
-import { type ObjectStorageProvider, sha256Bytes } from '@/modules/object-storage/provider'
+import {
+  ObjectStorageError,
+  type ObjectStorageProvider,
+  sha256Bytes,
+} from '@/modules/object-storage/provider'
 import { prepareMigrationAudio } from './audio'
-import type { MigrationTransaction as DbTransaction, MigrationDatabase } from './database'
+import { type MigrationDatabase, withMigrationImportSession } from './database'
 import { ContentMigrationError } from './failure'
 import { decideRevisionImport } from './fast-forward'
 import {
   type ContentMigrationAudioEntry,
+  type ContentMigrationManifest,
   type ContentMigrationPronunciationEntry,
   type ContentMigrationRevisionEntry,
   type LoadedContentMigrationPackage,
@@ -64,20 +69,30 @@ export type ContentMigrationImportInput = {
   package: LoadedContentMigrationPackage
   adminEmail: string
   storage: ObjectStorageProvider
-  /** Plans the whole import inside a transaction that is rolled back; writes no objects. */
+  /** Plans the groups in order, then rolls back the preview without writing objects. */
   dryRun?: boolean
   /**
-   * Only fills empty audio slots of revisions the target already holds with the same content;
-   * nothing else is inserted. Used when the target cannot reach its speech service.
+   * Updates audio only, using word readings and already-matching content revisions.
    */
   audioOnly?: boolean
   /** Lemmas whose content goes on top even though the target changed it. */
   forceWords?: string[]
 }
 
+type DbTransaction = MigrationDatabase
+
 type EntityCounts = { inserted: number; matched: number }
 type RevisionCounts = { inserted: number; updated: number; matched: number; skippedChanged: number }
 type RevisionOutcome = keyof RevisionCounts
+type AudioCounts = {
+  bound: number
+  filled: number
+  replaced: number
+  unchanged: number
+  sourceChanged: number
+  assetsReused: number
+  objectsWritten: number
+}
 
 export type ContentMigrationImportReport = {
   dryRun: boolean
@@ -105,22 +120,18 @@ export type ContentMigrationImportReport = {
   }>
   /** Every inserted revision enters review; those failing the submission checks stay drafts. */
   review: { inReview: number; keptDraft: string[] }
-  audio: {
-    bound: number
-    slotOccupied: number
-    sourceChanged: number
-    assetsReused: number
-    objectsWritten: number
-  }
-  /** Queued audio work for the slots this import filled. */
+  audio: AudioCounts
+  wordbookAudio: Array<{ wordbookCode: string | null } & AudioCounts>
+  /** Queued audio work for the slots this import updated. */
   queuedAudio: { cancelledItems: number; closedJobs: number; leftRunning: number }
   ttsImportJobId: string | null
+  ttsImportJobIds: string[]
   conflicts: string[]
 }
 
 class DryRunRollback extends Error {}
 
-const MIGRATED_AUDIO_MESSAGE = '已由内容迁移补齐音频'
+const MIGRATED_AUDIO_MESSAGE = '已由内容迁移更新音频'
 // Keep statement parameter counts and the pending child rows bounded, even for large packages.
 const ROW_BATCH_SIZE = 500
 const REVISION_BATCH_SIZE = 100
@@ -161,18 +172,11 @@ async function resolveAdmin(
   return { id: admin.id, email: admin.email }
 }
 
-export async function importContentMigrationPackage(
-  input: ContentMigrationImportInput,
-): Promise<ContentMigrationImportReport> {
+function emptyReport(input: ContentMigrationImportInput): ContentMigrationImportReport {
   const { manifest } = input.package
-  const db = input.database
-  const admin = await resolveAdmin(db, input.adminEmail)
-  const dryRun = input.dryRun ?? false
-  const audioOnly = input.audioOnly ?? false
-  const insertMissing = !audioOnly
-  const report: ContentMigrationImportReport = {
-    dryRun,
-    audioOnly,
+  return {
+    dryRun: input.dryRun ?? false,
+    audioOnly: input.audioOnly ?? false,
     sourceEnvironment: manifest.sourceEnvironment,
     manifestSha256: input.package.manifestSha256,
     learningPurposes: counts(),
@@ -184,289 +188,498 @@ export async function importContentMigrationPackage(
     wordbookRevisions: [],
     changedInTarget: [],
     review: { inReview: 0, keptDraft: [] },
-    audio: { bound: 0, slotOccupied: 0, sourceChanged: 0, assetsReused: 0, objectsWritten: 0 },
+    audio: {
+      bound: 0,
+      filled: 0,
+      replaced: 0,
+      unchanged: 0,
+      sourceChanged: 0,
+      assetsReused: 0,
+      objectsWritten: 0,
+    },
+    wordbookAudio: [],
     queuedAudio: { cancelledItems: 0, closedJobs: 0, leftRunning: 0 },
     ttsImportJobId: null,
+    ttsImportJobIds: [],
     conflicts: [],
   }
-  const lemmas = new Map(manifest.words.map((word) => [word.id, word.normalizedLemma]))
-  const lemmaOf = (wordId: string) => lemmas.get(wordId) ?? wordId
+}
+
+type RecordImportResult = (update: (report: ContentMigrationImportReport) => void) => void
+
+function createGroupReport(input: ContentMigrationImportInput, reported: ReadonlySet<object>) {
+  const report = emptyReport(input)
+  const firstOccurrences = emptyReport(input)
+  const entries = new Set<object>()
+  return {
+    report,
+    firstOccurrences,
+    entries,
+    recordEntry(entry: object): RecordImportResult {
+      // Grouping keeps the original manifest entry objects, including entries with reused IDs.
+      const first = !reported.has(entry) && !entries.has(entry)
+      entries.add(entry)
+      return (update) => {
+        update(report)
+        if (first) update(firstOccurrences)
+      }
+    },
+  }
+}
+
+export async function importContentMigrationPackage(
+  input: ContentMigrationImportInput,
+): Promise<ContentMigrationImportReport> {
+  const { manifest } = input.package
+  const report = emptyReport(input)
   const forcedLemmas = new Set((input.forceWords ?? []).map((word) => word.trim().toLowerCase()))
-  if (forcedLemmas.size > 0 && audioOnly)
+  if (forcedLemmas.size > 0 && report.audioOnly)
     throw new ContentMigrationError('--force-word 不能与 --audio-only 同时使用')
-  const unknownForced = [...forcedLemmas].filter((word) => ![...lemmas.values()].includes(word))
+  const lemmas = new Set(manifest.words.map((word) => word.normalizedLemma))
+  const unknownForced = [...forcedLemmas].filter((word) => !lemmas.has(word))
   if (unknownForced.length > 0)
     throw new ContentMigrationError(`迁移包中没有这些词条：${unknownForced.join(', ')}`)
-  const tallyRevision = createRevisionTally(input.package.manifest, report)
 
-  try {
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('contexta.content-migration'))`)
-
-      const purposeMap = new Map<string, string>()
-      for (const purpose of manifest.learningPurposes) {
-        const [existing] = await tx
-          .select({ id: learningPurposes.id })
-          .from(learningPurposes)
-          .where(
-            or(
-              eq(learningPurposes.id, purpose.id),
-              eq(learningPurposes.code, purpose.code),
-              eq(learningPurposes.normalizedName, purpose.normalizedName),
-            ),
-          )
-          .orderBy(sql`${learningPurposes.id} = ${purpose.id} desc`)
-          .limit(1)
-        if (existing) {
-          purposeMap.set(purpose.id, existing.id)
-          report.learningPurposes.matched += 1
-          continue
-        }
-        if (!insertMissing) continue
-        await tx.insert(learningPurposes).values(toInsertValues(learningPurposes, purpose))
-        purposeMap.set(purpose.id, purpose.id)
-        report.learningPurposes.inserted += 1
-      }
-
-      const themeMap = new Map<string, string>()
-      const scopeMap = new Map<string, string>()
-      for (const theme of manifest.contentThemes) {
-        const [existing] = await tx
-          .select({ id: contentThemes.id })
-          .from(contentThemes)
-          .where(eq(contentThemes.id, theme.id))
-        if (!existing) {
-          // Names are unique across all themes; lock like every other theme-name writer.
-          const collision = await lockThemeName(tx, theme.normalizedName)
-          if (collision)
-            throw new ContentMigrationError(
-              'Same-name theme has a different identity; resolve the ownership before importing',
-            )
-          if (!insertMissing) continue
-          await tx
-            .insert(contentThemes)
-            .values(toInsertValues(contentThemes, theme, { createdByAdminUserId: admin.id }))
-        }
-        themeMap.set(theme.id, theme.id)
-      }
-      for (const scope of manifest.contentThemeScopeRevisions) {
-        const themeId = themeMap.get(scope.themeId)
-        if (!themeId) {
-          if (insertMissing) throw new ContentMigrationError('Package is missing scope theme')
-          continue
-        }
-        const [existing] = await tx
-          .select()
-          .from(contentThemeScopeRevisions)
-          .where(eq(contentThemeScopeRevisions.id, scope.id))
-        if (
-          existing &&
-          (existing.themeId !== themeId ||
-            JSON.stringify(existing.scenes) !== JSON.stringify(scope.scenes) ||
-            existing.revisionNumber !== scope.revisionNumber ||
-            existing.description !== (scope.description ?? null))
-        )
-          throw new ContentMigrationError('Frozen theme scope conflicts with target')
-        if (!existing) {
-          if (!insertMissing) continue
-          await tx.insert(contentThemeScopeRevisions).values(
-            toInsertValues(contentThemeScopeRevisions, scope, {
-              themeId,
-              createdByAdminUserId: admin.id,
-            }),
-          )
-        }
-        scopeMap.set(scope.id, scope.id)
-      }
-      const wordMap = new Map<string, string>()
-      const wordsById = new Map<string, { id: string; normalizedLemma: string }>()
-      const wordsByLemma = new Map<string, { id: string; normalizedLemma: string }>()
-      for (const batch of batches(manifest.words)) {
-        const existing = await tx
-          .select({ id: words.id, normalizedLemma: words.normalizedLemma })
-          .from(words)
-          .where(
-            or(
-              inArray(
-                words.id,
-                batch.map((word) => word.id),
-              ),
-              inArray(
-                words.normalizedLemma,
-                batch.map((word) => word.normalizedLemma),
-              ),
-            ),
-          )
-        for (const word of existing) {
-          wordsById.set(word.id, word)
-          wordsByLemma.set(word.normalizedLemma, word)
-        }
-      }
-      const newWords: Array<typeof words.$inferInsert> = []
-      for (const word of manifest.words) {
-        const existing = wordsById.get(word.id) ?? wordsByLemma.get(word.normalizedLemma)
-        if (existing) {
-          wordMap.set(word.id, existing.id)
-          report.words.matched += 1
-          continue
-        }
-        if (!insertMissing) continue
-        newWords.push(toInsertValues(words, word, { createdByAdminUserId: admin.id }))
-        wordsById.set(word.id, word)
-        wordsByLemma.set(word.normalizedLemma, word)
-        wordMap.set(word.id, word.id)
-        report.words.inserted += 1
-      }
-      await writeBatches(newWords, (batch) => tx.insert(words).values(batch))
-
-      if (insertMissing) {
-        await importWordbooks(tx, input, { admin, report, purposeMap, themeMap, wordMap })
-      }
-
-      const audio = createAudioImporter({ tx, input, admin, report })
-      let revisionBatch = createRevisionBatch(tx, report)
-      const scopes = new Set<string>()
-      const pendingAudio: Array<{
-        revisionId: string
-        lemma: string
-        entry: ContentMigrationRevisionEntry
-      }> = []
-      const flush = async () => {
-        await revisionBatch.finish()
-        for (const { revisionId, lemma, entry } of pendingAudio) {
-          for (const audioEntry of entry.audio) {
-            if (!pronunciationAccent(audioEntry.binding.slotKey))
-              await audio.bind(revisionId, lemma, audioEntry)
-          }
-        }
-        revisionBatch = createRevisionBatch(tx, report)
-        pendingAudio.length = 0
-        scopes.clear()
-      }
-      for (const entry of manifest.revisions) {
-        const wordId = wordMap.get(entry.revision.wordId)
-        const purposeId = purposeMap.get(entry.revision.purposeId)
-        const themeId = themeMap.get(entry.revision.themeId)
-        const themeScopeRevisionId = scopeMap.get(entry.revision.themeScopeRevisionId)
-        const lemma = lemmaOf(entry.revision.wordId)
-        if (!wordId || !purposeId || !themeId || !themeScopeRevisionId) {
-          if (insertMissing)
-            throw new ContentMigrationError(`迁移包缺少版本的词条、学习用途或主题：${lemma}`)
-          report.conflicts.push(`${lemma}：目标环境没有对应的词条、用途或主题，已跳过音频`)
-          continue
-        }
-        const scope = `${wordId}:${purposeId}:${themeId}`
-        // A second entry in the same content line must see the first entry fully imported and
-        // checked. In particular, do not retroactively mark its predecessor 'not latest'.
-        if (scopes.has(scope) || scopes.size >= REVISION_BATCH_SIZE) await flush()
-        scopes.add(scope)
-        const { revisionId, outcome } = await importRevision(tx, entry, revisionBatch, {
-          themeId,
-          themeScopeRevisionId,
-          wordId,
-          purposeId,
-          lemma,
-          adminId: admin.id,
-          insertMissing,
-          forced: forcedLemmas.has(lemma),
-          report,
-        })
-        if (outcome) tallyRevision(entry, outcome)
-        if (!revisionId) continue
-        pendingAudio.push({ revisionId, lemma, entry })
-      }
-      await flush()
-      const currentPronunciations = new Map<string, ContentMigrationPronunciationEntry>()
-      for (const pronunciation of manifest.pronunciations ?? []) {
-        const { wordId, accent } = pronunciation.binding
-        const key =
-          pronunciation.binding.phonetic === undefined
-            ? 'default'
-            : readingKey(pronunciation.binding.phonetic)
-        currentPronunciations.set(`${wordId}:${accent}:${key}`, pronunciation)
-      }
-      const packagedPronunciations = new Set(
-        (manifest.pronunciations ?? []).map(({ binding }) => `${binding.wordId}:${binding.accent}`),
-      )
-      for (const { revision, audio: entries } of manifest.revisions) {
-        for (const { binding, asset } of entries) {
-          const accent = pronunciationAccent(binding.slotKey)
-          if (
-            !accent ||
-            binding.status !== 'active' ||
-            binding.sourceTextHash !== stableGenerationHash(lemmaOf(revision.wordId))
-          )
-            continue
-          const slot = `${revision.wordId}:${accent}`
-          if (packagedPronunciations.has(slot)) continue
-          const key = `${slot}:default`
-          const previous = currentPronunciations.get(key)?.binding
-          const order = `${binding.createdAt ?? ''}:${binding.id}`
-          if (!previous || order > `${previous.createdAt ?? ''}:${previous.id}`) {
-            currentPronunciations.set(key, {
-              binding: { ...binding, wordId: revision.wordId, accent },
-              asset,
-            })
-          }
-        }
-      }
-      const pronunciationImports = [...currentPronunciations.values()]
-        .flatMap((entry) => {
-          const wordId = wordMap.get(entry.binding.wordId)
-          return wordId ? [{ wordId, entry }] : []
-        })
-        .sort((left, right) => left.wordId.localeCompare(right.wordId))
-      const defaults = await loadDefaultPronunciations(
-        [
-          ...new Set(
-            pronunciationImports.flatMap(({ wordId, entry }) =>
-              entry.binding.phonetic === undefined ? [wordId] : [],
-            ),
-          ),
-        ],
-        tx,
-      )
-      for (const { wordId, entry } of pronunciationImports) {
-        const reading =
-          entry.binding.phonetic === undefined
-            ? pronunciationReading(defaults.get(wordId), entry.binding.accent)
-            : readingFacts(entry.binding.phonetic)
-        await audio.bindPronunciation(wordId, entry, reading)
-      }
-      await audio.finish()
-
-      await tx.insert(auditLogs).values({
+  return withMigrationImportSession(input.database, async ({ database, transaction }) => {
+    const admin = await resolveAdmin(database, input.adminEmail)
+    const importId = randomUUID()
+    const groups = groupImportManifest(manifest)
+    const reported = new Set<object>()
+    const auditSummary = async (status: 'succeeded' | 'failed', failedWordbook?: string | null) => {
+      await database.insert(auditLogs).values({
         actorAdminUserId: admin.id,
         action: 'content.migration_imported',
         targetType: 'content_migration',
-        targetId: randomUUID(),
+        targetId: importId,
         metadata: {
-          sourceEnvironment: manifest.sourceEnvironment,
+          ...report,
           exportedAt: manifest.exportedAt,
-          manifestSha256: input.package.manifestSha256,
-          audioOnly,
-          ttsImportJobId: report.ttsImportJobId,
-          learningPurposes: report.learningPurposes,
-          words: report.words,
-          wordbooks: report.wordbooks,
-          wordbookWords: report.wordbookWords,
-          matching: report.matching,
-          revisions: report.revisions,
-          wordbookRevisions: report.wordbookRevisions,
-          changedInTarget: report.changedInTarget,
           forceWords: [...forcedLemmas],
-          review: report.review,
-          audio: report.audio,
-          queuedAudio: report.queuedAudio,
-          conflicts: report.conflicts,
+          status,
+          ...(status === 'failed' ? { failedWordbook } : {}),
         },
       })
-      if (dryRun) throw new DryRunRollback()
-    })
-  } catch (error) {
-    if (!(error instanceof DryRunRollback)) throw error
+    }
+    const runGroup = async (tx: DbTransaction, group: (typeof groups)[number]) => {
+      const scopedInput = { ...input, package: { ...input.package, manifest: group.manifest } }
+      const result = createGroupReport(scopedInput, reported)
+      await importGroup(tx, scopedInput, admin, result, forcedLemmas)
+      if (!report.dryRun) {
+        await tx.insert(auditLogs).values({
+          actorAdminUserId: admin.id,
+          action: 'content.migration_wordbook_imported',
+          targetType: 'content_migration',
+          targetId: importId,
+          metadata: { ...result.report, wordbookCode: group.wordbookCode },
+        })
+      }
+      return result
+    }
+    if (report.dryRun) {
+      try {
+        await transaction(async (tx) => {
+          for (const group of groups)
+            mergeGroupReport(report, group.wordbookCode, await runGroup(tx, group), reported)
+          throw new DryRunRollback()
+        })
+      } catch (error) {
+        if (!(error instanceof DryRunRollback)) throw error
+      }
+      return report
+    }
+    for (const group of groups) {
+      try {
+        const result = await transaction((tx) => runGroup(tx, group))
+        mergeGroupReport(report, group.wordbookCode, result, reported)
+      } catch (error) {
+        if (report.wordbookAudio.length > 0) await auditSummary('failed', group.wordbookCode)
+        throw error
+      }
+    }
+    await auditSummary('succeeded')
+    return report
+  })
+}
+
+function mergeGroupReport(
+  total: ContentMigrationImportReport,
+  wordbookCode: string | null,
+  result: ReturnType<typeof createGroupReport>,
+  reported: Set<object>,
+) {
+  const { report: group, firstOccurrences, entries } = result
+  for (const entry of entries) reported.add(entry)
+  function add<K extends string>(target: Record<K, number>, source: Record<K, number>) {
+    for (const key in target) target[key] += source[key]
   }
-  return report
+  add(total.learningPurposes, firstOccurrences.learningPurposes)
+  add(total.words, firstOccurrences.words)
+  add(total.revisions, firstOccurrences.revisions)
+  add(total.audio, firstOccurrences.audio)
+  add(total.wordbooks, group.wordbooks)
+  add(total.wordbookWords, group.wordbookWords)
+  add(total.queuedAudio, group.queuedAudio)
+  if (Object.values(group.revisions).some((count) => count > 0))
+    total.wordbookRevisions.push({ wordbookCode, ...group.revisions })
+  total.wordbookAudio.push({ wordbookCode, ...group.audio })
+  total.review.inReview += firstOccurrences.review.inReview
+  total.review.keptDraft.push(...firstOccurrences.review.keptDraft)
+  total.changedInTarget.push(...firstOccurrences.changedInTarget)
+  total.conflicts.push(...firstOccurrences.conflicts)
+  if (group.ttsImportJobId) {
+    total.ttsImportJobId ??= group.ttsImportJobId
+    total.ttsImportJobIds.push(...group.ttsImportJobIds)
+  }
+}
+
+/** A legacy revision clip belongs to the word too. Resolve it once across all groups. */
+function packagePronunciations(manifest: ContentMigrationManifest) {
+  const lemmas = new Map(manifest.words.map((word) => [word.id, word.normalizedLemma]))
+  const currentPronunciations = new Map<string, ContentMigrationPronunciationEntry>()
+  for (const pronunciation of manifest.pronunciations ?? []) {
+    const { wordId, accent } = pronunciation.binding
+    const key =
+      pronunciation.binding.phonetic === undefined
+        ? 'default'
+        : readingKey(pronunciation.binding.phonetic)
+    currentPronunciations.set(`${wordId}:${accent}:${key}`, pronunciation)
+  }
+  const packagedPronunciations = new Set(
+    (manifest.pronunciations ?? []).map(({ binding }) => `${binding.wordId}:${binding.accent}`),
+  )
+  for (const { revision, audio: entries } of manifest.revisions) {
+    for (const { binding, asset } of entries) {
+      const accent = pronunciationAccent(binding.slotKey)
+      if (
+        !accent ||
+        binding.status !== 'active' ||
+        binding.sourceTextHash !==
+          stableGenerationHash(lemmas.get(revision.wordId) ?? revision.wordId)
+      )
+        continue
+      const slot = `${revision.wordId}:${accent}`
+      if (packagedPronunciations.has(slot)) continue
+      const key = `${slot}:default`
+      const previous = currentPronunciations.get(key)?.binding
+      const order = `${binding.createdAt ?? ''}:${binding.id}`
+      if (!previous || order > `${previous.createdAt ?? ''}:${previous.id}`) {
+        currentPronunciations.set(key, {
+          binding: { ...binding, wordId: revision.wordId, accent },
+          asset,
+        })
+      }
+    }
+  }
+  return [...currentPronunciations.values()]
+}
+
+function groupImportManifest(manifest: ContentMigrationManifest) {
+  const pronunciations = packagePronunciations(manifest)
+  const coveredWords = new Set<string>()
+  const coveredRevisions = new Set<ContentMigrationRevisionEntry>()
+  const coveredPurposes = new Set<string>()
+  const coveredThemes = new Set<string>()
+  const coveredScopes = new Set<string>()
+
+  const groups = manifest.wordbooks.map((book) => {
+    const wordbookWords = manifest.wordbookWords.filter((item) => item.wordbookId === book.id)
+    const wordIds = new Set(wordbookWords.map((item) => item.wordId))
+    const revisions = manifest.revisions.filter(
+      ({ revision }) =>
+        wordIds.has(revision.wordId) &&
+        revision.purposeId === book.purposeId &&
+        revision.themeId === book.themeId,
+    )
+    const scopeIds = new Set(revisions.map(({ revision }) => revision.themeScopeRevisionId))
+    for (const id of wordIds) coveredWords.add(id)
+    for (const entry of revisions) coveredRevisions.add(entry)
+    for (const id of scopeIds) coveredScopes.add(id)
+    coveredPurposes.add(book.purposeId)
+    coveredThemes.add(book.themeId)
+    return {
+      wordbookCode: book.code as string | null,
+      manifest: {
+        ...manifest,
+        wordbooks: [book],
+        wordbookWords,
+        words: manifest.words.filter((word) => wordIds.has(word.id)),
+        learningPurposes: manifest.learningPurposes.filter(
+          (purpose) => purpose.id === book.purposeId,
+        ),
+        contentThemes: manifest.contentThemes.filter((theme) => theme.id === book.themeId),
+        contentThemeScopeRevisions: manifest.contentThemeScopeRevisions.filter((scope) =>
+          scopeIds.has(scope.id),
+        ),
+        revisions,
+        pronunciations: pronunciations.filter(({ binding }) => wordIds.has(binding.wordId)),
+      },
+    }
+  })
+  const revisions = manifest.revisions.filter((entry) => !coveredRevisions.has(entry))
+  const wordIds = new Set(revisions.map(({ revision }) => revision.wordId))
+  const purposeIds = new Set(revisions.map(({ revision }) => revision.purposeId))
+  const themeIds = new Set(revisions.map(({ revision }) => revision.themeId))
+  const scopeIds = new Set(revisions.map(({ revision }) => revision.themeScopeRevisionId))
+  const standalone = {
+    ...manifest,
+    wordbooks: [],
+    wordbookWords: [],
+    revisions,
+    words: manifest.words.filter((word) => wordIds.has(word.id) || !coveredWords.has(word.id)),
+    learningPurposes: manifest.learningPurposes.filter(
+      (purpose) => purposeIds.has(purpose.id) || !coveredPurposes.has(purpose.id),
+    ),
+    contentThemes: manifest.contentThemes.filter(
+      (theme) => themeIds.has(theme.id) || !coveredThemes.has(theme.id),
+    ),
+    contentThemeScopeRevisions: manifest.contentThemeScopeRevisions.filter(
+      (scope) => scopeIds.has(scope.id) || !coveredScopes.has(scope.id),
+    ),
+    pronunciations: pronunciations.filter(
+      ({ binding }) => wordIds.has(binding.wordId) || !coveredWords.has(binding.wordId),
+    ),
+  }
+  if (
+    standalone.words.length ||
+    standalone.learningPurposes.length ||
+    standalone.contentThemes.length ||
+    standalone.contentThemeScopeRevisions.length ||
+    revisions.length
+  ) {
+    // A scope can belong to a theme already imported by a book with no revision in this group.
+    const themes = new Set(standalone.contentThemeScopeRevisions.map((scope) => scope.themeId))
+    standalone.contentThemes = manifest.contentThemes.filter(
+      (theme) => themes.has(theme.id) || themeIds.has(theme.id) || !coveredThemes.has(theme.id),
+    )
+    groups.push({ wordbookCode: null, manifest: standalone })
+  }
+  return groups
+}
+
+async function importGroup(
+  tx: DbTransaction,
+  input: ContentMigrationImportInput,
+  admin: Awaited<ReturnType<typeof resolveAdmin>>,
+  { report, recordEntry }: ReturnType<typeof createGroupReport>,
+  forcedLemmas: ReadonlySet<string>,
+) {
+  const { manifest } = input.package
+  const insertMissing = !report.audioOnly
+  const lemmas = new Map(manifest.words.map((word) => [word.id, word.normalizedLemma]))
+  const lemmaOf = (wordId: string) => lemmas.get(wordId) ?? wordId
+  const purposeMap = new Map<string, string>()
+  for (const purpose of manifest.learningPurposes) {
+    const record = recordEntry(purpose)
+    const [existing] = await tx
+      .select({ id: learningPurposes.id })
+      .from(learningPurposes)
+      .where(
+        or(
+          eq(learningPurposes.id, purpose.id),
+          eq(learningPurposes.code, purpose.code),
+          eq(learningPurposes.normalizedName, purpose.normalizedName),
+        ),
+      )
+      .orderBy(sql`${learningPurposes.id} = ${purpose.id} desc`)
+      .limit(1)
+    if (existing) {
+      purposeMap.set(purpose.id, existing.id)
+      record((result) => {
+        result.learningPurposes.matched += 1
+      })
+      continue
+    }
+    if (!insertMissing) continue
+    await tx.insert(learningPurposes).values(toInsertValues(learningPurposes, purpose))
+    purposeMap.set(purpose.id, purpose.id)
+    record((result) => {
+      result.learningPurposes.inserted += 1
+    })
+  }
+
+  const themeMap = new Map<string, string>()
+  const scopeMap = new Map<string, string>()
+  for (const theme of manifest.contentThemes) {
+    const [existing] = await tx
+      .select({ id: contentThemes.id })
+      .from(contentThemes)
+      .where(eq(contentThemes.id, theme.id))
+    if (!existing) {
+      // Names are unique across all themes; lock like every other theme-name writer.
+      const collision = await lockThemeName(tx, theme.normalizedName)
+      if (collision)
+        throw new ContentMigrationError(
+          'Same-name theme has a different identity; resolve the ownership before importing',
+        )
+      if (!insertMissing) continue
+      await tx
+        .insert(contentThemes)
+        .values(toInsertValues(contentThemes, theme, { createdByAdminUserId: admin.id }))
+    }
+    themeMap.set(theme.id, theme.id)
+  }
+  for (const scope of manifest.contentThemeScopeRevisions) {
+    const themeId = themeMap.get(scope.themeId)
+    if (!themeId) {
+      if (insertMissing) throw new ContentMigrationError('Package is missing scope theme')
+      continue
+    }
+    const [existing] = await tx
+      .select()
+      .from(contentThemeScopeRevisions)
+      .where(eq(contentThemeScopeRevisions.id, scope.id))
+    if (
+      existing &&
+      (existing.themeId !== themeId ||
+        JSON.stringify(existing.scenes) !== JSON.stringify(scope.scenes) ||
+        existing.revisionNumber !== scope.revisionNumber ||
+        existing.description !== (scope.description ?? null))
+    )
+      throw new ContentMigrationError('Frozen theme scope conflicts with target')
+    if (!existing) {
+      if (!insertMissing) continue
+      await tx.insert(contentThemeScopeRevisions).values(
+        toInsertValues(contentThemeScopeRevisions, scope, {
+          themeId,
+          createdByAdminUserId: admin.id,
+        }),
+      )
+    }
+    scopeMap.set(scope.id, scope.id)
+  }
+  const wordMap = new Map<string, string>()
+  const wordsById = new Map<string, { id: string; normalizedLemma: string }>()
+  const wordsByLemma = new Map<string, { id: string; normalizedLemma: string }>()
+  for (const batch of batches(manifest.words)) {
+    const existing = await tx
+      .select({ id: words.id, normalizedLemma: words.normalizedLemma })
+      .from(words)
+      .where(
+        or(
+          inArray(
+            words.id,
+            batch.map((word) => word.id),
+          ),
+          inArray(
+            words.normalizedLemma,
+            batch.map((word) => word.normalizedLemma),
+          ),
+        ),
+      )
+    for (const word of existing) {
+      wordsById.set(word.id, word)
+      wordsByLemma.set(word.normalizedLemma, word)
+    }
+  }
+  const newWords: Array<typeof words.$inferInsert> = []
+  for (const word of manifest.words) {
+    const record = recordEntry(word)
+    const existing = wordsById.get(word.id) ?? wordsByLemma.get(word.normalizedLemma)
+    if (existing) {
+      wordMap.set(word.id, existing.id)
+      record((result) => {
+        result.words.matched += 1
+      })
+      continue
+    }
+    if (!insertMissing) continue
+    newWords.push(toInsertValues(words, word, { createdByAdminUserId: admin.id }))
+    wordsById.set(word.id, word)
+    wordsByLemma.set(word.normalizedLemma, word)
+    wordMap.set(word.id, word.id)
+    record((result) => {
+      result.words.inserted += 1
+    })
+  }
+  await writeBatches(newWords, (batch) => tx.insert(words).values(batch))
+
+  if (insertMissing) {
+    await importWordbooks(tx, input, { admin, report, recordEntry, purposeMap, themeMap, wordMap })
+  }
+
+  const audio = createAudioImporter({ tx, input, admin, report, recordEntry })
+  let revisionBatch = createRevisionBatch(tx)
+  const scopes = new Set<string>()
+  const pendingAudio: Array<{
+    revisionId: string
+    lemma: string
+    entry: ContentMigrationRevisionEntry
+  }> = []
+  const flush = async () => {
+    await revisionBatch.finish()
+    for (const { revisionId, lemma, entry } of pendingAudio) {
+      for (const audioEntry of entry.audio) {
+        if (!pronunciationAccent(audioEntry.binding.slotKey))
+          await audio.bind(revisionId, lemma, audioEntry)
+      }
+    }
+    revisionBatch = createRevisionBatch(tx)
+    pendingAudio.length = 0
+    scopes.clear()
+  }
+  for (const entry of manifest.revisions) {
+    const record = recordEntry(entry)
+    const wordId = wordMap.get(entry.revision.wordId)
+    const purposeId = purposeMap.get(entry.revision.purposeId)
+    const themeId = themeMap.get(entry.revision.themeId)
+    const themeScopeRevisionId = scopeMap.get(entry.revision.themeScopeRevisionId)
+    const lemma = lemmaOf(entry.revision.wordId)
+    if (!wordId || !purposeId || !themeId || !themeScopeRevisionId) {
+      if (insertMissing)
+        throw new ContentMigrationError(`迁移包缺少版本的词条、学习用途或主题：${lemma}`)
+      record((result) => {
+        result.conflicts.push(`${lemma}：目标环境没有对应的词条、用途或主题，已跳过音频`)
+      })
+      continue
+    }
+    const scope = `${wordId}:${purposeId}:${themeId}`
+    // A second entry in the same content line must see the first entry fully imported and
+    // checked. In particular, do not retroactively mark its predecessor 'not latest'.
+    if (scopes.has(scope) || scopes.size >= REVISION_BATCH_SIZE) await flush()
+    scopes.add(scope)
+    const { revisionId, outcome } = await importRevision(tx, entry, revisionBatch, {
+      themeId,
+      themeScopeRevisionId,
+      wordId,
+      purposeId,
+      lemma,
+      adminId: admin.id,
+      insertMissing,
+      forced: forcedLemmas.has(lemma),
+      record,
+    })
+    if (outcome)
+      record((result) => {
+        result.revisions[outcome] += 1
+      })
+    if (!revisionId) continue
+    pendingAudio.push({ revisionId, lemma, entry })
+  }
+  await flush()
+  const pronunciationImports = (manifest.pronunciations ?? [])
+    .flatMap((entry) => {
+      const wordId = wordMap.get(entry.binding.wordId)
+      return wordId ? [{ wordId, entry }] : []
+    })
+    .sort((left, right) => left.wordId.localeCompare(right.wordId))
+  const defaults = await loadDefaultPronunciations(
+    [
+      ...new Set(
+        pronunciationImports.flatMap(({ wordId, entry }) =>
+          entry.binding.phonetic === undefined ? [wordId] : [],
+        ),
+      ),
+    ],
+    tx,
+  )
+  for (const { wordId, entry } of pronunciationImports) {
+    const reading =
+      entry.binding.phonetic === undefined
+        ? pronunciationReading(defaults.get(wordId), entry.binding.accent)
+        : readingFacts(entry.binding.phonetic)
+    await audio.bindPronunciation(wordId, entry, reading)
+  }
+  await audio.finish()
 }
 
 async function importWordbooks(
@@ -475,13 +688,14 @@ async function importWordbooks(
   context: {
     admin: { id: string }
     report: ContentMigrationImportReport
+    recordEntry: ReturnType<typeof createGroupReport>['recordEntry']
     purposeMap: Map<string, string>
     themeMap: Map<string, string>
     wordMap: Map<string, string>
   },
 ): Promise<void> {
   const { manifest } = input.package
-  const { admin, report } = context
+  const { admin, report, recordEntry } = context
   const wordbookMap = new Map<string, string>()
   for (const book of manifest.wordbooks) {
     const themeId = context.themeMap.get(book.themeId)
@@ -496,7 +710,9 @@ async function importWordbooks(
       .limit(1)
     if (existing) {
       if (existing.purposeId !== purposeId || existing.themeId !== themeId) {
-        report.conflicts.push(`词本 ${book.code} 在目标环境属于其他学习用途，已跳过其成员`)
+        recordEntry(book)((result) => {
+          result.conflicts.push(`词本 ${book.code} 在目标环境属于其他学习用途，已跳过其成员`)
+        })
         continue
       }
       wordbookMap.set(book.id, existing.id)
@@ -600,43 +816,6 @@ async function importWordbooks(
   await writeBatches(newMembers, (batch) => tx.insert(wordbookWords).values(batch))
 }
 
-/** Counts each revision outcome overall and under every package wordbook holding its line. */
-function createRevisionTally(
-  manifest: LoadedContentMigrationPackage['manifest'],
-  report: ContentMigrationImportReport,
-) {
-  const books = new Map(manifest.wordbooks.map((book) => [book.id, book]))
-  const codesByLine = new Map<string, string[]>()
-  for (const membership of manifest.wordbookWords) {
-    const book = books.get(membership.wordbookId)
-    if (!book) continue
-    const line = `${membership.wordId}:${book.purposeId}:${book.themeId}`
-    codesByLine.set(line, [...(codesByLine.get(line) ?? []), book.code])
-  }
-  const byCode = new Map<string | null, ContentMigrationImportReport['wordbookRevisions'][number]>()
-  return (entry: ContentMigrationRevisionEntry, outcome: RevisionOutcome) => {
-    report.revisions[outcome] += 1
-    const { wordId, purposeId, themeId } = entry.revision
-    const codes = codesByLine.get(`${wordId}:${purposeId}:${themeId}`) ?? [null]
-    for (const code of new Set(codes)) {
-      let row = byCode.get(code)
-      if (!row) {
-        row = { wordbookCode: code, inserted: 0, updated: 0, matched: 0, skippedChanged: 0 }
-        byCode.set(code, row)
-        report.wordbookRevisions.push(row)
-        report.wordbookRevisions.sort((left, right) =>
-          left.wordbookCode === null
-            ? 1
-            : right.wordbookCode === null
-              ? -1
-              : left.wordbookCode.localeCompare(right.wordbookCode),
-        )
-      }
-      row[outcome] += 1
-    }
-  }
-}
-
 /**
  * Packages with line history import fast-forward only: the entry goes on top of the target's
  * latest revision of the line only when that revision is a state the source line went through,
@@ -657,7 +836,7 @@ async function importRevision(
     adminId: string
     insertMissing: boolean
     forced: boolean
-    report: ContentMigrationImportReport
+    record: RecordImportResult
   },
 ): Promise<{ revisionId: string | null; outcome: RevisionOutcome | null }> {
   const source = entry.revision
@@ -666,7 +845,7 @@ async function importRevision(
     eq(wordRevisions.purposeId, context.purposeId),
     eq(wordRevisions.themeId, context.themeId),
   )
-  if (!context.insertMissing || !entry.lineage) {
+  if (!entry.lineage) {
     const [same] = await tx
       .select({ id: wordRevisions.id })
       .from(wordRevisions)
@@ -681,10 +860,6 @@ async function importRevision(
       )
       .limit(1)
     if (same) return { revisionId: same.id, outcome: 'matched' }
-    if (!context.insertMissing) {
-      context.report.conflicts.push(`${context.lemma}：目标环境没有内容相同的版本，已跳过音频`)
-      return { revisionId: null, outcome: null }
-    }
   }
 
   // Lock the word so concurrent revision creation cannot take the same number or slip in
@@ -717,14 +892,28 @@ async function importRevision(
     })
     if (decision === 'match' && latest) return { revisionId: latest.id, outcome: 'matched' }
     if (decision === 'changed' && latest) {
-      context.report.changedInTarget.push({
-        lemma: context.lemma,
-        targetRevisionNumber: latest.revisionNumber,
-        sourceRevisionNumber: source.revisionNumber,
-        action: context.forced ? 'forced' : 'skipped',
+      context.record((result) => {
+        result.changedInTarget.push({
+          lemma: context.lemma,
+          targetRevisionNumber: latest.revisionNumber,
+          sourceRevisionNumber: source.revisionNumber,
+          action: context.forced ? 'forced' : 'skipped',
+        })
       })
-      if (!context.forced) return { revisionId: null, outcome: 'skippedChanged' }
+      if (!context.forced) {
+        if (!context.insertMissing)
+          context.record((result) => {
+            result.conflicts.push(`${context.lemma}：目标环境没有内容相同的版本，已跳过音频`)
+          })
+        return { revisionId: null, outcome: 'skippedChanged' }
+      }
     }
+  }
+  if (!context.insertMissing) {
+    context.record((result) => {
+      result.conflicts.push(`${context.lemma}：目标环境没有内容相同的版本，已跳过音频`)
+    })
+    return { revisionId: null, outcome: null }
   }
   const keepIds = !(await idExists(tx, wordRevisions, source.id))
   const newId = (id: string) => (keepIds ? id : randomUUID())
@@ -834,7 +1023,7 @@ async function importRevision(
       }),
     )
   }
-  batch.inserted.push({ id: revisionId, lemma: context.lemma })
+  batch.inserted.push({ id: revisionId, lemma: context.lemma, record: context.record })
   return { revisionId, outcome: latest ? 'updated' : 'inserted' }
 }
 
@@ -855,7 +1044,7 @@ async function editedInTarget(tx: DbTransaction, revisionId: string): Promise<bo
 }
 
 /** Child tables are written across revisions in FK order, then checked through the normal gate. */
-function createRevisionBatch(tx: DbTransaction, report: ContentMigrationImportReport) {
+function createRevisionBatch(tx: DbTransaction) {
   const rows = {
     modules: [] as Array<typeof revisionContentModules.$inferInsert>,
     senses: [] as Array<typeof wordSenses.$inferInsert>,
@@ -864,7 +1053,7 @@ function createRevisionBatch(tx: DbTransaction, report: ContentMigrationImportRe
     contexts: [] as Array<typeof wordRevisionContexts.$inferInsert>,
     questions: [] as Array<typeof questionRevisions.$inferInsert>,
     options: [] as Array<typeof questionOptions.$inferInsert>,
-    inserted: [] as Array<{ id: string; lemma: string }>,
+    inserted: [] as Array<{ id: string; lemma: string; record: RecordImportResult }>,
   }
   return {
     ...rows,
@@ -887,12 +1076,16 @@ function createRevisionBatch(tx: DbTransaction, report: ContentMigrationImportRe
       for (const row of rows.inserted) {
         const result = readiness.get(row.id)
         if (result?.ready) {
-          report.review.inReview += 1
+          row.record((report) => {
+            report.review.inReview += 1
+          })
         } else {
           draftIds.push(row.id)
-          report.review.keptDraft.push(
-            `${row.lemma}：${(result?.reasons ?? ['revision_not_found']).join(', ')}`,
-          )
+          row.record((report) => {
+            report.review.keptDraft.push(
+              `${row.lemma}：${(result?.reasons ?? ['revision_not_found']).join(', ')}`,
+            )
+          })
         }
       }
       const draft = { status: 'draft' as const, submittedByAdminUserId: null, submittedAt: null }
@@ -940,19 +1133,19 @@ async function targetSourceTextHash(
 }
 
 /**
- * Binds migrated audio to empty slots. Every bound slot is traceable through one completed
- * TTS import job per migration run, the same provenance the import package path records.
+ * Appends migrated audio bindings with provenance in a completed TTS import job per group.
  */
 function createAudioImporter(context: {
   tx: DbTransaction
   input: ContentMigrationImportInput
   admin: { id: string }
   report: ContentMigrationImportReport
+  recordEntry: ReturnType<typeof createGroupReport>['recordEntry']
 }) {
-  const { tx, input, admin, report } = context
+  const { tx, input, admin, report, recordEntry } = context
   let job: { id: string } | null = null
   let itemCount = 0
-  const filledSlots: Array<
+  const changedSlots: Array<
     ({ revisionId: string } | { wordId: string; readingKey: string }) & { slotInstanceKey: string }
   > = []
 
@@ -988,66 +1181,124 @@ function createAudioImporter(context: {
     })
     job = { id }
     report.ttsImportJobId = id
+    report.ttsImportJobIds.push(id)
     return id
   }
 
-  async function resolveAsset(
+  async function prepare(
     entry: Pick<ContentMigrationAudioEntry, 'asset'>,
-    importItemId: string,
     packageObjectKey = entry.asset.objectKey,
-  ): Promise<{ id: string; objectKey: string; sha256: string }> {
-    const prepared = prepareMigrationAudio(
-      entry.asset,
-      await input.package.readObject(packageObjectKey),
+  ) {
+    return prepareMigrationAudio(entry.asset, await input.package.readObject(packageObjectKey))
+  }
+
+  function unchanged(
+    current:
+      | {
+          binding: { status: string; sourceTextHash: string }
+          asset: { sha256: string; objectDeletedAt: Date | null }
+        }
+      | undefined,
+    sourceTextHash: string,
+    sha256: string,
+  ): boolean {
+    return (
+      current?.binding.status === 'active' &&
+      current.binding.sourceTextHash === sourceTextHash &&
+      !current.asset.objectDeletedAt &&
+      current.asset.sha256 === sha256
     )
+  }
+
+  async function resolveAsset(
+    prepared: Awaited<ReturnType<typeof prepare>>,
+    importItemId: string,
+    record: RecordImportResult,
+  ): Promise<{ id: string; objectKey: string; sha256: string }> {
     const source = prepared.asset
-    const [existing] = await tx
-      .select({ id: audioAssets.id, objectKey: audioAssets.objectKey, sha256: audioAssets.sha256 })
-      .from(audioAssets)
-      .where(
-        and(
-          eq(audioAssets.sha256, source.sha256),
-          eq(audioAssets.mimeType, source.mimeType),
-          isNull(audioAssets.objectDeletedAt),
-        ),
-      )
-      .limit(1)
+    const findAsset = () =>
+      tx
+        .select({
+          id: audioAssets.id,
+          objectKey: audioAssets.objectKey,
+          sha256: audioAssets.sha256,
+        })
+        .from(audioAssets)
+        .where(
+          and(
+            eq(audioAssets.sha256, source.sha256),
+            eq(audioAssets.mimeType, source.mimeType),
+            isNull(audioAssets.objectDeletedAt),
+          ),
+        )
+        .limit(1)
+    const [existing] = await findAsset()
     if (existing) {
-      report.audio.assetsReused += 1
+      record((result) => {
+        result.audio.assetsReused += 1
+      })
       return existing
     }
     if (!input.dryRun) {
-      const stored = await input.storage.putImmutable({
-        bucketRole: 'media',
-        objectKey: source.objectKey,
-        bytes: prepared.bytes,
-        mimeType: source.mimeType,
+      try {
+        const stored = await input.storage.putImmutable({
+          bucketRole: 'media',
+          objectKey: source.objectKey,
+          bytes: prepared.bytes,
+          mimeType: source.mimeType,
+        })
+        if (stored.sha256 !== source.sha256)
+          throw new ContentMigrationError(`音频写入校验失败：${source.objectKey}`)
+      } catch (error) {
+        if (error instanceof ObjectStorageError && error.category === 'conflict') {
+          throw new ContentMigrationError(`目标音频对象键已被不同的文件占用：${source.objectKey}`, {
+            cause: error,
+          })
+        }
+        throw error
+      }
+      record((result) => {
+        result.audio.objectsWritten += 1
       })
-      if (stored.sha256 !== source.sha256)
-        throw new ContentMigrationError(`音频写入校验失败：${source.objectKey}`)
-      report.audio.objectsWritten += 1
     }
     const id = (await idExists(tx, audioAssets, source.id)) ? randomUUID() : source.id
-    await tx.insert(audioAssets).values(
-      toInsertValues(audioAssets, source, {
-        id,
-        storageBackend: input.storage.adapterKey,
-        bucketRole: 'media',
-        sourceType: 'external_import',
-        sourceRefId: importItemId,
-        objectDeletedAt: null,
-      }),
-    )
-    return { id, objectKey: source.objectKey, sha256: source.sha256 }
+    const [inserted] = await tx
+      .insert(audioAssets)
+      .values(
+        toInsertValues(audioAssets, source, {
+          id,
+          storageBackend: input.storage.adapterKey,
+          bucketRole: 'media',
+          sourceType: 'external_import',
+          sourceRefId: importItemId,
+          objectDeletedAt: null,
+        }),
+      )
+      .onConflictDoNothing({
+        target: [audioAssets.sha256, audioAssets.mimeType],
+        where: isNull(audioAssets.objectDeletedAt),
+      })
+      .returning({
+        id: audioAssets.id,
+        objectKey: audioAssets.objectKey,
+        sha256: audioAssets.sha256,
+      })
+    if (inserted) return inserted
+    const [reused] = await findAsset()
+    if (!reused) throw new ContentMigrationError(`找不到已写入的音频资产：${source.objectKey}`)
+    record((result) => {
+      result.audio.assetsReused += 1
+    })
+    return reused
   }
 
   /**
-   * Queued audio jobs for the filled slots would only call the provider and then be refused,
+   * Queued audio jobs for the updated slots would only call the provider and then be refused,
    * so their pending and retryable failed items are cancelled. Jobs a Worker currently holds
-   * are left alone: their writes are rejected because the slot is already filled.
+   * cannot write against the superseded binding version.
    */
   async function cancelQueuedAudio(): Promise<void> {
-    if (filledSlots.length === 0) return
+    if (changedSlots.length === 0) return
     const retryableFailure = and(
       eq(ttsJobItems.status, 'failed'),
       eq(ttsJobItems.errorRetryable, true),
@@ -1060,7 +1311,7 @@ function createAudioImporter(context: {
         and(
           or(inArray(ttsJobItems.status, ['pending', 'running']), retryableFailure),
           or(
-            ...filledSlots.map((slot) =>
+            ...changedSlots.map((slot) =>
               and(
                 'wordId' in slot
                   ? and(
@@ -1077,8 +1328,10 @@ function createAudioImporter(context: {
     const pendingJobIds = [
       ...new Set(queued.filter((row) => row.jobStatus === 'pending').map((row) => row.jobId)),
     ].sort()
-    report.queuedAudio.leftRunning += queued.filter((row) => row.jobStatus !== 'pending').length
-    if (pendingJobIds.length === 0) return
+    if (pendingJobIds.length === 0) {
+      report.queuedAudio.leftRunning += queued.length
+      return
+    }
     // Holding the job rows keeps a Worker from claiming them while their items change.
     const lockedJobs = await tx
       .select({ id: ttsJobs.id })
@@ -1087,6 +1340,7 @@ function createAudioImporter(context: {
       .orderBy(ttsJobs.id)
       .for('update')
     const lockedIds = new Set(lockedJobs.map((row) => row.id))
+    report.queuedAudio.leftRunning += queued.filter((row) => !lockedIds.has(row.jobId)).length
     const itemIds = queued
       .filter((row) => row.jobStatus === 'pending' && lockedIds.has(row.jobId))
       .map((row) => row.itemId)
@@ -1137,28 +1391,44 @@ function createAudioImporter(context: {
 
   return {
     async bind(revisionId: string, lemma: string, entry: ContentMigrationAudioEntry) {
+      const record = recordEntry(entry)
+      // Share the target row lock with the audio Worker and content editor.
+      await tx
+        .select({ id: wordRevisions.id })
+        .from(wordRevisions)
+        .where(eq(wordRevisions.id, revisionId))
+        .for('update')
       const slots = await tx
         .select({
-          status: revisionAudioBindings.status,
-          bindingVersion: revisionAudioBindings.bindingVersion,
+          binding: revisionAudioBindings,
+          asset: { sha256: audioAssets.sha256, objectDeletedAt: audioAssets.objectDeletedAt },
         })
         .from(revisionAudioBindings)
+        .innerJoin(audioAssets, eq(audioAssets.id, revisionAudioBindings.audioAssetId))
         .where(
           and(
             eq(revisionAudioBindings.wordRevisionId, revisionId),
             eq(revisionAudioBindings.slotInstanceKey, entry.binding.slotInstanceKey),
           ),
         )
-      if (slots.some((slot) => slot.status === 'active' || slot.status === 'stale')) {
-        report.audio.slotOccupied += 1
-        return
-      }
+      const current = slots.find(
+        ({ binding }) => binding.status === 'active' || binding.status === 'stale',
+      )
       const expectedHash = await targetSourceTextHash(tx, revisionId, entry.binding)
       if (expectedHash !== entry.binding.sourceTextHash) {
-        report.audio.sourceChanged += 1
-        report.conflicts.push(
-          `${lemma} ${entry.binding.slotInstanceKey}：目标内容的朗读文本与音频不一致，已跳过`,
-        )
+        record((result) => {
+          result.audio.sourceChanged += 1
+          result.conflicts.push(
+            `${lemma} ${entry.binding.slotInstanceKey}：目标内容的朗读文本与音频不一致，已跳过`,
+          )
+        })
+        return
+      }
+      const prepared = await prepare(entry)
+      if (unchanged(current, expectedHash, prepared.asset.sha256)) {
+        record((result) => {
+          result.audio.unchanged += 1
+        })
         return
       }
       const jobId = await ensureJob()
@@ -1172,9 +1442,15 @@ function createAudioImporter(context: {
         sourceTextHash: entry.binding.sourceTextHash,
         status: 'running',
       })
-      const asset = await resolveAsset(entry, importItemId)
+      const asset = await resolveAsset(prepared, importItemId, record)
       const audioAssetId = asset.id
-      const bindingVersion = Math.max(0, ...slots.map((slot) => slot.bindingVersion)) + 1
+      const bindingVersion = Math.max(0, ...slots.map(({ binding }) => binding.bindingVersion)) + 1
+      if (current) {
+        await tx
+          .update(revisionAudioBindings)
+          .set({ status: 'superseded' })
+          .where(eq(revisionAudioBindings.id, current.binding.id))
+      }
       await tx.insert(revisionAudioBindings).values(
         toInsertValues(revisionAudioBindings, entry.binding, {
           id: randomUUID(),
@@ -1199,29 +1475,38 @@ function createAudioImporter(context: {
         })
         .where(eq(ttsImportItems.id, importItemId))
       itemCount += 1
-      report.audio.bound += 1
-      filledSlots.push({ revisionId, slotInstanceKey: entry.binding.slotInstanceKey })
+      record((result) => {
+        result.audio.bound += 1
+        result.audio[current && !current.asset.objectDeletedAt ? 'replaced' : 'filled'] += 1
+      })
+      changedSlots.push({ revisionId, slotInstanceKey: entry.binding.slotInstanceKey })
     },
     async bindPronunciation(
       wordId: string,
       entry: ContentMigrationPronunciationEntry,
       reading: ReturnType<typeof readingFacts>,
     ) {
+      const record = recordEntry(entry)
       const [word] = await lockPronunciationWords([wordId], tx)
       if (
         !word ||
         word.archivedAt ||
         stableGenerationHash(word.lemma) !== entry.binding.sourceTextHash
       ) {
-        report.audio.sourceChanged += 1
+        record((result) => {
+          result.audio.sourceChanged += 1
+        })
         return
       }
       const accent = entry.binding.accent
       const current = (await loadCurrentPronunciations([wordId], tx)).find(
         ({ binding }) => binding.accent === accent && binding.readingKey === reading.readingKey,
       )
-      if (current) {
-        report.audio.slotOccupied += 1
+      const prepared = await prepare(entry, entry.packageObjectKey)
+      if (unchanged(current, entry.binding.sourceTextHash, prepared.asset.sha256)) {
+        record((result) => {
+          result.audio.unchanged += 1
+        })
         return
       }
       const jobId = await ensureJob()
@@ -1238,8 +1523,8 @@ function createAudioImporter(context: {
         sourceTextHash,
         status: 'running',
       })
-      const asset = await resolveAsset(entry, importItemId, entry.packageObjectKey)
-      await appendWordPronunciation(tx, undefined, {
+      const asset = await resolveAsset(prepared, importItemId, record)
+      await appendWordPronunciation(tx, current?.binding, {
         wordId,
         accent,
         ...reading,
@@ -1260,8 +1545,11 @@ function createAudioImporter(context: {
         })
         .where(eq(ttsImportItems.id, importItemId))
       itemCount += 1
-      report.audio.bound += 1
-      filledSlots.push({ wordId, slotInstanceKey, readingKey: reading.readingKey })
+      record((result) => {
+        result.audio.bound += 1
+        result.audio[current && !current.asset.objectDeletedAt ? 'replaced' : 'filled'] += 1
+      })
+      changedSlots.push({ wordId, slotInstanceKey, readingKey: reading.readingKey })
     },
     async finish(): Promise<void> {
       await cancelQueuedAudio()

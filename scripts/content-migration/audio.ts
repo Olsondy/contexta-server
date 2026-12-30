@@ -25,22 +25,28 @@ export function prepareMigrationAudio<
   try {
     validateAudioMedia({ bytes, mimeType: 'audio/wav' })
     const encoded = encodeWavToMp3(bytes)
-    const media = validateAudioMedia({ bytes: encoded, mimeType: 'audio/mpeg' })
-    const sha256 = sha256Bytes(encoded)
-    return {
-      asset: {
-        ...asset,
-        objectKey: `tts/import/${sha256}.mp3`,
-        sha256,
-        mimeType: 'audio/mpeg',
-        byteSize: encoded.byteLength,
-        durationMs: media.durationMs,
-      },
-      bytes: encoded,
-      transcoded: true,
-    }
+    return migratedMp3(asset, encoded)
   } catch (error) {
     const code = error instanceof AudioMediaValidationError ? error.code : 'AUDIO_ENCODING_FAILED'
     throw new ContentMigrationError(`音频转码失败：${asset.objectKey} (${code})`)
+  }
+}
+
+export function migratedMp3<
+  T extends { objectKey: string; sha256: string; mimeType: string; byteSize: number },
+>(asset: T, bytes: Uint8Array) {
+  const media = validateAudioMedia({ bytes, mimeType: 'audio/mpeg' })
+  const sha256 = sha256Bytes(bytes)
+  return {
+    asset: {
+      ...asset,
+      objectKey: `tts/import/${sha256}.mp3`,
+      sha256,
+      mimeType: 'audio/mpeg' as const,
+      byteSize: bytes.byteLength,
+      durationMs: media.durationMs,
+    },
+    bytes,
+    transcoded: true,
   }
 }

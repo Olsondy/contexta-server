@@ -123,6 +123,24 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
     assertObjectKey(input.objectKey)
     const sha256 = sha256Bytes(input.bytes)
     const role = this.roles[input.bucketRole]
+    const matches = (object: ObjectStorageMetadata) =>
+      object.sha256 === sha256 &&
+      object.byteSize === input.bytes.byteLength &&
+      object.mimeType === input.mimeType
+    const reuse = (object: ObjectStorageMetadata) => {
+      if (matches(object)) return object
+      throw new ObjectStorageError({
+        message: 'Immutable object already exists with different metadata',
+        category: 'conflict',
+        retryable: false,
+      })
+    }
+    // Garage may ignore the PUT precondition. Check before ever sending bytes.
+    try {
+      return reuse(await this.getMetadata(input))
+    } catch (error) {
+      if (mapS3Error(error).category !== 'not_found') throw error
+    }
     try {
       await role.client.send(
         new PutObjectCommand({
@@ -138,22 +156,10 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
     } catch (error) {
       const mapped = mapS3Error(error)
       if (mapped.category !== 'conflict') throw mapped
-      const existing = await this.getMetadata(input)
-      if (
-        existing.sha256 !== sha256 ||
-        existing.byteSize !== input.bytes.byteLength ||
-        existing.mimeType !== input.mimeType
-      ) {
-        throw mapped
-      }
-      return existing
+      return reuse(await this.getMetadata(input))
     }
     const stored = await this.getMetadata(input)
-    if (
-      stored.sha256 !== sha256 ||
-      stored.byteSize !== input.bytes.byteLength ||
-      stored.mimeType !== input.mimeType
-    ) {
+    if (!matches(stored)) {
       throw new ObjectStorageError({
         message: 'Stored object failed post-write verification',
         category: 'integrity',

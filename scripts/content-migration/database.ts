@@ -1,6 +1,7 @@
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import * as schema from '@/db/schema'
+import { ContentMigrationError } from './failure'
 
 /**
  * The migration scripts open their own single connection instead of the application's
@@ -17,9 +18,52 @@ export function openMigrationDatabase(url: string): {
   database: MigrationDatabase
   close(): Promise<void>
 } {
-  const client = postgres(url, { max: 1, prepare: false })
+  const client = postgres(url, { max: 1, max_lifetime: null, prepare: false })
   return {
     database: drizzle(client, { schema }),
     close: () => client.end({ timeout: 5 }),
+  }
+}
+
+/** Keep the session lock and every group transaction on the same PostgreSQL connection. */
+export async function withMigrationImportSession<T>(
+  db: MigrationDatabase,
+  run: (session: {
+    database: MigrationDatabase
+    transaction: <R>(write: (tx: MigrationDatabase) => Promise<R>) => Promise<R>
+  }) => Promise<T>,
+): Promise<T> {
+  const connection = await db.$client.reserve()
+  const lockKey = 'contexta.content-migration'
+  try {
+    const [lock] = await connection<Array<{ acquired: boolean }>>`
+      select pg_try_advisory_lock(hashtext(${lockKey})) as acquired
+    `
+    if (!lock?.acquired) throw new ContentMigrationError('目标环境已有导入正在运行')
+    try {
+      // Drizzle uses the pool's type parsers. postgres-js does not expose options
+      // on its reserved client, even though it uses the same parsers internally.
+      const database = drizzle(Object.assign(connection, { options: db.$client.options }), {
+        schema,
+      })
+      return await run({
+        database,
+        async transaction(write) {
+          await connection`begin`
+          try {
+            const result = await write(database)
+            await connection`commit`
+            return result
+          } catch (error) {
+            await connection`rollback`
+            throw error
+          }
+        },
+      })
+    } finally {
+      await connection`select pg_advisory_unlock(hashtext(${lockKey}))`
+    }
+  } finally {
+    connection.release()
   }
 }

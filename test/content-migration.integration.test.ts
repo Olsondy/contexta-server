@@ -27,7 +27,7 @@ import { readWordPronunciationUpgradeSql } from './fixtures/word-pronunciation-u
 process.env.BETTER_AUTH_SECRET ??= 'content-migration-tests-secret-at-least-32-chars'
 const sql = postgres(process.env.DATABASE_URL ?? '', { max: 1, onnotice: () => {} })
 const storage = new FakeObjectStorageProvider()
-const slotKey = 'card.reading'
+const slotKey = 'card.reading' as const
 let readingHash = ''
 let directory = ''
 let admin: { id: string; email: string }
@@ -133,12 +133,15 @@ async function currentRevision() {
   return row
 }
 
-async function queueReading(revisionId: string) {
+async function queueAudioSlot(
+  revisionId: string,
+  slot = { slotKey: 'card.reading', slotInstanceKey: 'card.reading', sourceTextHash: readingHash },
+) {
   const jobId = randomUUID()
   const itemId = randomUUID()
   const capability = {
     schemaVersion: 'recipe-tts-capability.v1',
-    requiredSlots: [{ slotKey, language: 'en', accent: 'american' }],
+    requiredSlots: [{ slotKey: slot.slotKey, language: 'en', accent: 'american' }],
     autoGenerateByDefault: false,
   }
   await sql`insert into tts_jobs (id,trigger,status,execution_snapshot,requested_by_admin_user_id)
@@ -146,8 +149,8 @@ async function queueReading(revisionId: string) {
   await sql`insert into tts_job_items
     (id,tts_job_id,word_revision_id,position,slot_key,slot_instance_key,source_text,
       source_text_hash,capability_hash,capability_snapshot,language,accent,status)
-    values (${itemId},${jobId},${revisionId},1,${slotKey},${slotKey},${lemma},
-      ${readingHash},${stableGenerationHash(capability)},
+    values (${itemId},${jobId},${revisionId},1,${slot.slotKey},${slot.slotInstanceKey},${lemma},
+      ${slot.sourceTextHash},${stableGenerationHash(capability)},
       ${sql.json(capability)},'en','american','pending')`
   return { jobId, itemId }
 }
@@ -429,7 +432,7 @@ it('keeps content that fails the submission checks as a draft', async () => {
   expect(await currentRevision()).toMatchObject({ status: 'draft', submitted_by: null })
 })
 
-it('fills only empty slots of matching revisions and cancels their queued audio', async () => {
+it('fills empty slots of matching revisions and cancels their queued audio', async () => {
   // The target already holds the text (imported without audio) and waits on its speech service.
   await clearWordContent()
   await runImport(copyOf(textOnlySource.loaded))
@@ -464,7 +467,7 @@ it('fills only empty slots of matching revisions and cancels their queued audio'
     words: { inserted: 0, matched: 1 },
     wordbooks: { inserted: 0, matched: 0 },
     revisions: { inserted: 0, matched: 1 },
-    audio: { bound: 1, slotOccupied: 0 },
+    audio: { bound: 1, filled: 1, unchanged: 0, replaced: 0 },
     queuedAudio: { cancelledItems: 1, closedJobs: 1, leftRunning: 0 },
   })
   expect(report.conflicts).toEqual([expect.stringContaining('没有内容相同的版本')])
@@ -480,7 +483,7 @@ it('fills only empty slots of matching revisions and cancels their queued audio'
 
   // A second run finds the slot filled and changes nothing.
   const again = await runImport(copyOf(source), { audioOnly: true })
-  expect(again.audio).toMatchObject({ bound: 0, slotOccupied: 1 })
+  expect(again.audio).toMatchObject({ bound: 0, unchanged: 1 })
 })
 
 it.each([false, true])(
@@ -489,7 +492,7 @@ it.each([false, true])(
     await clearWordContent()
     await runImport(copyOf(textOnlySource.loaded))
     const target = await currentRevision()
-    const { jobId, itemId } = await queueReading(target.id)
+    const { jobId, itemId } = await queueAudioSlot(target.id)
     const { claimNextTtsJob, failTtsJobItem, completeTtsJob } = await import(
       '@/modules/content/tts/repository'
     )
@@ -541,7 +544,7 @@ it.each([
     await clearWordContent()
     await runImport(copyOf(textOnlySource.loaded))
     const target = await currentRevision()
-    const { jobId, itemId } = await queueReading(target.id)
+    const { jobId, itemId } = await queueAudioSlot(target.id)
     await sql`update tts_job_items set status='failed',error_retryable=${retryable},
       error_code='ORIGINAL_FAILURE' where id=${itemId}`
     await sql`update tts_jobs set status=${jobStatus} where id=${jobId}`
@@ -577,14 +580,21 @@ it('refuses audio whose text no longer matches the target content', async () => 
 /** Capture SQL statement shapes without logging credentials or payload parameters. */
 async function measuredImport(loaded: LoadedPackage) {
   const queries: string[] = []
-  const db = drizzle(sql, { schema, logger: { logQuery: (query) => queries.push(query) } })
-  const report = await importer.importContentMigrationPackage({
-    database: db,
-    package: loaded,
-    adminEmail: admin.email,
-    storage,
+  const connection = postgres(process.env.DATABASE_URL ?? '', {
+    max: 1,
+    debug: (_connection, query) => queries.push(query),
   })
-  return { report, queries }
+  try {
+    const report = await importer.importContentMigrationPackage({
+      database: drizzle(connection, { schema }),
+      package: loaded,
+      adminEmail: admin.email,
+      storage,
+    })
+    return { report, queries }
+  } finally {
+    await connection.end()
+  }
 }
 
 it('batches word and membership writes while preserving ID preference, archived rows and ordering', async () => {
@@ -1404,3 +1414,510 @@ it.each(['v2', 'v3', 'v4'] as const)(
     ])
   },
 )
+
+it('exports high-bitrate MP3 deterministically at 48 kbps without updating the source', async () => {
+  const { Mp3Encoder } = await import('@_mehrad/lamejs')
+  const { inspectMp3Media, readWavPcm } = await import('@/modules/content/tts/audio-validation')
+  const original = source.manifest.revisions[0]?.audio[0]?.asset
+  if (!original) throw new Error('Missing source asset')
+  const wav = createDeterministicFakeWav('128 kbps export', 24_000)
+  const pcm = readWavPcm(wav)
+  const chunk = pcm.dataChunks[0]
+  if (!chunk) throw new Error('Missing PCM fixture')
+  const samples = new Int16Array(wav.buffer, wav.byteOffset + chunk.offset, chunk.byteLength / 2)
+  const encoder = new Mp3Encoder(1, 24_000, 128)
+  const bytes = Buffer.concat([
+    Buffer.from(encoder.encodeBuffer(samples)),
+    Buffer.from(encoder.flush()),
+  ])
+  expect(inspectMp3Media(bytes).maxBitrateKbps).toBe(128)
+  const objectKey = `audio/test/${randomUUID()}.mp3`
+  const stored = await storage.putImmutable({
+    bucketRole: 'media',
+    objectKey,
+    mimeType: 'audio/mpeg',
+    bytes,
+  })
+  const durationMs = validateAudioMedia({ bytes, mimeType: 'audio/mpeg' }).durationMs
+  // Restore the source's approved content and its active slot for both exports.
+  await sql`delete from word_pronunciation_bindings where word_id=${wordId}`
+  await clearWordContent()
+  await runImport(copyOf(source))
+  const revision = await currentRevision()
+  await (await import('@/modules/content/service')).approveWordRevision(revision.id, actor)
+  await sql`update audio_assets set object_key=${objectKey},sha256=${stored.sha256},byte_size=${bytes.length},duration_ms=${durationMs} where id=${original.id}`
+  try {
+    const first = await exportPackage('high-bitrate-first', { audioFormat: 'mp3' })
+    const second = await exportPackage('high-bitrate-second', { audioFormat: 'mp3' })
+    const converted = first.loaded.manifest.revisions[0]?.audio[0]?.asset
+    if (!converted) throw new Error('Expected converted audio')
+    const encoded = await first.loaded.readObject(converted.objectKey)
+    expect(encoded).toEqual(await second.loaded.readObject(converted.objectKey))
+    expect(inspectMp3Media(encoded).maxBitrateKbps).toBe(48)
+    expect(converted).toMatchObject({
+      objectKey: `tts/import/${sha256Bytes(encoded)}.mp3`,
+      sha256: sha256Bytes(encoded),
+      byteSize: encoded.length,
+      durationMs: validateAudioMedia({ bytes: encoded, mimeType: 'audio/mpeg' }).durationMs,
+    })
+    expect(first.summary.audioConversion).toEqual({
+      transcoded: 1,
+      copied: 0,
+      bytesBefore: bytes.length,
+      bytesAfter: encoded.length,
+    })
+    expect(await sql`select object_key,sha256 from audio_assets where id=${original.id}`).toEqual([
+      { object_key: objectKey, sha256: stored.sha256 },
+    ])
+    expect((await storage.getObject(stored)).bytes).toEqual(new Uint8Array(bytes))
+    const copied = await exportPackage('high-bitrate-original', { audioFormat: 'original' })
+    expect(await copied.loaded.readObject(objectKey)).toEqual(new Uint8Array(bytes))
+  } finally {
+    await sql`update audio_assets set object_key=${original.objectKey},sha256=${original.sha256},byte_size=${original.byteSize},duration_ms=${Number(original.durationMs)} where id=${original.id}`
+  }
+})
+
+it('commits each wordbook, excludes overlapping imports between commits, and retries the remaining books', async () => {
+  const loaded = multiThemePackage(3)
+  const baseAudio = source.manifest.revisions[0]?.audio[0]
+  if (!baseAudio) throw new Error('Expected an audio fixture')
+  loaded.manifest.wordbooks = loaded.manifest.revisions.map(({ revision }, index) => {
+    const id = randomUUID()
+    loaded.manifest.wordbookWords.push({ id: randomUUID(), wordbookId: id, wordId, position: 1 })
+    const entry = loaded.manifest.revisions[index]
+    if (!entry) throw new Error('Expected a revision fixture')
+    entry.audio = [
+      {
+        binding: { ...baseAudio.binding, id: randomUUID() },
+        asset: { ...baseAudio.asset, objectKey: `audio/test/transaction-${index}.mp3` },
+      },
+    ]
+    return {
+      id,
+      code: `batch-${id}`,
+      name: `Book ${index}`,
+      purposeId: revision.purposeId,
+      themeId: revision.themeId,
+    }
+  })
+  const [first, second, third] = loaded.manifest.wordbooks
+  if (!first || !second || !third) throw new Error('Expected three wordbooks')
+  let reachSecond = () => {}
+  let resumeSecond = () => {}
+  const reachedSecond = new Promise<void>((resolve) => {
+    reachSecond = resolve
+  })
+  const continueSecond = new Promise<void>((resolve) => {
+    resumeSecond = resolve
+  })
+  let failing = true
+  loaded.readObject = async (key) => {
+    if (failing && key.endsWith('transaction-1.mp3')) {
+      reachSecond()
+      await continueSecond
+      throw new Error('second wordbook failure')
+    }
+    return source.readObject(baseAudio.asset.objectKey)
+  }
+  const result = runImport(loaded).catch((error: unknown) => error)
+  const visibleBooks = () =>
+    sql`select id from wordbooks where id in ${sql([first.id, second.id, third.id])}`
+  try {
+    await Promise.race([
+      reachedSecond,
+      result.then((error) => {
+        throw new Error('Import ended before the second wordbook', { cause: error })
+      }),
+    ])
+    expect(await visibleBooks()).toEqual([{ id: first.id }])
+    await expect(runImport(copyOf(textOnlySource.loaded))).rejects.toThrow(
+      '目标环境已有导入正在运行',
+    )
+  } finally {
+    resumeSecond()
+    await result
+  }
+  expect(await result).toMatchObject({ message: 'second wordbook failure' })
+  expect(await visibleBooks()).toEqual([{ id: first.id }])
+  expect(
+    await sql`select id from content_themes where id in ${sql([second.themeId, third.themeId])}`,
+  ).toEqual([])
+  expect(
+    await sql`select id from word_revisions where theme_id in ${sql([second.themeId, third.themeId])}`,
+  ).toEqual([])
+  expect(
+    await sql`
+    select metadata->>'failedWordbook' as failed_book
+    from audit_logs
+    where action='content.migration_imported'
+      and metadata->>'status'='failed'
+      and metadata->>'failedWordbook'=${second.code}
+  `,
+  ).toEqual([{ failed_book: second.code }])
+
+  failing = false
+  const retry = await runImport(loaded)
+  expect(await visibleBooks()).toHaveLength(3)
+  expect(retry.wordbookRevisions).toMatchObject([
+    { wordbookCode: first.code, matched: 1 },
+    { wordbookCode: second.code, inserted: 1 },
+    { wordbookCode: third.code, inserted: 1 },
+  ])
+  expect(retry.wordbookAudio).toMatchObject([
+    { wordbookCode: first.code, unchanged: 1 },
+    { wordbookCode: second.code, filled: 1 },
+    { wordbookCode: third.code, filled: 1 },
+  ])
+})
+
+it('reuses a revision shared by two books and writes unassigned content in its own group', async () => {
+  const loaded = multiThemePackage(2)
+  const firstLine = loaded.manifest.revisions[0]?.revision
+  if (!firstLine) throw new Error('Missing content line')
+  const bookCodes = [`shared-first-${randomUUID()}`, `shared-second-${randomUUID()}`]
+  loaded.manifest.wordbooks = bookCodes.map((code) => {
+    const id = randomUUID()
+    loaded.manifest.wordbookWords.push({ id: randomUUID(), wordbookId: id, wordId, position: 1 })
+    return { id, code, name: code, purposeId: firstLine.purposeId, themeId: firstLine.themeId }
+  })
+  const preview = await runImport(loaded, { dryRun: true })
+  const report = await runImport(loaded)
+  expect(report.wordbookRevisions).toEqual(preview.wordbookRevisions)
+  expect(report.wordbookRevisions).toMatchObject([
+    { wordbookCode: bookCodes[0], inserted: 1 },
+    { wordbookCode: bookCodes[1], matched: 1 },
+    { wordbookCode: null, inserted: 1 },
+  ])
+  expect(report.wordbookWords).toEqual({ inserted: 2, matched: 0 })
+  expect(report.revisions).toMatchObject({ inserted: 2, matched: 0 })
+})
+
+it('reports shared revisions and pronunciation once in the import and under both wordbooks', async () => {
+  await sql`delete from word_pronunciation_bindings where word_id=${wordId}`
+  await clearWordContent()
+  const codes = [`shared-audio-first-${randomUUID()}`, `shared-audio-second-${randomUUID()}`]
+  const loaded = copyOf(source, (manifest) => {
+    const entry = manifest.revisions[0]
+    const reading = entry?.audio[0]
+    if (!entry || !reading) throw new Error('Expected shared content with reading audio')
+    manifest.wordbooks = codes.map((code) => {
+      const id = randomUUID()
+      manifest.wordbookWords.push({ id: randomUUID(), wordbookId: id, wordId, position: 1 })
+      return {
+        id,
+        code,
+        name: code,
+        purposeId: entry.revision.purposeId,
+        themeId: entry.revision.themeId,
+      }
+    })
+    manifest.pronunciations = [
+      {
+        asset: reading.asset,
+        binding: {
+          id: randomUUID(),
+          wordId,
+          accent: 'american',
+          phonetic: null,
+          sourceTextHash: stableGenerationHash(lemma),
+        },
+      },
+    ]
+    entry.audio.push({
+      asset: reading.asset,
+      binding: {
+        id: randomUUID(),
+        slotKey: 'question.context',
+        slotInstanceKey: 'question.context:missing',
+        sourceTextHash: 'd'.repeat(64),
+      },
+    })
+  })
+  const audio = {
+    bound: 2,
+    filled: 2,
+    replaced: 0,
+    unchanged: 0,
+    sourceChanged: 1,
+    assetsReused: 2,
+    objectsWritten: 0,
+  }
+  const expected = {
+    learningPurposes: { inserted: 0, matched: 1 },
+    words: { inserted: 0, matched: 1 },
+    revisions: { inserted: 1, matched: 0, updated: 0, skippedChanged: 0 },
+    review: { inReview: 1, keptDraft: [] },
+    audio,
+    wordbookRevisions: [
+      { wordbookCode: codes[0], inserted: 1, matched: 0 },
+      { wordbookCode: codes[1], inserted: 0, matched: 1 },
+    ],
+    wordbookAudio: [
+      { wordbookCode: codes[0], ...audio },
+      { wordbookCode: codes[1], ...audio, bound: 0, filled: 0, unchanged: 2, assetsReused: 0 },
+    ],
+    conflicts: [expect.stringContaining('question.context:missing')],
+  }
+  const preview = await runImport(loaded, { dryRun: true })
+  const result = await runImport(loaded)
+  expect(preview).toMatchObject(expected)
+  expect(result).toMatchObject(expected)
+  expect(result.wordbookRevisions).toEqual(preview.wordbookRevisions)
+  expect(result.wordbookAudio).toEqual(preview.wordbookAudio)
+  const [audit] =
+    await sql`select metadata from audit_logs where action='content.migration_imported'
+    and metadata->>'ttsImportJobId'=${result.ttsImportJobId}`
+  expect(audit?.metadata).toMatchObject(expected)
+
+  await nextVersion('（共享词本中的目标修订）')
+  const skipped = await runImport(loaded)
+  expect(skipped.revisions).toMatchObject({ skippedChanged: 1 })
+  expect(skipped.wordbookRevisions).toMatchObject(
+    codes.map((wordbookCode) => ({ wordbookCode, skippedChanged: 1 })),
+  )
+  expect(skipped.changedInTarget).toEqual([expect.objectContaining({ lemma, action: 'skipped' })])
+})
+
+async function packageWithAllAudio(loaded: LoadedPackage, audioSeed: string) {
+  const { loadRevisionContentPackage } = await import('@/modules/content/revision-content-service')
+  const { extractTtsSourceInputs } = await import('@/modules/content/tts/source-inputs')
+  const { expectedTtsCapability } = await import('@/modules/content/tts/batch-audio-selection')
+  const { loadDefaultPronunciations, pronunciationReading } = await import(
+    '@/modules/content/tts/word-pronunciation'
+  )
+  const target = await currentRevision()
+  const content = await loadRevisionContentPackage(target.id)
+  const original = source.manifest.revisions[0]?.audio[0]?.asset
+  if (!content || !original) throw new Error('Expected revision with audio fixture')
+  const extracted = extractTtsSourceInputs({
+    capability: expectedTtsCapability({ british: false, questionContext: true }),
+    packageValue: content.packageValue,
+    lemma,
+  })
+  const question = extracted.find(({ slotKey }) => slotKey === 'question.context')
+  if (!question) throw new Error('Expected a question audio slot')
+  const bytes = encodeWavToMp3(createDeterministicFakeWav(audioSeed, 24_000))
+  const sha256 = sha256Bytes(bytes)
+  const asset = {
+    ...original,
+    id: randomUUID(),
+    objectKey: `tts/import/${sha256}.mp3`,
+    sha256,
+    byteSize: bytes.byteLength,
+    durationMs: validateAudioMedia({ bytes, mimeType: 'audio/mpeg' }).durationMs,
+  }
+  const pronunciation = pronunciationReading(
+    (await loadDefaultPronunciations([wordId], await database())).get(wordId),
+    'american',
+  )
+  const result = copyOf(loaded, (manifest) => {
+    const [entry] = manifest.revisions
+    if (!entry) throw new Error('Expected a source revision')
+    entry.audio = [
+      {
+        asset,
+        binding: {
+          id: randomUUID(),
+          slotKey,
+          slotInstanceKey: slotKey,
+          sourceTextHash: readingHash,
+        },
+      },
+      {
+        asset,
+        binding: {
+          id: randomUUID(),
+          slotKey: question.slotKey,
+          slotInstanceKey: question.slotInstanceKey,
+          sourceTextHash: question.sourceTextHash,
+          contentRef: question.contentRef,
+        },
+      },
+    ]
+    manifest.pronunciations = [
+      {
+        asset,
+        binding: {
+          id: randomUUID(),
+          wordId,
+          accent: 'american',
+          phonetic: pronunciation.phonetic,
+          sourceTextHash: stableGenerationHash(lemma),
+        },
+      },
+    ]
+  })
+  return { loaded: { ...result, readObject: async () => bytes }, asset, bytes }
+}
+
+it.each([false, true])(
+  'keeps target-edited text and its revision audio while replacing word audio (audioOnly=%s)',
+  async (audioOnly) => {
+    await sql`delete from word_pronunciation_bindings where word_id=${wordId}`
+    await clearWordContent()
+    await runImport(copyOf(textOnlySource.loaded))
+    const older = await currentRevision()
+    const incoming = await packageWithAllAudio(source, `regenerated diverged ${audioOnly}`)
+    await nextVersion('（目标环境编辑）')
+    const current = await currentRevision()
+    const editedText = await exportPackage(`target-edited-${audioOnly}`, {
+      statuses: ['in_review'],
+      skipAudio: true,
+    })
+    const targetAudio = await packageWithAllAudio(editedText.loaded, `target diverged ${audioOnly}`)
+    await runImport(targetAudio.loaded, { audioOnly: true })
+    const currentBindings = () => sql`select id,slot_instance_key,audio_asset_id,status
+    from revision_audio_bindings where word_revision_id=${current.id} order by slot_instance_key`
+    const before = await currentBindings()
+    expect(before).toHaveLength(2)
+    const report = await runImport(incoming.loaded, { audioOnly })
+    expect(report.audio).toMatchObject({ filled: 0, replaced: 1, unchanged: 0 })
+    expect(await currentRevision()).toEqual(current)
+    expect(await currentBindings()).toEqual(before)
+    expect(
+      await sql`select id from revision_audio_bindings where word_revision_id=${older.id}`,
+    ).toEqual([])
+    expect(
+      await sql`select a.sha256,b.status from word_pronunciation_bindings b join audio_assets a
+    on b.audio_asset_id=a.id where b.word_id=${wordId} order by b.binding_version`,
+    ).toEqual([
+      { sha256: targetAudio.asset.sha256, status: 'superseded' },
+      { sha256: incoming.asset.sha256, status: 'active' },
+    ])
+  },
+)
+
+it('replaces three current slots once, keeps the frozen Release and rejects a running replace job', async () => {
+  await sql`delete from word_pronunciation_bindings where word_id=${wordId}`
+  await clearWordContent()
+  const book = withWordbook(textOnlySource.loaded, `with-release-${randomUUID()}`)
+  const bookId = book.manifest.wordbooks[0]?.id
+  if (!bookId) throw new Error('Expected a publishing fixture')
+  await runImport(book)
+  await sql`update wordbooks set title_en='Content transfer fixture' where id=${bookId}`
+  const revision = await currentRevision()
+  const original = await packageWithAllAudio(book, 'frozen before import')
+  const replacement = await packageWithAllAudio(book, 'replace all three slots')
+  expect((await runImport(original.loaded)).audio).toMatchObject({ filled: 3 })
+  await (await import('@/modules/content/service')).approveWordRevision(revision.id, actor)
+  const { publishWordbook } = await import('@/modules/content/release/wordbook-publishing')
+  const { releaseId } = await publishWordbook(
+    {
+      wordbookId: bookId,
+      expectedActiveReleaseId: null,
+      expectedWordIds: [wordId],
+      idempotencyKey: `content-transfer-${randomUUID()}`,
+    },
+    actor,
+    storage,
+  )
+  const frozen =
+    () => sql`select r.status,i.content_snapshot,i.snapshot_hash from wordbook_releases r
+    join wordbook_release_items i on i.release_id=r.id where r.id=${releaseId}`
+  const snapshot = await frozen()
+  expect(snapshot).toMatchObject([
+    {
+      status: 'active',
+      content_snapshot: {
+        card: {
+          reading: { audioAssetId: original.asset.id },
+          pronunciation: { americanAudioAssetId: original.asset.id },
+        },
+        questions: expect.arrayContaining([
+          expect.objectContaining({
+            context: expect.objectContaining({ audioAssetId: original.asset.id }),
+          }),
+        ]),
+      },
+    },
+  ])
+  const question = original.loaded.manifest.revisions[0]?.audio.find(
+    ({ binding }) => binding.slotKey === 'question.context',
+  )
+  if (!question) throw new Error('Expected question audio to queue')
+  const { jobId, itemId } = await queueAudioSlot(revision.id, question.binding)
+  const running = await queueAudioSlot(revision.id)
+  const workerId = 'import-race-worker'
+  // The Worker has captured the prior binding version before the import changes it.
+  await sql`update tts_jobs set status='running',locked_by=${workerId},locked_at=now(),attempts=1 where id=${running.jobId}`
+  await sql`update tts_job_items set status='running',binding_mode='replace',expected_binding_version=1 where id=${running.itemId}`
+  const report = await runImport(replacement.loaded, { audioOnly: true })
+  expect(report.audio).toMatchObject({ filled: 0, replaced: 3, unchanged: 0 })
+  expect(report.wordbookAudio).toMatchObject([
+    { wordbookCode: book.manifest.wordbooks[0]?.code, replaced: 3 },
+  ])
+  expect(report.queuedAudio).toEqual({ cancelledItems: 1, closedJobs: 1, leftRunning: 1 })
+  expect(await sql`select status from tts_jobs where id=${jobId}`).toEqual([
+    { status: 'cancelled' },
+  ])
+  expect(await sql`select status from tts_job_items where id=${itemId}`).toEqual([
+    { status: 'cancelled' },
+  ])
+  const { persistTtsJobItemSuccess } = await import('@/modules/content/tts/repository')
+  const capability = {
+    schemaVersion: 'recipe-tts-capability.v1' as const,
+    requiredSlots: [{ slotKey, language: 'en' as const, accent: 'american' as const }],
+    autoGenerateByDefault: false,
+  }
+  const stored = await storage.getMetadata({
+    bucketRole: 'media',
+    objectKey: original.asset.objectKey,
+  })
+  await expect(
+    persistTtsJobItemSuccess({
+      claim: {
+        jobId: running.jobId,
+        workerId,
+        attempt: 1,
+        maxAttempts: 3,
+        requestedByAdminUserId: admin.id,
+        trigger: 'manual',
+        execution: defaultFakeTtsExecutionSnapshot,
+        items: [],
+      },
+      item: {
+        id: running.itemId,
+        revisionId: revision.id,
+        capability,
+        capabilityHash: stableGenerationHash(capability),
+        slotKey,
+        slotInstanceKey: slotKey,
+        contentRef: null,
+        sourceText: lemma,
+        sourceTextHash: readingHash,
+        language: 'en',
+        accent: 'american',
+        bindingMode: 'replace',
+        expectedBindingVersion: 1,
+      },
+      stored: { ...stored, bucketRole: 'media', mimeType: 'audio/mpeg' },
+      durationMs: original.asset.durationMs,
+      voiceCode: 'fake',
+    }),
+  ).rejects.toThrow('TTS 音频槽位已经被其他任务更新')
+  const history = () => sql`select b.status,b.binding_version,a.sha256 from (
+      select status,binding_version,audio_asset_id from revision_audio_bindings where word_revision_id=${revision.id}
+      union all
+      select status,binding_version,audio_asset_id from word_pronunciation_bindings where word_id=${wordId}
+    ) b join audio_assets a on a.id=b.audio_asset_id order by b.binding_version`
+  const bindings = await history()
+  expect(bindings).toEqual([
+    ...Array.from({ length: 3 }, () => ({
+      status: 'superseded',
+      binding_version: 1,
+      sha256: original.asset.sha256,
+    })),
+    ...Array.from({ length: 3 }, () => ({
+      status: 'active',
+      binding_version: 2,
+      sha256: replacement.asset.sha256,
+    })),
+  ])
+  expect((await storage.getObject(stored)).bytes).toEqual(new Uint8Array(original.bytes))
+  expect(await frozen()).toEqual(snapshot)
+  const repeated = await runImport(replacement.loaded)
+  expect(repeated.audio).toMatchObject({ filled: 0, replaced: 0, unchanged: 3, objectsWritten: 0 })
+  expect(repeated.ttsImportJobIds).toEqual([])
+  expect(await history()).toEqual(bindings)
+  expect(await frozen()).toEqual(snapshot)
+})

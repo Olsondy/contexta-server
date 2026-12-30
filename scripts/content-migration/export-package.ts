@@ -26,8 +26,8 @@ import {
   pronunciationSlot,
 } from '@/modules/content/tts/word-pronunciation'
 import { ObjectStorageError, type ObjectStorageProvider } from '@/modules/object-storage/provider'
-import { prepareMigrationAudio } from './audio'
 import type { MigrationDatabase, MigrationHandle } from './database'
+import { prepareExportMp3, runAudioExportTasks } from './export-audio'
 import { ContentMigrationError } from './failure'
 import type { RevisionLineage } from './fast-forward'
 import {
@@ -58,8 +58,10 @@ export type ContentMigrationExportInput = {
   skipAudio?: boolean
   /** Leave out audio slots whose object file is missing instead of failing. */
   skipMissingAudio?: boolean
-  /** Convert package WAV objects to MP3 without changing stored source audio. */
+  /** Convert WAV and higher-bitrate MP3 in the package to 48 kbps MP3. */
   audioFormat?: 'original' | 'mp3'
+  /** Compiled entrypoints pass their audio worker artifact URL. */
+  audioWorkerUrl?: URL
   /** Export only audio of these slot keys; text content is unaffected. Omitted means all slots. */
   audioSlots?: readonly AudioSlotKey[]
 }
@@ -269,16 +271,17 @@ export async function exportContentMigrationPackage(
   if (input.skipAudio && input.audioSlots?.length) {
     throw new ContentMigrationError('--slot 不能与 --skip-audio 同时使用')
   }
-  return input.database.transaction((tx) => exportFromSnapshot(tx, input), {
+  const writePackage = await input.database.transaction((tx) => planExport(tx, input), {
     isolationLevel: 'repeatable read',
     accessMode: 'read only',
   })
+  return writePackage()
 }
 
-async function exportFromSnapshot(
+async function planExport(
   db: MigrationHandle,
   input: ContentMigrationExportInput,
-): Promise<ContentMigrationExportSummary> {
+): Promise<() => Promise<ContentMigrationExportSummary>> {
   const statuses = input.statuses?.length ? input.statuses : DEFAULT_EXPORT_STATUSES
   const wordIds = await selectScopedWordIds(db, input)
   const wordRows =
@@ -348,13 +351,20 @@ async function exportFromSnapshot(
         )
     : []
   // Rows are validated by the manifest schema after the JSON round trip below.
-  const revisions: Record<string, unknown>[] = []
+  type RevisionAudio = {
+    binding: typeof revisionAudioBindings.$inferSelect
+    asset: typeof audioAssets.$inferSelect | null
+  }
+  const revisions: Array<Record<string, unknown> & { audio: RevisionAudio[] }> = []
+  const audioTasks: Parameters<typeof runAudioExportTasks>[0] = []
+  const writtenObjects = new Map<string, { sha256: string; done: Promise<void> }>()
   let audioObjects = 0
   const audioConversion = { transcoded: 0, copied: 0, bytesBefore: 0, bytesAfter: 0 }
   const lemmaByWord = new Map(wordRows.map(({ id, lemma }) => [id, lemma]))
   async function exportAudioAsset(
     asset: typeof audioAssets.$inferSelect,
     label: string,
+    encode: Parameters<typeof prepareExportMp3>[2],
     packageObjectKey?: (prepared: { mimeType: string }) => string,
   ) {
     if (asset.bucketRole !== 'media')
@@ -372,13 +382,19 @@ async function exportFromSnapshot(
       })
       const prepared =
         input.audioFormat === 'mp3'
-          ? prepareMigrationAudio(asset, object.bytes)
+          ? await prepareExportMp3(asset, object.bytes, encode)
           : { asset, bytes: object.bytes, transcoded: false }
-      await writeContentMigrationObject(
-        input.outputDirectory,
-        packageObjectKey?.(prepared.asset) ?? prepared.asset.objectKey,
-        prepared.bytes,
-      )
+      const key = packageObjectKey?.(prepared.asset) ?? prepared.asset.objectKey
+      const existing = writtenObjects.get(key)
+      if (existing && existing.sha256 !== prepared.asset.sha256) {
+        throw new ContentMigrationError(`迁移包音频对象键冲突：${key}`)
+      }
+      const write = existing ?? {
+        sha256: prepared.asset.sha256,
+        done: writeContentMigrationObject(input.outputDirectory, key, prepared.bytes),
+      }
+      writtenObjects.set(key, write)
+      await write.done
       audioConversion[prepared.transcoded ? 'transcoded' : 'copied'] += 1
       audioConversion.bytesBefore += object.bytes.byteLength
       audioConversion.bytesAfter += prepared.bytes.byteLength
@@ -393,7 +409,6 @@ async function exportFromSnapshot(
 
   const missingAudio: string[] = []
   const scopedReadings = new Set<string>()
-  await mkdir(input.outputDirectory, { recursive: true })
   for (const revision of revisionRows) {
     const contentModules = await db
       .select()
@@ -464,14 +479,17 @@ async function exportFromSnapshot(
                 : undefined,
             ),
           )
-    const audio: typeof audioRows = []
-    for (const { binding, asset } of audioRows) {
-      const prepared = await exportAudioAsset(
-        asset,
-        `${lemmaByWord.get(revision.wordId)} ${binding.slotInstanceKey}`,
-      )
-      if (prepared) audio.push({ binding, asset: prepared })
-    }
+    const audio = audioRows.map(({ binding, asset }): RevisionAudio => {
+      const row: RevisionAudio = { binding, asset: null }
+      audioTasks.push(async (encode) => {
+        row.asset = await exportAudioAsset(
+          asset,
+          `${lemmaByWord.get(revision.wordId)} ${binding.slotInstanceKey}`,
+          encode,
+        )
+      })
+      return row
+    })
     revisions.push({
       revision,
       contentModules,
@@ -486,7 +504,7 @@ async function exportFromSnapshot(
     })
   }
 
-  const pronunciations: ContentMigrationPronunciationEntry[] = []
+  const pronunciations: Array<ContentMigrationPronunciationEntry | null> = []
   if (!input.skipAudio) {
     const rows = await loadCurrentPronunciations(
       wordRows.map(({ id }) => id),
@@ -508,46 +526,58 @@ async function exportFromSnapshot(
       const readingHash = stableGenerationHash(binding.readingKey)
       const packageObjectKey = ({ mimeType }: { mimeType: string }) =>
         `word-pronunciations/${binding.wordId}/${binding.accent}-${readingHash}.${mimeType === 'audio/mpeg' ? 'mp3' : 'wav'}`
-      const prepared = await exportAudioAsset(asset, `${lemma} ${slot}`, packageObjectKey)
-      if (prepared)
-        pronunciations.push({
-          binding,
-          packageObjectKey: packageObjectKey(prepared),
-          asset: { ...prepared, mimeType: prepared.mimeType as 'audio/mpeg' | 'audio/wav' },
-        })
+      const index = pronunciations.push(null) - 1
+      audioTasks.push(async (encode) => {
+        const prepared = await exportAudioAsset(asset, `${lemma} ${slot}`, encode, packageObjectKey)
+        if (prepared)
+          pronunciations[index] = {
+            binding,
+            packageObjectKey: packageObjectKey(prepared),
+            asset: { ...prepared, mimeType: prepared.mimeType as 'audio/mpeg' | 'audio/wav' },
+          }
+      })
     }
   }
+  // The snapshot pins the manifest facts. Audio objects are immutable and are read afterward.
+  return async () => {
+    await mkdir(input.outputDirectory, { recursive: true })
+    await runAudioExportTasks(audioTasks, input.audioFormat === 'mp3', input.audioWorkerUrl)
+    missingAudio.sort()
 
-  if (missingAudio.length > 0 && !input.skipMissingAudio) {
-    throw new ContentMigrationError(
-      `本地缺少 ${missingAudio.length} 个音频文件（可加 --skip-missing-audio 跳过这些槽位）：\n${missingAudio.join('\n')}`,
+    if (missingAudio.length > 0 && !input.skipMissingAudio) {
+      throw new ContentMigrationError(
+        `本地缺少 ${missingAudio.length} 个音频文件（可加 --skip-missing-audio 跳过这些槽位）：\n${missingAudio.join('\n')}`,
+      )
+    }
+    const manifest = contentMigrationManifestSchema.parse(
+      JSON.parse(
+        JSON.stringify({
+          schemaVersion: CONTENT_MIGRATION_SCHEMA_VERSION,
+          sourceEnvironment: input.sourceEnvironment,
+          exportedAt: new Date().toISOString(),
+          contentThemes: themeRows,
+          contentThemeScopeRevisions: scopeRows,
+          learningPurposes: purposeRows,
+          words: wordRows,
+          wordbooks: wordbookRows,
+          wordbookWords: memberships,
+          revisions: revisions.map((entry) => ({
+            ...entry,
+            audio: entry.audio.filter(({ asset }) => asset !== null),
+          })),
+          pronunciations: pronunciations.filter((entry) => entry !== null),
+        }),
+      ),
     )
-  }
-  const manifest = contentMigrationManifestSchema.parse(
-    JSON.parse(
-      JSON.stringify({
-        schemaVersion: CONTENT_MIGRATION_SCHEMA_VERSION,
-        sourceEnvironment: input.sourceEnvironment,
-        exportedAt: new Date().toISOString(),
-        contentThemes: themeRows,
-        contentThemeScopeRevisions: scopeRows,
-        learningPurposes: purposeRows,
-        words: wordRows,
-        wordbooks: wordbookRows,
-        wordbookWords: memberships,
-        revisions,
-        pronunciations,
-      }),
-    ),
-  )
-  await writeContentMigrationManifest(input.outputDirectory, manifest)
-  return {
-    words: wordRows.length,
-    wordbooks: wordbookRows.length,
-    wordbookWords: memberships.length,
-    revisions: revisions.length,
-    audioObjects,
-    missingAudio,
-    audioConversion,
+    await writeContentMigrationManifest(input.outputDirectory, manifest)
+    return {
+      words: wordRows.length,
+      wordbooks: wordbookRows.length,
+      wordbookWords: memberships.length,
+      revisions: revisions.length,
+      audioObjects,
+      missingAudio,
+      audioConversion,
+    }
   }
 }

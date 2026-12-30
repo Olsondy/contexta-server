@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { ExportDownloadButton, ExportScale } from '@/components/content-transfer/export-display'
 import { ExportPolling } from '@/components/content-transfer/export-polling'
+import { ExportPushes } from '@/components/content-transfer/export-pushes'
 import { SheetActions, SheetBody } from '@/components/sheet-layout'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -29,9 +30,13 @@ const deliveryLabels = { running: '下载中', succeeded: '下载完成', failed
 export function ExportRecordSheet({
   record,
   closeHref,
+  targets,
+  pushReady,
 }: {
   record: RecordDetail
   closeHref: string
+  targets: { id: string; name: string }[]
+  pushReady: boolean
 }) {
   const router = useRouter()
   return (
@@ -65,9 +70,15 @@ export function ExportRecordSheet({
             <h3 className="font-medium">词本（{record.wordbooks.length}）</h3>
             <p>{record.wordbooks.map((book) => book.name).join('、')}</p>
           </div>
+          <ExportPushes
+            id={record.id}
+            pushes={record.pushes}
+            targets={targets}
+            enabled={pushReady}
+          />
           <Card size="sm">
             <CardHeader className="border-b">
-              <CardTitle>送出记录（{record.deliveries.length}）</CardTitle>
+              <CardTitle>下载记录（{record.deliveries.length}）</CardTitle>
             </CardHeader>
             <Table>
               <TableHeader>
@@ -102,7 +113,12 @@ export function ExportRecordSheet({
             label={record.deliveries.length ? '重新下载' : '下载文件'}
           />
         </SheetActions>
-        <ExportPolling active />
+        <ExportPolling
+          active={
+            record.deliveries.some((item) => item.status === 'running') ||
+            record.pushes.some((item) => item.status === 'pending' || item.status === 'running')
+          }
+        />
       </SheetContent>
     </Sheet>
   )

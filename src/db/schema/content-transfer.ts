@@ -70,7 +70,7 @@ export const contentTransferRuns = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     packageId: uuid('package_id').notNull(),
-    kind: text('kind', { enum: ['pack', 'check', 'plan', 'import'] }).notNull(),
+    kind: text('kind', { enum: ['pack', 'check', 'plan', 'import', 'push'] }).notNull(),
     status: text('status').$type<ExportRunStatus>().notNull().default('pending'),
     progress: integer('progress').notNull().default(0),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }).notNull().defaultNow(),
@@ -96,6 +96,9 @@ export const contentTransferRuns = pgTable(
       .where(
         sql`${table.kind} in ('check', 'plan', 'import') and ${table.status} in ('pending', 'running')`,
       ),
+    uniqueIndex('content_transfer_runs_active_push_idx')
+      .on(table.packageId)
+      .where(sql`${table.kind} = 'push' and ${table.status} in ('pending', 'running')`),
     index('content_transfer_runs_package_idx').on(table.packageId, table.kind, table.createdAt),
     index('content_transfer_runs_active_idx')
       .on(table.kind, table.heartbeatAt)
@@ -134,6 +137,29 @@ export const contentTransferDeliveries = pgTable(
   ],
 )
 
+export const contentTransferReceiverKeys = pgTable(
+  'content_transfer_receiver_keys',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    environment: text('environment').$type<ServerEnvironment['APP_ENV']>().notNull(),
+    name: text('name').notNull(),
+    publicKey: text('public_key').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    registeredBy: text('registered_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: 'content_transfer_receiver_admin_fk',
+      columns: [table.registeredBy],
+      foreignColumns: [adminUsers.id],
+    }),
+    uniqueIndex('content_transfer_receiver_key_idx').on(table.environment, table.fingerprint),
+  ],
+)
+
 export const contentTransferUploads = pgTable(
   'content_transfer_uploads',
   {
@@ -150,6 +176,9 @@ export const contentTransferUploads = pgTable(
     exportedAt: timestamp('exported_at', { withTimezone: true }),
     report: jsonb('report').$type<ContentMigrationImportReport>(),
     clips: jsonb('clips').$type<Record<string, PreviewClip>>(),
+    pushKeyId: uuid('push_key_id'),
+    pushKeyName: text('push_key_name'),
+    pushSourceId: uuid('push_source_id'),
   },
   (table) => [
     foreignKey({
@@ -157,6 +186,12 @@ export const contentTransferUploads = pgTable(
       columns: [table.packageId],
       foreignColumns: [contentTransferPackages.id],
     }),
+    foreignKey({
+      name: 'content_transfer_upload_push_key_fk',
+      columns: [table.pushKeyId],
+      foreignColumns: [contentTransferReceiverKeys.id],
+    }),
+    uniqueIndex('content_transfer_upload_push_source_idx').on(table.pushKeyId, table.pushSourceId),
     index('content_transfer_uploads_expiry_idx')
       .on(table.expiresAt)
       .where(sql`${table.purgedAt} is null`),
@@ -203,5 +238,77 @@ export const contentTransferImportDetails = pgTable(
       columns: [table.actorId],
       foreignColumns: [adminUsers.id],
     }),
+  ],
+)
+
+export const contentTransferSenderKeys = pgTable('content_transfer_sender_keys', {
+  environment: text('environment').$type<ServerEnvironment['APP_ENV']>().primaryKey(),
+  fingerprint: text('fingerprint').notNull(),
+  publicKey: text('public_key').notNull(),
+  encryptedPrivateKey: text('encrypted_private_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const contentTransferPushNonces = pgTable(
+  'content_transfer_push_nonces',
+  {
+    keyId: uuid('key_id').notNull(),
+    nonce: uuid('nonce').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'content_transfer_push_nonces_pk', columns: [table.keyId, table.nonce] }),
+    foreignKey({
+      name: 'content_transfer_nonce_key_fk',
+      columns: [table.keyId],
+      foreignColumns: [contentTransferReceiverKeys.id],
+    }),
+    index('content_transfer_nonce_expiry_idx').on(table.expiresAt),
+  ],
+)
+
+export const contentTransferTargets = pgTable(
+  'content_transfer_targets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    environment: text('environment').$type<ServerEnvironment['APP_ENV']>().notNull(),
+    name: text('name').notNull(),
+    origin: text('origin').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('content_transfer_target_origin_idx')
+      .on(table.environment, table.origin)
+      .where(sql`${table.removedAt} is null`),
+  ],
+)
+
+export const contentTransferPushes = pgTable(
+  'content_transfer_pushes',
+  {
+    deliveryId: uuid('delivery_id').primaryKey(),
+    runId: uuid('run_id').notNull(),
+    targetId: uuid('target_id').notNull(),
+    senderFingerprint: text('sender_fingerprint').notNull(),
+    remotePackageId: uuid('remote_package_id'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'content_transfer_push_delivery_fk',
+      columns: [table.deliveryId],
+      foreignColumns: [contentTransferDeliveries.id],
+    }),
+    foreignKey({
+      name: 'content_transfer_push_run_fk',
+      columns: [table.runId],
+      foreignColumns: [contentTransferRuns.id],
+    }),
+    foreignKey({
+      name: 'content_transfer_push_target_fk',
+      columns: [table.targetId],
+      foreignColumns: [contentTransferTargets.id],
+    }),
+    uniqueIndex('content_transfer_push_run_idx').on(table.runId),
   ],
 )

@@ -41,7 +41,8 @@ contexta-server
 - `/dashboard/learners` 通过 Learner Identity Service 展示遮罩后的账户与会话摘要；只有 `admin` 角色可停用、恢复及撤销单个或全部 Client Session，且内部原因进入有期限的学习者操作记录；
 - `/api/v1` 承载平台中立 REST API；
 - `/dashboard/content-plans/stream` 是受保护的内部交互协议入口，负责身份、协议、流式响应和取消，并委托领域 Service；它不属于 `/api/v1` Client 契约；
-- 管理端由 Web 启动独立的词本打包、检查、确认计算和导入进程。进度保存在数据库，导入与脚本沿用同一把数据库锁。配置及运行方式见[本地内容迁移](deployment.md#本地内容迁移)。
+- 管理端由 Web 启动独立的词本打包、推送、检查、确认计算和导入进程。进度保存在数据库，导入与脚本沿用同一把数据库锁。配置及运行方式见[本地内容迁移](deployment.md#本地内容迁移)。
+- `/api/content-transfer/` 是运行在管理端域名上的服务间投递接口。目标用 `BETTER_AUTH_URL` 的 origin 验证签名，PostgreSQL 约束保证每把公钥的随机数只能使用一次。接口限于测试与部署环境，只接受有效登记密钥对所属投递的操作。签名规范见 [ADR 0126 §8](../decisions/0126-transfer-wordbook-content-from-the-dashboard.md#8-推送密钥)。
 - Web 与 Worker 通过统一对象存储保存业务媒体；自动化测试使用进程内 Fake Object Storage，本地开发和部署环境都可使用两进程共享的 `local` Adapter 持久化到各自的宿主机挂载目录，也可使用 S3-compatible Object Storage Provider。[ADR 0067](../decisions/0067-grant-account-medals-and-report-new-awards.md) 的 2026-10-15 修订接受少量勋章图片的本地持久化特例：管理员上传素材保存到按环境隔离的宿主机挂载目录；`BADGE_ASSETS_LOCAL_ROOT` 指定目录，staging／production Compose 已分别声明独立挂载，真实主机部署及跨重启／回滚验收仍待完成；不改变其他媒体的对象存储边界。
 
 ### Worker

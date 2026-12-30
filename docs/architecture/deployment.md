@@ -758,6 +758,13 @@ staging 和 production 的管理员可从「词本管理 → 导入」上传本�
 
 可以关闭页面后从导入记录查看结果。Web 重启会断开导入子进程，超过 60 秒且导入锁释放后标记中断。管理员从结果页继续剩余词本。管理端和脚本使用相同的导入锁。部署后在 staging 验收确认范围、逐词本恢复和冻结 Release 音频，参见 [ADR 0126](../decisions/0126-transfer-wordbook-content-from-the-dashboard.md)。
 
+### 管理端签名推送
+
+1. 在源和目标环境执行常规部署流程，先应用 `0020_content_transfer_push`，再启用新版 Web 和 Operations。目标的 `BETTER_AUTH_URL` 须对应管理端 HTTPS 域名。两台服务器须同步时间。
+2. 按 7.1 安装新版 nginx 配置，执行 `nginx -t` 后重载。`/api/content-transfer/` 只开放在两个管理端域名，staging 路径由 Ed25519 签名鉴权。继续使用上面的 transfer Bucket 和公网 PUT 路由。存储清理定时任务同时删除过期签名随机数。
+3. 本地配置 `PROVIDER_SECRET_ENCRYPTION_KEY`，在「内容导出 → 推送设置」生成密钥，将公钥登记到目标「内容导入 → 接收密钥」。在本地添加目标管理端 HTTPS 地址并测试。更换密钥后重新登记新公钥，并撤销旧公钥。
+4. 在 staging 验收打包后自动推送、传输中断后继续、从目标预览打开内容包。失败时可以从源端下载已打好的包，或者在目标修复问题后继续推送。
+
 ### 脚本迁移
 
 按 [ADR 0080 的服务器执行修订](../decisions/0080-migrate-local-content-to-deployed-environments-by-script.md#后续修订2026-11-21在服务器-operations-容器中迁移)，开发机只上传归档和迁移选项，导入在目标环境已部署的 Operations 镜像内执行。旧 SSH 数据库／Garage 隧道路径已移除。包为 `content-migration-package.v5`（发音条目携带音标，每种读音有独立归档文件；v2、v3、v4 包仍可导入，旧发音归入目标词条的默认读音。见 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md)），包含 manifest 和音频；脚本导出在 `.ctxa` 旁附 `.sha256` 文件。通过 `content:import --package` 导入时，已有校验文件照常验证；只收到管理端下载的归档时，本地先核对结构与清单，为本次上传补齐临时校验文件。默认导出每个 Word／用途／主题在 `in_review/approved` 中的最新版本；`--include-drafts` 加入草稿，`--status` 可重复指定。 指定 `--wordbook` 时，每个 Word 只导出它在所选词本中实际所属的 `(purposeId, themeId)` 内容线及对应音频；同一 Word 属于多本所选词本时取这些内容线的并集，主题仅来自所选词本和导出版本，范围修订只携带导出版本实际引用的记录。同时指定 `--word` 时取交集，仅筛选所选词本中的这些成员，不扩大内容线；存在但不在这些词本中的词条不导出，交集为空时产出空包。只指定 `--word`（或两者均不指定）保持原有行为，导出所选 Word 的所有用途／主题内容线及这些主题的范围修订。上述规则由本地与服务器 Operations 共用的导出函数执行，staging→production 同样生效。

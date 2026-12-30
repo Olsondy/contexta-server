@@ -9,6 +9,7 @@ import {
   exportSlots,
   exportStatuses,
 } from '@/modules/content-transfer/contracts'
+import { readPushSettings } from '@/modules/content-transfer/push-settings'
 import { getExportBookOptions, getExportEstimate } from '@/modules/content-transfer/service'
 
 export const metadata: Metadata = { title: '新建导出' }
@@ -19,7 +20,11 @@ export default async function NewContentExportPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const actor = await requireContentExportActor()
-  const [params, books] = await Promise.all([searchParams, getExportBookOptions(actor)])
+  const [params, books, settings] = await Promise.all([
+    searchParams,
+    getExportBookOptions(actor),
+    readPushSettings(actor),
+  ])
   const preselection = Array.isArray(params.wordbook) ? params.wordbook : [params.wordbook]
   const statuses =
     typeof params.status === 'string'
@@ -39,7 +44,13 @@ export default async function NewContentExportPage({
     <div data-slot="admin-page" className="flex min-w-0 flex-col gap-4">
       <ExportBackLink href={exportHistoryPath}>返回内容导出</ExportBackLink>
       <Heading as="h1" title="新建导出" />
-      <ContentExportForm books={books} initial={initial} initialEstimate={estimate} />
+      <ContentExportForm
+        books={books}
+        initial={initial}
+        initialEstimate={estimate}
+        targets={settings.targets}
+        pushReady={settings.configured && Boolean(settings.sender)}
+      />
     </div>
   )
 }

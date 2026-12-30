@@ -21,6 +21,7 @@ import {
   importScratch,
 } from '@/modules/content-transfer/import-repository'
 import { importObjectKey } from '@/modules/content-transfer/multipart'
+import { pushHashMismatchReason } from '@/modules/content-transfer/push-contracts'
 import { getObjectStorageProvider } from '@/modules/object-storage'
 import { ContentMigrationError, migrationFailureDiagnostic } from '../content-migration/failure'
 import { importContentMigrationPackage } from '../content-migration/import-package'
@@ -75,7 +76,7 @@ async function check(runId: string) {
       (fraction) => run.setProgress(5 + Math.floor(30 * fraction)),
     )
     if (record.recordedHash && record.recordedHash !== sha256)
-      throw new ContentMigrationError('内容包整包校验不符，请重新上传。')
+      throw new ContentMigrationError(pushHashMismatchReason)
     checkedHash = sha256
     const { pkg, clips } = await checkTransferPackage(archive, (done, total) => {
       run.setProgress(35 + Math.floor((35 * done) / total))

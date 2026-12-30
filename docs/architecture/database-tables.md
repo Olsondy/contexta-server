@@ -80,11 +80,16 @@ Schema：[content-transfer.ts](../../src/db/schema/content-transfer.ts)，使用
 | 表名 | 功能作用 | 主要关系 |
 | --- | --- | --- |
 | `content_transfer_packages` | 导出或导入的内容包：导出选择、词本名称快照、归档大小和 SHA-256 | → `admin_users` |
-| `content_transfer_runs` | 打包、检查、确认计算或导入的状态、进度、心跳与结束原因；检查、确认计算和导入共享一个执行名额 | → `content_transfer_packages` |
-| `content_transfer_deliveries` | 同一内容包每次下载或上传的操作人、时间与结果 | → `content_transfer_packages`、`admin_users` |
-| `content_transfer_uploads` | 收到的内容包：分块上传状态、保留期限、来源、预览汇总与试听范围 | → `content_transfer_packages` |
+| `content_transfer_runs` | 打包、推送、检查、确认计算或导入的状态、进度、心跳与结束原因；检查、确认计算和导入共享一个执行名额 | → `content_transfer_packages` |
+| `content_transfer_deliveries` | 同一内容包每次下载、上传或推送的操作人、时间与结果 | → `content_transfer_packages`、`admin_users` |
+| `content_transfer_uploads` | 收到的内容包：分块上传状态、保留期限、来源、推送公钥名称快照、预览汇总与试听范围 | → `content_transfer_packages`、`content_transfer_receiver_keys` |
 | `content_transfer_previews` | 每个词本的逐词预览、计划与目标状态摘要，归档到期时删除 | → `content_transfer_uploads` |
 | `content_transfer_import_details` | 确认范围、执行者、校验值、按词本的预期与实际结果及恢复检查点 | → `content_transfer_runs`、`admin_users` |
+| `content_transfer_sender_keys` | 每个发送环境的公钥、指纹和加密私钥 | — |
+| `content_transfer_receiver_keys` | 每个接收环境登记的公钥、名称、使用时间和撤销时间 | → `admin_users` |
+| `content_transfer_push_nonces` | 每个公钥已使用的随机数与过期时间 | → `content_transfer_receiver_keys` |
+| `content_transfer_targets` | 推送目标的名称和管理端 HTTPS 地址 | — |
+| `content_transfer_pushes` | 出站投递对应的目标、最新推送进程、签名指纹和目标内容包 UUID | → `content_transfer_deliveries`、`content_transfer_runs`、`content_transfer_targets` |
 
 ## 内容助手与文案配置（10 张）
 

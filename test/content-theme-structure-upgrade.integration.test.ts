@@ -29,8 +29,11 @@ it('upgrades existing content structure without classifying history and enforces
     const finalCatalog = await captureCatalog(sql, namespace)
     // The cutover targets the seven domain baselines; undo later migrations to recreate that state.
     await sql.unsafe(`
+      DROP TABLE content_transfer_pushes, content_transfer_push_nonces, content_transfer_targets,
+        content_transfer_sender_keys;
       DROP TABLE content_transfer_import_details;
       DROP TABLE content_transfer_previews, content_transfer_uploads;
+      DROP TABLE content_transfer_receiver_keys;
       DROP TABLE content_transfer_deliveries, content_transfer_runs, content_transfer_packages;
       ALTER TABLE learner_accounts DROP COLUMN acquisition_share_challenge_id;
       DROP TABLE share_challenges;

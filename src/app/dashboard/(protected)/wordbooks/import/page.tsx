@@ -28,6 +28,7 @@ import {
   uploadStatusLabels,
 } from '@/modules/content-transfer/import-contracts'
 import { readContentImports } from '@/modules/content-transfer/import-service'
+import { importPushSettingsPath } from '@/modules/content-transfer/push-contracts'
 
 export const metadata: Metadata = { title: '内容导入' }
 
@@ -59,7 +60,10 @@ export default async function ContentImportHistoryPage({
       <h2 className="border-b pb-2 text-sm font-semibold">导入记录</h2>
       <ExportPolling
         active={records.some(
-          (record) => record.status === 'checking' || record.status === 'importing',
+          (record) =>
+            record.status === 'checking' ||
+            record.status === 'importing' ||
+            (record.method === 'push' && record.status === 'uploading'),
         )}
       />
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -87,6 +91,9 @@ export default async function ContentImportHistoryPage({
           />
         </FilterForm>
         <div className="flex gap-2">
+          <Button variant="outline" render={<Link href={importPushSettingsPath} />}>
+            接收密钥
+          </Button>
           <RefreshExports />
           <Button render={<Link href={`${importHistoryPath}/new`} />}>
             <Upload aria-hidden="true" data-icon="inline-start" />
@@ -113,7 +120,9 @@ export default async function ContentImportHistoryPage({
                   <p className="font-medium">
                     {record.sourceEnvironment === 'local' ? '本地' : '—'}
                   </p>
-                  <p className="text-xs text-muted-foreground">手动上传</p>
+                  <p className="text-xs text-muted-foreground">
+                    {record.method === 'push' ? `签名推送 · ${record.pushKeyName}` : '手动上传'}
+                  </p>
                 </TableCell>
                 <TableCell className="min-w-32 max-w-xs whitespace-normal">
                   <p className="font-medium wrap-anywhere">
@@ -144,7 +153,7 @@ export default async function ContentImportHistoryPage({
                           ? '查看进度'
                           : record.status === 'failed'
                             ? '查看问题'
-                            : record.status === 'uploading'
+                            : record.status === 'uploading' && record.method === 'upload'
                               ? '继续传输'
                               : '查看详情'}
                   </Button>

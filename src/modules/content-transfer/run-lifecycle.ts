@@ -9,7 +9,7 @@ export const activeRunStatuses = ['pending', 'running'] as const
 export function transferRunScope(
   environment: ServerEnvironment['APP_ENV'],
   direction: 'export' | 'import',
-  kind: 'pack' | 'check' | 'plan' | 'import',
+  kind: 'pack' | 'check' | 'plan' | 'import' | 'push',
 ) {
   return and(
     eq(contentTransferRuns.kind, kind),

@@ -20,24 +20,28 @@ export const exportStatusLabels = {
 export function ExportStatus({
   status,
   download,
+  delivery,
 }: {
   status: ExportRunStatus
   download?: 'running' | 'succeeded' | 'failed'
+  delivery?: { method: string; status: 'running' | 'succeeded' | 'failed' }
 }) {
+  const result = delivery?.status ?? download
+  const verb = delivery?.method === 'push' ? '推送' : '下载'
   const presentation =
-    status === 'succeeded' && download
-      ? download === 'succeeded'
-        ? '下载完成'
-        : download === 'running'
-          ? '下载中'
-          : '下载失败'
+    status === 'succeeded' && result
+      ? result === 'succeeded'
+        ? `${verb}完成`
+        : result === 'running'
+          ? `${verb}中`
+          : `${verb}失败`
       : exportStatusLabels[status]
   const tone =
-    status === 'failed' || download === 'failed'
+    status === 'failed' || result === 'failed'
       ? 'destructive'
       : status === 'interrupted'
         ? 'warning'
-        : status === 'running' || download === 'running'
+        : status === 'running' || result === 'running'
           ? 'accent'
           : status === 'succeeded'
             ? 'success'

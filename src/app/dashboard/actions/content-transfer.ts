@@ -7,6 +7,7 @@ import { logger } from '@/lib/logger'
 import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
 import { type ExportEstimate, exportHistoryPath } from '@/modules/content-transfer/contracts'
 import { ExportSelectionUnavailable } from '@/modules/content-transfer/estimate'
+import { ContentPushError } from '@/modules/content-transfer/push-contracts'
 import {
   cancelContentExport,
   getExportEstimate,
@@ -41,15 +42,19 @@ export async function startContentExportAction(
     statuses: formData.getAll('statuses'),
     audioSlots: formData.getAll('audioSlots'),
   }
+  const target = formData.get('targetId')
+  const targetId = typeof target === 'string' && target ? target : undefined
   let result: Awaited<ReturnType<typeof startContentExport>>
   try {
-    result = await startContentExport(input, actor)
+    result = await startContentExport(input, actor, targetId)
   } catch (error) {
+    if (error instanceof ContentPushError) return { error: error.message }
+    if (targetId) return { error: '暂时无法创建推送，请检查推送设置后重试。' }
     return { error: exportError(error, '暂时无法创建导出，请重试。') }
   }
   if ('error' in result) return { error: result.error }
   revalidatePath(exportHistoryPath)
-  redirect(`${exportHistoryPath}/${result.packageId}?download=1`)
+  redirect(`${exportHistoryPath}/${result.packageId}${targetId ? '' : '?download=1'}`)
 }
 
 export async function cancelContentExportAction(id: string) {

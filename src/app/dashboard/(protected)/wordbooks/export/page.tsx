@@ -31,6 +31,8 @@ import {
   formatExportSize,
   newExportHref,
 } from '@/modules/content-transfer/contracts'
+import { exportPushSettingsPath } from '@/modules/content-transfer/push-contracts'
+import { readPushSettings } from '@/modules/content-transfer/push-settings'
 import { readContentExport, readContentExports } from '@/modules/content-transfer/service'
 
 export const metadata: Metadata = { title: '内容导出' }
@@ -51,6 +53,8 @@ export default async function ContentExportHistoryPage({
     readContentExports({ query, status, page }, actor),
     typeof params.record === 'string' ? readContentExport(params.record, actor) : null,
   ])
+
+  const settings = detail ? await readPushSettings(actor) : null
 
   function href(targetPage = page, id?: string) {
     const search = new URLSearchParams()
@@ -95,6 +99,9 @@ export default async function ContentExportHistoryPage({
           />
         </FilterForm>
         <div className="ml-auto flex flex-wrap gap-2">
+          <Button variant="outline" render={<Link href={exportPushSettingsPath} />}>
+            推送设置
+          </Button>
           <RefreshExports />
           <Button render={<Link href={newExportHref()} />}>
             <Download aria-hidden="true" data-icon="inline-start" />
@@ -129,9 +136,9 @@ export default async function ContentExportHistoryPage({
                       </div>
                     ) : null}
                   </TableCell>
-                  <TableCell>下载文件</TableCell>
+                  <TableCell>{record.delivery?.target ?? '下载文件'}</TableCell>
                   <TableCell>
-                    <ExportStatus status={record.status} download={record.delivery?.status} />
+                    <ExportStatus status={record.status} delivery={record.delivery} />
                   </TableCell>
                   <TableCell>{record.actorName}</TableCell>
                   <TableCell>
@@ -188,7 +195,14 @@ export default async function ContentExportHistoryPage({
           )}
         </nav>
       )}
-      {detail?.status === 'succeeded' && <ExportRecordSheet record={detail} closeHref={href()} />}
+      {detail?.status === 'succeeded' && settings && (
+        <ExportRecordSheet
+          record={detail}
+          closeHref={href()}
+          targets={settings.targets}
+          pushReady={settings.configured && Boolean(settings.sender)}
+        />
+      )}
       <ExportPolling
         active={records.some(
           (record) =>

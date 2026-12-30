@@ -4,7 +4,6 @@ import { open } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { and, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
 import {
   contentTransferDeliveries,
@@ -13,12 +12,17 @@ import {
 } from '@/db/schema'
 import { logger } from '@/lib/logger'
 import { appendAuditLog } from '@/modules/audit/service'
-import type { AdminRole } from '@/modules/auth/roles'
-import { contentTransferAccess } from './access'
 import { exportArtifact } from './artifacts'
 import { type ExportRunStatus, exportSelectionSchema } from './contracts'
 import { estimateExport, exportBookOptions } from './estimate'
+import { type ExportActor, requireExport } from './export-access'
 import { launchTransferProcess } from './launch'
+import {
+  enqueueContentPush,
+  failUnpackedPushes,
+  interruptExpiredPushes,
+  readPushes,
+} from './push-runs'
 import {
   exportActiveStatuses,
   exportDeliveryHistory,
@@ -29,15 +33,7 @@ import {
   listExports,
 } from './repository'
 
-type ExportActor = { adminUserId: string; role: AdminRole }
-
-export class ExportAccessDenied extends Error {}
-
-function requireExport(actor: ExportActor) {
-  const environment = getServerEnvironment().APP_ENV
-  if (!contentTransferAccess(environment, actor.role).canExport) throw new ExportAccessDenied()
-  return environment
-}
+export { ExportAccessDenied } from './export-access'
 
 export async function getExportBookOptions(actor: ExportActor) {
   requireExport(actor)
@@ -52,6 +48,7 @@ export async function getExportEstimate(input: unknown, actor: ExportActor) {
 export async function startContentExport(
   input: unknown,
   actor: ExportActor,
+  targetId?: string,
 ): Promise<{ error: string } | { packageId: string }> {
   const environment = requireExport(actor)
   const selection = exportSelectionSchema.parse(input)
@@ -72,6 +69,7 @@ export async function startContentExport(
       requestedByAdminUserId: actor.adminUserId,
     })
     await tx.insert(contentTransferRuns).values({ id: runId, packageId, kind: 'pack' })
+    if (targetId) await enqueueContentPush(tx, environment, actor, packageId, targetId)
     await appendAuditLog(
       actor,
       {
@@ -87,6 +85,7 @@ export async function startContentExport(
     await launchTransferProcess('export', runId)
   } catch {
     await failExportLaunch(environment, runId)
+    await interruptExpiredPushes(environment)
   }
   return { packageId } as const
 }
@@ -97,6 +96,7 @@ export async function readContentExports(
 ) {
   const environment = requireExport(actor)
   await interruptExpiredExports(environment)
+  await interruptExpiredPushes(environment)
   return listExports(environment, filters)
 }
 
@@ -104,12 +104,14 @@ export async function readContentExport(id: string, actor: ExportActor) {
   const environment = requireExport(actor)
   if (!z.uuid().safeParse(id).success) return null
   await interruptExpiredExports(environment)
+  await interruptExpiredPushes(environment)
   const record = await findExport(environment, id)
   if (!record) return null
   return {
     ...record,
     filename: exportArtifact(environment, id).filename,
     deliveries: await exportDeliveryHistory(id),
+    pushes: await readPushes(id, actor),
   }
 }
 
@@ -130,6 +132,7 @@ export async function cancelContentExport(id: string, actor: ExportActor) {
       )
       .returning({ id: contentTransferRuns.id })
     if (!changed) return false
+    await failUnpackedPushes(environment, tx)
     await appendAuditLog(
       actor,
       {

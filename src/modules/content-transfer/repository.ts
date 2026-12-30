@@ -7,12 +7,15 @@ import {
   adminUsers,
   contentTransferDeliveries,
   contentTransferPackages,
+  contentTransferPushes,
   contentTransferRuns,
+  contentTransferTargets,
 } from '@/db/schema'
 import { logger } from '@/lib/logger'
 import { exportArtifact } from './artifacts'
 import type { ExportRunStatus } from './contracts'
 
+import { interruptExpiredPushes } from './push-runs'
 import { activeRunStatuses, interruptStaleRuns, transferRunScope } from './run-lifecycle'
 
 export const exportActiveStatuses = activeRunStatuses
@@ -55,6 +58,7 @@ export async function reconcileExportsAtStartup(environment: ServerEnvironment['
         ),
       )
     await interruptExpiredExports(environment)
+    await interruptExpiredPushes(environment)
   } catch (error) {
     logger.error({ err: error }, 'Unable to reconcile content exports at startup')
   }
@@ -135,7 +139,12 @@ export async function exportDeliveryHistory(id: string) {
     })
     .from(contentTransferDeliveries)
     .innerJoin(adminUsers, eq(adminUsers.id, contentTransferDeliveries.requestedByAdminUserId))
-    .where(eq(contentTransferDeliveries.packageId, id))
+    .where(
+      and(
+        eq(contentTransferDeliveries.packageId, id),
+        eq(contentTransferDeliveries.method, 'download'),
+      ),
+    )
     .orderBy(desc(contentTransferDeliveries.createdAt), desc(contentTransferDeliveries.id))
 }
 
@@ -166,9 +175,19 @@ export async function listExports(
         .selectDistinctOn([contentTransferDeliveries.packageId], {
           packageId: contentTransferDeliveries.packageId,
           status: contentTransferDeliveries.status,
+          method: contentTransferDeliveries.method,
+          target: contentTransferTargets.name,
           createdAt: contentTransferDeliveries.createdAt,
         })
         .from(contentTransferDeliveries)
+        .leftJoin(
+          contentTransferPushes,
+          eq(contentTransferPushes.deliveryId, contentTransferDeliveries.id),
+        )
+        .leftJoin(
+          contentTransferTargets,
+          eq(contentTransferTargets.id, contentTransferPushes.targetId),
+        )
         .where(
           inArray(
             contentTransferDeliveries.packageId,

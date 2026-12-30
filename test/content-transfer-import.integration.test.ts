@@ -71,6 +71,7 @@ let decryptProviderApiKey: typeof import('@/modules/content/generation/provider-
 let database: typeof import('@/db/client').db
 
 beforeAll(async () => {
+  await mkdir(resolve('.local'), { recursive: true })
   temporary = await mkdtemp(resolve('.local/import-preview-test-'))
   fixture = await multipartS3Fixture(temporary)
   receiver = await contentPushHttpFixture()

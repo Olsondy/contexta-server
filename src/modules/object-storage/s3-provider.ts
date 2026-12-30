@@ -427,7 +427,7 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
         throw error
       }
     },
-    read: (key, range) =>
+    read: (key, range, signal) =>
       this.transferRequest(key, async ({ bucket, client }) => {
         const response = await client.send(
           new GetObjectCommand({
@@ -435,6 +435,7 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
             Key: key,
             Range: range && `bytes=${range.start}-${range.end}`,
           }),
+          { abortSignal: signal },
         )
         if (!response.Body || response.ContentLength === undefined)
           throw new Error('Transfer response has no body or length')

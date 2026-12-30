@@ -49,7 +49,7 @@ contexta-server
 
 - 与 Web 同仓构建，作为独立 Node.js 进程运行，入口为 `src/worker/index.ts`；
 - 共享的 MP3 编码模块使用 `server-only` 边界标记。`pnpm dev:worker` 的源码子进程启用 `react-server` 条件，Worker／Operations 的 `tsup.config.ts` 将该标记解析为空模块；直接以 Node 执行引用编码器的 TypeScript 入口时，同样使用 `node --conditions=react-server --import tsx <入口>`。
-- 从 PostgreSQL 领取后台文本生成、内容音频、TTS 筛选范围批量导出和音频导入任务，复用领域 Service 与 Provider Adapter；已选内容的轻量 TTS 导出由 Web 实时返回且不进入 Worker，音频可通过非生产 Fake、讯飞流式 WebAPI、腾讯云 TextToVoice 或本地语音服务生成，并由统一 Object Storage Provider 写入 `media`；
+- 从 PostgreSQL 领取后台文本生成、内容音频、配音包导出和导入任务，复用领域 Service 与 Provider Adapter。待配音文本不超过 500 条时由 Web 直接返回，超过 500 条由 Worker 后台打包。音频可通过非生产 Fake、讯飞流式 WebAPI、腾讯云 TextToVoice 或本地语音服务生成，并由统一 Object Storage Provider 写入 `media`。
 - 无任务时按配置轮询，支持受控并发与信号优雅停止；
 - 领取任务使用 `FOR UPDATE SKIP LOCKED` 或等价语义；Job 记录 `attempts`、`maxAttempts`、`availableAt`、`lockedAt`、`lockedBy` 与 `lastError`，超时任务可回收，重试有上限和退避；新增任务类型复用这套领取与重试机制；
 - 同一 Worker 从独立的购买对账记录中领取微信虚拟支付查单与补确认发货工作；购买事务、重试与沙箱边界见[购买契约](../api/store-contract.md)，不调用内容 Agent。

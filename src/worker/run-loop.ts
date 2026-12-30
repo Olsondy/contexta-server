@@ -25,3 +25,26 @@ export async function runWorkerLoop(input: WorkerLoopInput): Promise<void> {
     }
   }
 }
+
+type ProcessorResult = { status: string }
+
+export function createWorkerProcessorCycle(
+  processors: ReadonlyArray<() => Promise<ProcessorResult>>,
+  signal: AbortSignal,
+  initialIndex = 0,
+  onProcessed?: (index: number, result: ProcessorResult) => void,
+) {
+  let next = initialIndex % processors.length
+  return async (): Promise<ProcessorResult> => {
+    for (let offset = 0; offset < processors.length && !signal.aborted; offset++) {
+      const index = (next + offset) % processors.length
+      const result = await processors[index]?.()
+      if (result && result.status !== 'idle') {
+        next = (index + 1) % processors.length
+        onProcessed?.(index, result)
+        return result
+      }
+    }
+    return { status: 'idle' }
+  }
+}

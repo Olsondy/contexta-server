@@ -13,7 +13,9 @@ storage.putImmutable = async (input) => {
 
 try {
   const before = process.memoryUsage().rss
-  const result = await processNextTtsImportJob({ workerId: 'audio-package-test-worker', storage })
+  const input = { workerId: 'audio-package-test-worker', storage }
+  let result = await processNextTtsImportJob(input)
+  while (result.status === 'yielded') result = await processNextTtsImportJob(input)
   process.stdout.write(
     JSON.stringify({
       ...result,

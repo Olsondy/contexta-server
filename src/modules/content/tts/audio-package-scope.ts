@@ -76,8 +76,9 @@ export function splitAudioPackageRows<T extends { wordRevisionId: string; source
   const result: T[][] = []
   let part: T[] = []
   let size = 0
-  // At 128 kbps and roughly five written characters per second.
-  const estimate = (row: T) => Math.max(12_000, 3_200 * row.sourceText.length)
+  // Measured 3,016 readings at 128 kbps and about 16 characters/s (991 bytes/character).
+  // Allow headroom for slower delivery.
+  const estimate = (row: T) => Math.max(12_000, 1_200 * row.sourceText.length)
   for (const group of groups.values()) {
     const bytes = group.reduce((sum, row) => sum + estimate(row), 0)
     if (group.length > TTS_IMPORT_MAX_ITEMS || bytes > AUDIO_PACKAGE_MAX_ESTIMATED_BYTES) {

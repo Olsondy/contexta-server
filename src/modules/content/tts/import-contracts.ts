@@ -251,13 +251,17 @@ async function readEntry(
   return fail('ZIP 解压大小与中央目录不一致', 'ZIP_DECOMPRESSION_FAILED')
 }
 
-export async function parseTtsImportPackage(source: ZipSource, signingSecret: string) {
-  const { entries, directoryStart } = await inspectDirectory(source)
+export async function parseTtsImportPackage(
+  source: ZipSource,
+  signingSecret: string,
+  metadataSource = source,
+) {
+  const { entries, directoryStart } = await inspectDirectory(metadataSource)
   const manifest = entries.get('manifest.json')
   const signature = entries.get('manifest.sig')
   if (!manifest || !signature) fail('配音包缺少清单或签名', 'MANIFEST_SIGNATURE_INVALID')
-  const bytes = await readEntry(source, manifest, directoryStart)
-  const signatureBytes = await readEntry(source, signature, directoryStart)
+  const bytes = await readEntry(metadataSource, manifest, directoryStart)
+  const signatureBytes = await readEntry(metadataSource, signature, directoryStart)
   if (!verifyTtsExportManifestSignature(bytes, signatureBytes.toString().trim(), signingSecret))
     fail('导出清单签名无效', 'MANIFEST_SIGNATURE_INVALID')
   let rows: TtsExportManifestRow[]

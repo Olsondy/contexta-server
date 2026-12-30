@@ -70,7 +70,7 @@ beforeAll(async () => {
                 ...question.context,
                 text: {
                   ...question.context.text,
-                  en: `${question.context.text.en} ${'A written example. '.repeat(55)}`.trim(),
+                  en: `${question.context.text.en} ${'A written example. '.repeat(140)}`.trim(),
                 },
               },
             })),

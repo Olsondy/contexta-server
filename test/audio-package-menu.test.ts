@@ -11,6 +11,7 @@ const idle = {
   replaceCount: 0,
   filteredHasContent: true,
   canImport: true,
+  upload: { uploading: false, progress: null },
 }
 
 describe('audio menu', () => {
@@ -21,6 +22,17 @@ describe('audio menu', () => {
       { action: 'records', label: '配音包记录' },
     ])
     expect(audioMenuItems({ ...idle, permitted: false })).toEqual([])
+  })
+
+  it.each([
+    [null, '准备上传…'],
+    [37, '上传中 37%'],
+  ])('explains why the import item is disabled while uploading (%s)', (progress, reason) => {
+    expect(audioMenuItems({ ...idle, upload: { uploading: true, progress } })).toContainEqual({
+      action: 'import',
+      label: '导入配音包',
+      reason,
+    })
   })
 
   it('uses the selected content for counts and to explain unavailable operations', () => {

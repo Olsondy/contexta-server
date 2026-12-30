@@ -58,7 +58,7 @@ export function AudioFileMenu({
               <Fragment key={action}>
                 {action === 'export' && index > 0 ? <DropdownMenuSeparator /> : null}
                 <DropdownMenuItem
-                  disabled={Boolean(reason) || (action === 'import' && importUpload.uploading)}
+                  disabled={Boolean(reason)}
                   onClick={() => (action === 'import' ? importUpload.choose() : onSelect(action))}
                 >
                   <Icon aria-hidden="true" />

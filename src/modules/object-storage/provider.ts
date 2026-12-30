@@ -75,6 +75,7 @@ export interface MultipartTransferStorage {
   read(
     objectKey: string,
     range?: { start: number; end: number },
+    signal?: AbortSignal,
   ): Promise<{
     stream: ReadableStream<Uint8Array>
     size: number

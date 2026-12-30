@@ -470,6 +470,7 @@ export function WordLibraryTable({
     replaceCount: replaceRevisions.length,
     filteredHasContent,
     canImport: canDirectUploadTts,
+    upload: importUpload,
   })
   function closeAudio() {
     setAudioDialog(null)

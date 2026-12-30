@@ -1346,14 +1346,21 @@ it.each(['v2', 'v3', 'v4'] as const)(
     const { buildTtsExportZip, parseTtsExportManifestJson } = await import(
       '@/modules/content/tts/export-contracts'
     )
-    const { buildSelectedTtsExportPackage } = await import('@/modules/content/tts/export-service')
+    const { requestAudioPackageExport } = await import('@/modules/content/tts/export-service')
     const { processNextTtsImportJob } = await import('@/modules/content/tts/import-processor')
     await sql`delete from word_pronunciation_bindings where word_id=${wordId}`
     await clearWordContent()
     await runImport(copyOf(textOnlySource.loaded))
     const revision = await currentRevision()
     const secret = process.env.BETTER_AUTH_SECRET ?? ''
-    const draft = await buildSelectedTtsExportPackage({ revisionIds: [revision.id] }, actor)
+    const draft = await requestAudioPackageExport(
+      {
+        scope: { kind: 'selection', wordIds: [wordId], revisionIds: [revision.id] },
+        kinds: ['word.pronunciation.us'],
+      },
+      actor,
+    )
+    if (draft.kind !== 'download') throw new Error('Expected a direct pronunciation export')
     let files = unzipSync(draft.bytes)
     const rows = parseTtsExportManifestJson(strFromU8(files['manifest.json'] ?? new Uint8Array()))
     const row = rows.find((entry) => 'wordId' in entry && entry.wordId === wordId)

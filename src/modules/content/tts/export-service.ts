@@ -55,12 +55,10 @@ import {
   legacyTtsExportPackageSchemaVersion,
   TTS_BULK_EXPORT_MAX_REVISIONS,
   TTS_EXPORT_MANIFEST_MAX_ITEMS,
-  TTS_SYNC_EXPORT_MAX_REVISIONS,
   type TtsBulkExportScope,
   TtsExportManifestLimitError,
   type TtsExportManifestRow,
   type TtsExportManifestVersion,
-  ttsBulkExportScopeSchema,
   ttsBulkExportScopeSnapshotSchema,
   ttsExportPackageSchemaVersion,
   ttsWordExportPackageSchemaVersion,
@@ -73,10 +71,6 @@ import {
   pronunciationReading,
   pronunciationSlot,
 } from './word-pronunciation'
-
-const selectedExportInputSchema = z.strictObject({
-  revisionIds: z.array(z.uuid()).min(1).max(TTS_SYNC_EXPORT_MAX_REVISIONS),
-})
 
 function signingSecret(): string {
   const secret = process.env.BETTER_AUTH_SECRET
@@ -124,10 +118,10 @@ function toManifestRow(
   }
 }
 
-async function prepareExportRows(
+async function prepareLegacyExportRows(
   revisionIds: readonly string[],
   tx: DbTransaction,
-): Promise<{ rows: PreparedExportRow[]; fallbackItemCount: number }> {
+): Promise<PreparedExportRow[]> {
   const existing = await tx
     .select({
       id: wordRevisions.id,
@@ -243,59 +237,7 @@ async function prepareExportRows(
   if (rows.length > TTS_EXPORT_MANIFEST_MAX_ITEMS) {
     throw new ContentServiceError('可导出的音频项目数量超出范围', 'INVALID_STATE')
   }
-  return {
-    rows,
-    fallbackItemCount: rows.filter((row) => row.capabilitySource === 'active_agent_fallback')
-      .length,
-  }
-}
-
-export type TtsSelectedExportPackage = {
-  bytes: Uint8Array
-  fileName: string
-  revisionCount: number
-  itemCount: number
-}
-
-export async function buildSelectedTtsExportPackage(
-  rawInput: unknown,
-  actor: ContentActor,
-): Promise<TtsSelectedExportPackage> {
-  assertExportPermission(actor)
-  const parsed = selectedExportInputSchema.safeParse(rawInput)
-  if (!parsed.success || new Set(parsed.data.revisionIds).size !== parsed.data.revisionIds.length) {
-    throw new ContentServiceError('请选择 1–100 个不重复的内容版本', 'VALIDATION_FAILED')
-  }
-  const secret = signingSecret()
-  const packageId = randomUUID()
-  const prepared = await db.transaction(async (tx) => {
-    const result = await prepareExportRows(parsed.data.revisionIds, tx)
-    await appendAuditLog(
-      actor,
-      {
-        action: 'word_revision.tts_exported_sync',
-        targetType: 'tts_export_package',
-        targetId: packageId,
-        metadata: {
-          revisionCount: parsed.data.revisionIds.length,
-          itemCount: result.rows.length,
-          fallbackItemCount: result.fallbackItemCount,
-        },
-      },
-      tx,
-    )
-    return result
-  })
-  return {
-    bytes: buildTtsExportZip(
-      prepared.rows.map((row) => toManifestRow(row, ttsExportPackageSchemaVersion)),
-      secret,
-      ttsExportPackageSchemaVersion,
-    ),
-    fileName: `contexta-tts-selected-${packageId}.zip`,
-    revisionCount: parsed.data.revisionIds.length,
-    itemCount: prepared.rows.length,
-  }
+  return rows
 }
 
 export async function summarizeAudioPackageExport(rawScope: unknown, actor: ContentActor) {
@@ -392,40 +334,6 @@ async function resolveBulkRevisionIds(
     )
   }
   return rows.map((row) => row.id)
-}
-
-export async function createTtsBulkExportJob(
-  rawScope: unknown,
-  actor: ContentActor,
-  storage?: ObjectStorageProvider,
-): Promise<{ jobId: string }> {
-  assertExportPermission(actor)
-  const parsed = ttsBulkExportScopeSchema.safeParse(rawScope)
-  if (!parsed.success) throw new ContentServiceError('批量导出范围无效', 'VALIDATION_FAILED')
-  storage ??= await getResourceStorageProvider('content')
-  await ensureTtsStorageWritable(storage)
-  return db.transaction(async (tx) => {
-    const [job] = await tx
-      .insert(ttsBulkExportJobs)
-      .values({
-        schemaVersion: ttsExportPackageSchemaVersion,
-        scopeSnapshot: parsed.data,
-        requestedByAdminUserId: actor.adminUserId,
-      })
-      .returning({ id: ttsBulkExportJobs.id })
-    if (!job) throw new ContentServiceError('创建批量导出任务失败', 'INVALID_STATE')
-    await appendAuditLog(
-      actor,
-      {
-        action: 'word_revision.tts_bulk_export_requested',
-        targetType: 'tts_bulk_export_job',
-        targetId: job.id,
-        metadata: { scope: parsed.data },
-      },
-      tx,
-    )
-    return { jobId: job.id }
-  })
 }
 
 type ClaimedBulkExportJob = {
@@ -564,7 +472,7 @@ async function loadOrPrepareBulkRows(claim: ClaimedBulkExportJob): Promise<Prepa
             scope.kinds,
             tx,
           )
-        : (await prepareExportRows(await resolveBulkRevisionIds(scope, tx), tx)).rows
+        : await prepareLegacyExportRows(await resolveBulkRevisionIds(scope, tx), tx)
     claim.version = ttsExportPackageSchemaVersion
     for (let offset = 0; offset < rows.length; offset += 500) {
       await tx.insert(ttsBulkExportItems).values(

@@ -1,5 +1,5 @@
 import { openAsBlob } from 'node:fs'
-import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { uploadMissingTransferParts } from '@/modules/content-transfer/browser-upload'
@@ -9,6 +9,7 @@ import { S3CompatibleObjectStorageProvider } from '@/modules/object-storage'
 import { multipartS3Fixture } from './fixtures/multipart-s3'
 
 it('resumes a transfer exceeding 256 MiB from authoritative paginated S3 parts', async () => {
+  await mkdir(resolve('.local'), { recursive: true })
   const directory = await mkdtemp(resolve('.local/multipart-test-'))
   const fixture = await multipartS3Fixture(directory)
   try {

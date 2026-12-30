@@ -115,13 +115,18 @@ function skipId3v2(bytes: Uint8Array): number {
   return 10 + size
 }
 
-export function inspectMp3Media(bytes: Uint8Array): { durationMs: number; frameCount: number } {
+export function inspectMp3Media(bytes: Uint8Array): {
+  durationMs: number
+  frameCount: number
+  maxBitrateKbps: number
+} {
   const bitrateV1Layer3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
   const bitrateV2Layer3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
   const sampleRates = [44_100, 48_000, 32_000]
   let offset = skipId3v2(bytes)
   let frameCount = 0
   let durationSeconds = 0
+  let maxBitrateKbps = 0
   while (offset + 4 <= bytes.length) {
     if (
       offset + 128 === bytes.length &&
@@ -153,12 +158,17 @@ export function inspectMp3Media(bytes: Uint8Array): { durationMs: number; frameC
     const frameLength =
       Math.floor(((mpeg1 ? 144 : 72) * bitrateKbps * 1_000) / sampleRate) + padding
     if (sampleRate <= 0 || frameLength <= 4 || offset + frameLength > bytes.length) break
+    maxBitrateKbps = Math.max(maxBitrateKbps, bitrateKbps)
     durationSeconds += (mpeg1 ? 1_152 : 576) / sampleRate
     frameCount += 1
     offset += frameLength
   }
   if (frameCount === 0 || durationSeconds <= 0) throw new Mp3ValidationError()
-  return { durationMs: Math.max(1, Math.round(durationSeconds * 1_000)), frameCount }
+  return {
+    durationMs: Math.max(1, Math.round(durationSeconds * 1_000)),
+    frameCount,
+    maxBitrateKbps,
+  }
 }
 
 export function validateAudioMedia(input: {

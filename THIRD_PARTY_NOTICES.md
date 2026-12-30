@@ -54,6 +54,22 @@ Upstream LICENSE permits commercial use under the LGPL, asks users to link LAME
 as a separate library, acknowledge LAME and its project website, and release
 modifications under the LGPL. The installed package retains that upstream notice.
 
+## mpg123-decoder
+
+The migration export worker decodes MP3 with `mpg123-decoder@1.0.3` before encoding
+high-bitrate clips. The npm package declares the **MIT License** (Ethan Halsall).
+It embeds libmpg123 as WebAssembly in a separate Node dependency and requires no
+system decoder, native addon or Python.
+
+- This version was published on **2025-10-20**. The upstream repository was
+  checked on **2026-12-30** and was active and unarchived, with its most recent
+  push on **2026-11-23**. [Published wrapper source and build inputs](https://github.com/eshaz/wasm-audio-decoders/tree/8f2428c1cd96b54dab74836c8471ff75fe35cbee).
+- libmpg123 is copyright © 1995–2020 Michael Hipp and others, distributed under
+  **GNU LGPL v2.1**. The wrapper release pins libmpg123 to
+  [08247b3](https://github.com/madebr/mpg123/tree/08247b317163175e62035893af3ff9e71a5dfefd);
+  the distribution terms are in [COPYING](https://github.com/madebr/mpg123/blob/08247b317163175e62035893af3ff9e71a5dfefd/COPYING).
+  mpg123 project: <https://www.mpg123.de/>.
+
 ## AICSS
 
 The Agent workbench components selectively adapt interaction and visual ideas from AICSS at commit `4556a918fd8c9358d42d2b24a3866301b8ea10a2`.

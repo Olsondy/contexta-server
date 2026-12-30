@@ -741,13 +741,15 @@ API 域名的 Nginx 允许 `/badge-assets/`，以及随应用部署的 `/wordboo
 
 按 [ADR 0080 的服务器执行修订](../decisions/0080-migrate-local-content-to-deployed-environments-by-script.md#后续修订2026-11-21在服务器-operations-容器中迁移)，开发机只上传归档和迁移选项，导入在目标环境已部署的 Operations 镜像内执行。旧 SSH 数据库／Garage 隧道路径已移除。包为 `content-migration-package.v5`（发音条目携带音标，每种读音有独立归档文件；v2、v3、v4 包仍可导入，旧发音归入目标词条的默认读音。见 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md)），包含 manifest 和音频；`.ctxa` 单归档旁附 `.sha256` 文件。默认导出每个 Word／用途／主题在 `in_review/approved` 中的最新版本；`--include-drafts` 加入草稿，`--status` 可重复指定。 指定 `--wordbook` 时，每个 Word 只导出它在所选词本中实际所属的 `(purposeId, themeId)` 内容线及对应音频；同一 Word 属于多本所选词本时取这些内容线的并集，主题仅来自所选词本和导出版本，范围修订只携带导出版本实际引用的记录。同时指定 `--word` 时取交集，仅筛选所选词本中的这些成员，不扩大内容线；存在但不在这些词本中的词条不导出，交集为空时产出空包。只指定 `--word`（或两者均不指定）保持原有行为，导出所选 Word 的所有用途／主题内容线及这些主题的范围修订。上述规则由本地与服务器 Operations 共用的导出函数执行，staging→production 同样生效。
 
-源库、目标库与两环境镜像须采用兼容结构；交换不负责结构升级或历史主题推断。只新增、不覆盖、不删除，保留主题 ID，ID 相同的主题即使目标已改名也复用并保留目标名称，同名不同 ID 的主题拒绝；词本用途／主题不符则报告冲突。目标最新版本内容和范围都相同才复用。按 [ADR 0080 的 2026-12-03 修订](../decisions/0080-migrate-local-content-to-deployed-environments-by-script.md#后续修订2026-12-03只做快进更新)，只在目标最新版本是源内容线经历过的状态时才快进：新版本按 Word／用途／主题编号追加并重新送审，未通过送审检查的留在草稿。目标环境自己改过的词跳过文本和音频，报告 `changedInTarget` 列出词条和双方版本号；`--force-word <lemma>` 可重复，只强制点名的词。报告的 `wordbookRevisions` 按词本列出新增／更新／复用／跳过，扩充导入后据此核对，不需要手工对比环境。旧包没有内容线历史，按原规则匹配并标为 `legacy`。Release、管理员、模型配置、学习数据不迁移；目标环境仍需人工审核发布。`--audio-only` 仅给内容相同的已有版本补空槽，并取消已填槽位的排队音频工作；运行中的 Worker 不被中断。
+源库、目标库与两环境镜像须采用兼容结构；交换不负责结构升级或历史主题推断。导入复用已有词条、用途和主题，保留主题 ID，ID 相同的主题即使目标已改名也复用并保留目标名称，同名不同 ID 的主题拒绝；词本用途／主题不符则报告冲突。目标最新版本内容和范围都相同才复用。按 [ADR 0080 的 2026-12-03 修订](../decisions/0080-migrate-local-content-to-deployed-environments-by-script.md#后续修订2026-12-03只做快进更新)，只在目标最新版本是源内容线经历过的状态时才快进：新版本按 Word／用途／主题编号追加并重新送审，未通过送审检查的留在草稿。目标环境自己改过的词跳过文本、词卡阅读和题目语境音频，词条发音仍按词条、口音和读音匹配。报告 `changedInTarget` 列出词条和双方版本号；`--force-word <lemma>` 可重复，只强制点名的词。报告的 `wordbookRevisions` 按词本列出新增／更新／复用／跳过，扩充导入后据此核对，不需要手工对比环境。旧包没有内容线历史，按原规则匹配并标为 `legacy`。Release、管理员、模型配置、学习数据不迁移；目标环境仍需人工审核发布。
 
-按 [ADR 0099 的决策修订](../decisions/0099-store-tts-audio-as-mp3-and-reclaim-transcoded-wav.md#决策修订2026-11-22在内容迁移边界保证-mp3)，`content:export --audio-format original|mp3` 默认 `original`。选择 `mp3` 会在导出暂存中把 WAV 转为单声道 CBR 48 kbps MP3，更新清单的对象 Key、SHA-256、大小和时长，已有 MP3 原样复制；源库与源对象保持原样。输出 `audioConversion` 含 `transcoded`、`copied`、`bytesBefore`、`bytesAfter`（按成功导出的音频条目累计）。WAV 校验或编码失败会标明对象 Key 并终止导出，`--skip-missing-audio` 仅跳过文件缺失，不跳过转码失败。`--skip-audio` 仍产出纯文本包。
+按 [ADR 0126](../decisions/0126-transfer-wordbook-content-from-the-dashboard.md)，脚本按词本分别提交用途、主题、词条、版本、成员和音频。不归属任何词本的内容单独处理。一个词本失败即停止，已提交的词本保留；修正原因后可用同一包重跑。每个环境的数据库在整次运行期间只允许一个导入。每组写入审计，已有提交的部分失败也写汇总审计。总报告和汇总审计按包内条目保留首次处理结果，共用条目只计一次。`wordbookRevisions` 和 `wordbookAudio` 按词本记录各自的处理结果，共用条目计入每个涉及的词本。预演按同样顺序模拟各组，回滚所有数据库写入。
+
+`content:export --audio-format original|mp3` 默认 `original`。选择 `mp3` 会把 WAV 和码率高于 48 kbps 的 MP3 转为单声道 CBR 48 kbps MP3，保留源采样率，更新清单的对象 Key、SHA-256、大小和时长。码率不高于 48 kbps 的 MP3 原样复制。导出先在只读快照中确定清单素材，再最多用四个 Node 工作线程处理音频，源库和源对象保持原样。输出 `audioConversion` 含 `transcoded`、`copied`、`bytesBefore`、`bytesAfter`（按成功导出的音频条目累计）。校验或转码失败会标明对象 Key，`--skip-missing-audio` 只跳过缺失文件。`--skip-audio` 产出纯文本包。
 
 按 [ADR 0080 的 2026-11-30 修订](../decisions/0080-migrate-local-content-to-deployed-environments-by-script.md#后续修订2026-11-30按音频槽位筛选导出)，`--slot <slotKey>` 可重复，把导出的音频限定为 `word.pronunciation.us`、`word.pronunciation.uk`、`card.reading`、`question.context` 中的所选槽位（`question.context` 覆盖该版本全部题目）；文本内容和版本选择不变，缺失检测与 `--skip-missing-audio` 只看所选槽位，与 `--skip-audio` 同用直接拒绝。`content:import` 接受同名参数，转给本地导出或 `--source-env staging` 的主机内导出。典型用法：首次导入只带发音和朗读，之后分批生成题目音频时用 `--slot question.context --word ...` 配合 `--audio-only`，每批只传新音频。
 
-目标导入无论包从本地上传还是 staging 在主机内导出，都会在写入 `media` 前把包中 WAV 转为 MP3；MP3 不重新编码，按 MP3 SHA-256 与 `audio/mpeg` 复用资产。旧 v2 WAV 包继续可读，dry-run 也执行转换与校验，但不写对象并回滚数据库事务。本地和 staging 无需先执行存量转码或清理。此保证限于本次新建的内容音频资产，目标原有槽位与历史 Release 不变；production MP3-only 的真实数据与真机播放验收见 [#146](https://github.com/Olsondy/contexta-server/issues/146)。
+导入在写入 `media` 前将旧包里的 WAV 转为 MP3，包内 MP3 原样使用。源文本与槽位匹配时，缺少音频则补齐，SHA-256 相同则复用，SHA-256 不同则追加当前绑定并保留旧绑定和文件。`--audio-only` 同样更新词条发音和内容相同的已有版本的音频。导入取消已更新槽位的排队工作；运行中的 Worker 写回时，预期绑定版本不符会被拒绝。已激活 Release 继续播放冻结的音频。预演执行转换与校验，无对象写入。详见[语音与音频](speech-audio.md#4-格式与内容迁移)。
 
 首次使用前（以下均留待目标主机人工执行，本次未连接服务器）：
 
@@ -762,13 +764,13 @@ pnpm content:import --env staging --admin-email admin@example.com --word example
 
 # 也可先保留可复用的单归档，再提交（目录需已存在）
 pnpm content:export --out .local/content.ctxa --wordbook my-book --skip-audio
-# 携带音频时可在本地先压缩包内 WAV，缩短上传时间（不改源对象）
+# 携带音频时可在本地把包内音频限制为 48 kbps MP3，缩短上传时间
 pnpm content:export --out .local/content-mp3.ctxa --wordbook my-book --audio-format mp3
 pnpm content:import --env staging --package .local/content.ctxa --admin-email admin@example.com --dry-run
-# 正式执行去掉 --dry-run；仅补音频加 --audio-only
+# 正式执行去掉 --dry-run；仅更新音频加 --audio-only
 # 报告 changedInTarget 中确认要覆盖的词，点名后重新导入
 pnpm content:import --env staging --wordbook my-book --force-word example --admin-email admin@example.com --dry-run
-# 只补一批题目音频：仅打包这些词的题目槽位
+# 只更新一批题目音频：仅打包这些词的题目槽位
 pnpm content:import --env staging --wordbook my-book --word example --slot question.context \
   --audio-only --admin-email admin@example.com --dry-run
 

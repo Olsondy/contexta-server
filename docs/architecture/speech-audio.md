@@ -82,15 +82,17 @@ Kokoro 在词卡音标与默认读法的主重音或音素有实质差异时才�
 
 ## 4. 格式与内容迁移
 
-依据 [ADR 0099](../decisions/0099-store-tts-audio-as-mp3-and-reclaim-transcoded-wav.md)。
+依据 [ADR 0099](../decisions/0099-store-tts-audio-as-mp3-and-reclaim-transcoded-wav.md) 和 [ADR 0126](../decisions/0126-transfer-wordbook-content-from-the-dashboard.md)。
 
 - 新生成的内容音频统一保存为不可变 MP3。Provider 返回 WAV 时，先校验再由 [mp3-encoder.ts](../../src/modules/content/tts/mp3-encoder.ts) 编码为单声道 CBR 48 kbps：仅接受单声道 16-bit PCM 与 16、22.05、24、32、44.1、48 kHz 采样率，不重采样。Provider 返回 MP3 时原样保存。
 - 存储的 SHA-256、大小和时长取自输出 MP3；转码不改变调用事实、音色、源文本哈希或审核哈希。历史 WAV 与已冻结 Release 按原格式读取。
-- 内容迁移导入同样只写入 MP3；包格式、旧包兼容与操作见[本地内容迁移](deployment.md#本地内容迁移)。
+- 内容迁移导出选择 `--audio-format mp3` 时，WAV 和高于 48 kbps 的 MP3 在打包时编码为单声道 CBR 48 kbps，保留源采样率。重新编码的资产使用 `tts/import/<SHA-256>.mp3`。不高于 48 kbps 的 MP3 原样复制。编解码库升级可能改变输出字节，迁移预览中会体现为音频替换。
+- 内容迁移导入只写入 MP3。朗读文本匹配且 SHA-256 不同时，追加当前绑定，将原绑定标为 `superseded`；发音按词条、口音和读音匹配。包格式、旧包兼容与操作见[本地内容迁移](deployment.md#本地内容迁移)。
 
 ## 5. 存储、冻结与清理
 
 - 生成与导入共用格式、MIME、可解码、大小、时长和对象元数据校验。资产只记录逻辑 Bucket 角色与对象键；Bucket 名、Endpoint 和凭据不进入内容或 Client 数据。非生产 Fake 与 S3-compatible Adapter 遵循同一契约，真实实现固定 Path-style（[ADR 0035](../decisions/0035-adopt-single-node-garage-for-mvp-object-storage.md)）。
+- S3 兼容存储写不可变对象前先核对对象元数据：缺失才写入，元数据一致则复用，有差异则报冲突。
 - 激活 Release 时，读取成员 Revision 对应读音的当前发音及其阅读、语境绑定并复核源文本哈希：缺失或过期的位置冻结为 `null`，其余校验对象可读性与 SHA-256。这是交付完整性检查，不表示发音经过人工批准。
 - 冻结后的引用不随后续替换变化，新音频通过新 Release 交付。
 - 磁盘写入门禁关闭时，新的合成、导出和导入暂停，文本流程和已有音频播放不受影响。

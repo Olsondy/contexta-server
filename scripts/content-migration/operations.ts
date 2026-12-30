@@ -43,6 +43,10 @@ async function main(args: string[]) {
         skipAudio: request.skipAudio,
         skipMissingAudio: request.skipMissingAudio,
         audioSlots: request.audioSlots,
+        audioWorkerUrl: new URL(
+          import.meta.url.endsWith('.ts') ? './audio-worker.ts' : './audio-worker.js',
+          import.meta.url,
+        ),
       })
       await writeContentMigrationArchive(join(outputDirectory, 'source'), archivePath)
       await chmod(archivePath, 0o644)

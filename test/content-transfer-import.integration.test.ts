@@ -47,6 +47,7 @@ let digestTarget: typeof import('../scripts/content-migration/target-state').mig
 let database: typeof import('@/db/client').db
 
 beforeAll(async () => {
+  await mkdir(resolve('.local'), { recursive: true })
   temporary = await mkdtemp(resolve('.local/import-preview-test-'))
   fixture = await multipartS3Fixture(temporary)
   for (const [name, value] of Object.entries({

@@ -4,6 +4,10 @@
 - 日期：2026-11-22
 - 关联：[ADR 0035](0035-adopt-single-node-garage-for-mvp-object-storage.md)（Garage 容量、不可变对象与受控清理）、[ADR 0038](0038-treat-tts-audio-as-derived-content-without-separate-review.md)（音频是派生内容，只做确定性技术校验）、[ADR 0057](0057-publish-approved-content-with-optional-frozen-audio.md)（Release 冻结音频资产）、[ADR 0077](0077-run-one-active-speech-service-with-per-accent-default-voices.md)（单一活动语音服务）、[ADR 0080](0080-migrate-local-content-to-deployed-environments-by-script.md)（环境间只增不覆盖的内容迁移）
 
+## 决策修订（2026-12-30）：导出包统一为 48 kbps
+
+[ADR 0126](0126-transfer-wordbook-content-from-the-dashboard.md) 第 3 节取代下文“已有 MP3 原样复制”的规则：从管理端导出或使用 `--audio-format mp3` 时，高于 48 kbps 的 MP3 也重新编码为 48 kbps。源环境的音频保持原样。
+
 ## 决策修订（2026-11-22）：在内容迁移边界保证 MP3
 
 本节取代下文要求依次执行本地／staging 存量转码与清理的安排，以及对 ADR 0035 常规清理条件的修改。用户试听 WAV、48 kbps 与 64 kbps 样本后接受单声道 CBR 48 kbps，编码参数保持不变。

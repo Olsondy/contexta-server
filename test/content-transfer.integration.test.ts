@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import postgres from 'postgres'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -22,6 +22,7 @@ let actor: { adminUserId: string; role: 'admin' }
 let service: typeof import('@/modules/content-transfer/service')
 
 beforeAll(async () => {
+  await mkdir(resolve('.local'), { recursive: true })
   temporary = await mkdtemp(resolve('.local/content-transfer-test-'))
   vi.stubEnv('APP_ENV', 'local')
   vi.stubEnv('OBJECT_STORAGE_BACKEND', 'local')

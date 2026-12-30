@@ -2,7 +2,7 @@
 
 import { Copy, Upload } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import {
   beginContentCheckAction,
   finishContentUploadAction,
@@ -40,6 +40,16 @@ export function ImportUpload({ existing }: { existing?: { id: string; filename: 
   const [sent, setSent] = useState(0)
   const [error, setError] = useState('')
 
+  // Leaving the page pauses the transfer, so a finished upload never navigates another page.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      active.current?.abort()
+    }
+  }, [])
+
   async function send(selected: File) {
     if (active.current) return
     if (
@@ -76,7 +86,9 @@ export function ImportUpload({ existing }: { existing?: { id: string; filename: 
           controller.signal,
         )
       }
+      controller.signal.throwIfAborted()
       result(await finishContentUploadAction(id))
+      if (!mounted.current) return
       router.replace(`${importHistoryPath}/${id}`)
       router.refresh()
     } catch (error) {

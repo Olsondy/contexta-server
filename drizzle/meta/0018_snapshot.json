@@ -1,5 +1,5 @@
 {
-  "id": "333311a0-cb32-41c3-8bb7-3a9dda7f9eb5",
+  "id": "64cc0544-b6ab-42a7-9a3b-df00c46bf531",
   "prevId": "62befe7c-9fec-458b-86a4-8e29c5a02a17",
   "version": "7",
   "dialect": "postgresql",
@@ -4738,8 +4738,8 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "content_transfer_previews_package_id_content_transfer_uploads_package_id_fk": {
-          "name": "content_transfer_previews_package_id_content_transfer_uploads_package_id_fk",
+        "content_transfer_previews_upload_fk": {
+          "name": "content_transfer_previews_upload_fk",
           "tableFrom": "content_transfer_previews",
           "tableTo": "content_transfer_uploads",
           "columnsFrom": [
@@ -4753,8 +4753,8 @@
         }
       },
       "compositePrimaryKeys": {
-        "content_transfer_previews_package_id_book_code_pk": {
-          "name": "content_transfer_previews_package_id_book_code_pk",
+        "content_transfer_previews_pk": {
+          "name": "content_transfer_previews_pk",
           "columns": [
             "package_id",
             "book_code"
@@ -5051,8 +5051,8 @@
         }
       },
       "foreignKeys": {
-        "content_transfer_uploads_package_id_content_transfer_packages_id_fk": {
-          "name": "content_transfer_uploads_package_id_content_transfer_packages_id_fk",
+        "content_transfer_uploads_package_fk": {
+          "name": "content_transfer_uploads_package_fk",
           "tableFrom": "content_transfer_uploads",
           "tableTo": "content_transfer_packages",
           "columnsFrom": [

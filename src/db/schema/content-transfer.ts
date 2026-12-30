@@ -131,9 +131,7 @@ export const contentTransferDeliveries = pgTable(
 export const contentTransferUploads = pgTable(
   'content_transfer_uploads',
   {
-    packageId: uuid('package_id')
-      .primaryKey()
-      .references(() => contentTransferPackages.id),
+    packageId: uuid('package_id').primaryKey(),
     filename: text('filename').notNull(),
     expectedBytes: bigint('expected_bytes', { mode: 'number' }).notNull(),
     fingerprint: text('fingerprint').notNull(),
@@ -148,6 +146,11 @@ export const contentTransferUploads = pgTable(
     clips: jsonb('clips').$type<Record<string, PreviewClip>>(),
   },
   (table) => [
+    foreignKey({
+      name: 'content_transfer_uploads_package_fk',
+      columns: [table.packageId],
+      foreignColumns: [contentTransferPackages.id],
+    }),
     index('content_transfer_uploads_expiry_idx')
       .on(table.expiresAt)
       .where(sql`${table.purgedAt} is null`),
@@ -158,12 +161,20 @@ export const contentTransferUploads = pgTable(
 export const contentTransferPreviews = pgTable(
   'content_transfer_previews',
   {
-    packageId: uuid('package_id')
-      .notNull()
-      .references(() => contentTransferUploads.packageId),
+    packageId: uuid('package_id').notNull(),
     bookCode: text('book_code').notNull(),
     position: integer('position').notNull(),
     preview: jsonb('preview').$type<PreviewBook>().notNull(),
   },
-  (table) => [primaryKey({ columns: [table.packageId, table.bookCode] })],
+  (table) => [
+    primaryKey({
+      name: 'content_transfer_previews_pk',
+      columns: [table.packageId, table.bookCode],
+    }),
+    foreignKey({
+      name: 'content_transfer_previews_upload_fk',
+      columns: [table.packageId],
+      foreignColumns: [contentTransferUploads.packageId],
+    }),
+  ],
 )

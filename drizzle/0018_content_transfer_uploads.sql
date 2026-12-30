@@ -3,7 +3,7 @@ CREATE TABLE "content_transfer_previews" (
 	"book_code" text NOT NULL,
 	"position" integer NOT NULL,
 	"preview" jsonb NOT NULL,
-	CONSTRAINT "content_transfer_previews_package_id_book_code_pk" PRIMARY KEY("package_id","book_code")
+	CONSTRAINT "content_transfer_previews_pk" PRIMARY KEY("package_id","book_code")
 );
 --> statement-breakpoint
 CREATE TABLE "content_transfer_uploads" (
@@ -23,7 +23,7 @@ CREATE TABLE "content_transfer_uploads" (
 	CONSTRAINT "content_transfer_uploads_positive_size" CHECK ("content_transfer_uploads"."expected_bytes" > 0)
 );
 --> statement-breakpoint
-ALTER TABLE "content_transfer_previews" ADD CONSTRAINT "content_transfer_previews_package_id_content_transfer_uploads_package_id_fk" FOREIGN KEY ("package_id") REFERENCES "public"."content_transfer_uploads"("package_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "content_transfer_uploads" ADD CONSTRAINT "content_transfer_uploads_package_id_content_transfer_packages_id_fk" FOREIGN KEY ("package_id") REFERENCES "public"."content_transfer_packages"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "content_transfer_previews" ADD CONSTRAINT "content_transfer_previews_upload_fk" FOREIGN KEY ("package_id") REFERENCES "public"."content_transfer_uploads"("package_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "content_transfer_uploads" ADD CONSTRAINT "content_transfer_uploads_package_fk" FOREIGN KEY ("package_id") REFERENCES "public"."content_transfer_packages"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "content_transfer_uploads_expiry_idx" ON "content_transfer_uploads" USING btree ("expires_at") WHERE "content_transfer_uploads"."purged_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "content_transfer_runs_one_check_idx" ON "content_transfer_runs" USING btree ("kind") WHERE "content_transfer_runs"."kind" = 'check' and "content_transfer_runs"."status" in ('pending', 'running');

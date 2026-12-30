@@ -18,6 +18,8 @@ const usage = `Usage:
 Without --package, exports the local selection then uploads it. --source-env staging promotes
 on the server to production. Content goes on top only of target revisions the source already
 went through; words the target changed are skipped and reported, unless named by --force-word.
+Matching audio is filled or replaced as needed. --audio-only updates existing audio slots and
+word pronunciations. Each wordbook commits separately.
 Returns a job ID immediately; status/report reconnect independently.`
 const { values } = parseArgs({
   options: {

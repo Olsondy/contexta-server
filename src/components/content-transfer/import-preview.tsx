@@ -1,5 +1,10 @@
 import Link from 'next/link'
 import { ImportPreviewSheet } from '@/components/content-transfer/import-preview-sheet'
+import {
+  ForceImportWord,
+  ImportBookCheckbox,
+  ImportSelectionForm,
+} from '@/components/content-transfer/import-selection'
 import { RevisionAudioControl } from '@/components/revision-audio-control'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -87,6 +92,7 @@ export function ImportPreview({
   query,
   wordId,
   page,
+  completed,
 }: {
   id: string
   preview: NonNullable<Awaited<ReturnType<typeof readImportPreview>>>
@@ -94,6 +100,7 @@ export function ImportPreview({
   query: string
   wordId?: string
   page: number
+  completed: string[]
 }) {
   const { book, report, bookNames } = preview
   const category = categories.find(([key]) => key === rawCategory)?.[0]
@@ -114,7 +121,10 @@ export function ImportPreview({
     return `${importHistoryPath}/${id}?${params}`
   }
   return (
-    <>
+    <ImportSelectionForm
+      packageId={id}
+      eligible={bookCodes.filter((code) => !completed.includes(code))}
+    >
       <Card>
         <CardHeader>
           <CardTitle>词本变更汇总</CardTitle>
@@ -125,11 +135,17 @@ export function ImportPreview({
             {report.audio.replaced} 条音频将替换 · {report.audio.filled} 条音频将补齐
           </p>
           {!!report.review.keptDraft.length && (
-            <p className="mb-4 text-sm">{report.review.keptDraft.length} 个版本将保留为草稿</p>
+            <p className="mb-4 text-sm wrap-anywhere text-destructive">
+              {report.review.keptDraft.length} 个版本未通过送审检查，所在词本无法导入：
+              {report.review.keptDraft.map((entry) => entry.split('：')[0]).join('、')}
+            </p>
           )}
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <span className="sr-only">选择词本</span>
+                </TableHead>
                 <TableHead>词本</TableHead>
                 {categories.slice(0, 6).map(([key, label]) => (
                   <TableHead key={key}>{label}</TableHead>
@@ -146,6 +162,13 @@ export function ImportPreview({
                   bookNames.find((item) => item.code === code)?.name ?? '未归入词本的词条'
                 return (
                   <TableRow key={code} data-state={code === book?.code ? 'selected' : undefined}>
+                    <TableCell>
+                      <ImportBookCheckbox
+                        code={code}
+                        name={name}
+                        completed={completed.includes(code)}
+                      />
+                    </TableCell>
                     <TableCell>
                       <Link
                         className="font-medium underline-offset-4 hover:underline"
@@ -256,6 +279,9 @@ export function ImportPreview({
                         ]
                           .filter(Boolean)
                           .join(' · ') || '词本成员'}
+                        {word.outcome === 'skippedChanged' && !completed.includes(book.code) && (
+                          <ForceImportWord code={book.code} id={word.id} lemma={word.lemma} />
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
@@ -364,6 +390,6 @@ export function ImportPreview({
             })}
         </ImportPreviewSheet>
       )}
-    </>
+    </ImportSelectionForm>
   )
 }

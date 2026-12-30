@@ -44,6 +44,7 @@ export type PreviewBook = {
   code: string
   name: string
   digest: string
+  targetDigest?: string
   words: PreviewWord[]
 }
 
@@ -57,6 +58,9 @@ export const uploadStatusLabels = {
   failed: '检查未通过',
   interrupted: '已中断',
   expired: '已过期',
+  importing: '导入中',
+  imported: '已完成',
+  partial: '待继续导入',
 } as const
 export type UploadStatus = keyof typeof uploadStatusLabels
 

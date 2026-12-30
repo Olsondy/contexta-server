@@ -60,6 +60,7 @@ import { prepareMigrationAudio } from './audio'
 import {
   type MigrationDatabase,
   type MigrationHandle,
+  type MigrationImportSession,
   withMigrationImportSession,
 } from './database'
 import { ContentMigrationError } from './failure'
@@ -92,6 +93,19 @@ export type ContentMigrationImportInput = {
   audioOnly?: boolean
   /** Lemmas whose content goes on top even though the target changed it. */
   forceWords?: string[]
+  onBaseline?: (groups: MigrationGroup[], tx: MigrationHandle) => Promise<void>
+  dashboard?: {
+    runId: string
+    actorId: string
+    selection: ReadonlyMap<string | null, ReadonlySet<string>>
+    starting?: (group: MigrationGroup) => Promise<void>
+    beforeGroup?: (group: MigrationGroup, tx: MigrationHandle) => Promise<void>
+    afterGroup?: (
+      group: MigrationGroup,
+      report: ContentMigrationImportReport,
+      tx: MigrationHandle,
+    ) => Promise<void>
+  }
   onGroupPlan?: (plan: MigrationGroupPlan, tx: MigrationHandle) => Promise<void>
 }
 
@@ -132,12 +146,13 @@ async function idExists(
 async function resolveAdmin(
   db: MigrationHandle,
   email: string,
+  actorId?: string,
 ): Promise<{ id: string; email: string }> {
   const normalized = email.trim().toLowerCase()
   const [admin] = await db
     .select({ id: adminUsers.id, email: adminUsers.email, banned: adminUsers.banned })
     .from(adminUsers)
-    .where(eq(adminUsers.email, normalized))
+    .where(actorId ? eq(adminUsers.id, actorId) : eq(adminUsers.email, normalized))
     .limit(1)
   if (!admin) throw new ContentMigrationError(`目标环境没有管理员：${normalized}`)
   if (admin.banned) throw new ContentMigrationError(`管理员已被禁用：${normalized}`)
@@ -204,6 +219,7 @@ function createGroupReport(input: ContentMigrationImportInput, reported: Readonl
 
 export async function importContentMigrationPackage(
   input: ContentMigrationImportInput,
+  session?: MigrationImportSession,
 ): Promise<ContentMigrationImportReport> {
   const { manifest } = input.package
   const report = emptyReport(input)
@@ -215,10 +231,15 @@ export async function importContentMigrationPackage(
   if (unknownForced.length > 0)
     throw new ContentMigrationError(`迁移包中没有这些词条：${unknownForced.join(', ')}`)
 
-  return withMigrationImportSession(input.database, async ({ database, transaction }) => {
-    const admin = await resolveAdmin(database, input.adminEmail)
-    const importId = randomUUID()
-    const groups = groupImportManifest(manifest)
+  const perform = async ({ database, transaction }: MigrationImportSession) => {
+    const admin = await resolveAdmin(database, input.adminEmail, input.dashboard?.actorId)
+    const dashboard = input.dashboard
+    const importId = dashboard?.runId ?? randomUUID()
+    const groups = groupImportManifest(manifest).filter(
+      (group) => !dashboard || dashboard.selection.has(group.wordbookCode),
+    )
+    if (dashboard && groups.length !== dashboard.selection.size)
+      throw new ContentMigrationError('内容包中找不到所选词本。')
     const reported = new Set<object>()
     const auditSummary = async (status: 'succeeded' | 'failed', failedWordbook?: string | null) => {
       await database.insert(auditLogs).values({
@@ -238,25 +259,35 @@ export async function importContentMigrationPackage(
     const runGroup = async (tx: DbTransaction, group: (typeof groups)[number]) => {
       const scopedInput = { ...input, package: { ...input.package, manifest: group.manifest } }
       const result = createGroupReport(scopedInput, reported)
+      await dashboard?.beforeGroup?.(group, tx)
       await executeImportGroup(tx, scopedInput, admin, result, forcedLemmas, group.wordbookCode)
+      await dashboard?.afterGroup?.(group, result.report, tx)
       if (!report.dryRun) {
         await tx.insert(auditLogs).values({
           actorAdminUserId: admin.id,
           action: 'content.migration_wordbook_imported',
           targetType: 'content_migration',
           targetId: importId,
-          metadata: { ...result.report, wordbookCode: group.wordbookCode },
+          metadata: {
+            ...result.report,
+            wordbookCode: group.wordbookCode,
+            ...(dashboard ? { status: 'succeeded' } : {}),
+          },
         })
       }
       return result
     }
     if (report.dryRun) {
       try {
-        await transaction(async (tx) => {
-          for (const group of groups)
-            mergeGroupReport(report, group.wordbookCode, await runGroup(tx, group), reported)
-          throw new DryRunRollback()
-        })
+        await transaction(
+          async (tx) => {
+            await input.onBaseline?.(groups, tx)
+            for (const group of groups)
+              mergeGroupReport(report, group.wordbookCode, await runGroup(tx, group), reported)
+            throw new DryRunRollback()
+          },
+          input.onBaseline || dashboard ? 'repeatable read' : undefined,
+        )
       } catch (error) {
         if (!(error instanceof DryRunRollback)) throw error
       }
@@ -264,16 +295,22 @@ export async function importContentMigrationPackage(
     }
     for (const group of groups) {
       try {
-        const result = await transaction((tx) => runGroup(tx, group))
+        await dashboard?.starting?.(group)
+        const result = await transaction(
+          (tx) => runGroup(tx, group),
+          dashboard ? 'serializable' : undefined,
+        )
         mergeGroupReport(report, group.wordbookCode, result, reported)
       } catch (error) {
-        if (report.wordbookAudio.length > 0) await auditSummary('failed', group.wordbookCode)
+        if (!dashboard && report.wordbookAudio.length > 0)
+          await auditSummary('failed', group.wordbookCode)
         throw error
       }
     }
-    await auditSummary('succeeded')
+    if (!dashboard) await auditSummary('succeeded')
     return report
-  })
+  }
+  return session ? perform(session) : withMigrationImportSession(input.database, perform)
 }
 
 async function executeImportGroup(
@@ -284,7 +321,7 @@ async function executeImportGroup(
   forcedLemmas: ReadonlySet<string>,
   wordbookCode: string | null,
 ) {
-  await importGroup(tx, input, admin, result, forcedLemmas)
+  await importGroup(tx, input, admin, result, forcedLemmas, wordbookCode)
   if (input.onGroupPlan) {
     const plan = {
       wordbookCode,
@@ -406,7 +443,9 @@ function packagePronunciations(manifest: ContentMigrationManifest) {
   return [...currentPronunciations.values()]
 }
 
-function groupImportManifest(manifest: ContentMigrationManifest) {
+export type MigrationGroup = { wordbookCode: string | null; manifest: ContentMigrationManifest }
+
+export function groupImportManifest(manifest: ContentMigrationManifest): MigrationGroup[] {
   const pronunciations = packagePronunciations(manifest)
   const coveredWords = new Set<string>()
   const coveredRevisions = new Set<ContentMigrationRevisionEntry>()
@@ -414,7 +453,7 @@ function groupImportManifest(manifest: ContentMigrationManifest) {
   const coveredThemes = new Set<string>()
   const coveredScopes = new Set<string>()
 
-  const groups = manifest.wordbooks.map((book) => {
+  const groups: MigrationGroup[] = manifest.wordbooks.map((book) => {
     const wordbookWords = manifest.wordbookWords.filter((item) => item.wordbookId === book.id)
     const wordIds = new Set(wordbookWords.map((item) => item.wordId))
     const revisions = manifest.revisions.filter(
@@ -495,6 +534,7 @@ async function importGroup(
   admin: { id: string },
   result: ReturnType<typeof createGroupReport>,
   forcedLemmas: ReadonlySet<string>,
+  wordbookCode: string | null,
 ) {
   const { manifest } = input.package
   const { report, recordEntry, facts } = result
@@ -642,7 +682,7 @@ async function importGroup(
   }
 
   const audio = createAudioImporter({ tx, input, admin, report, recordEntry, plans: result.audio })
-  let revisionBatch = createRevisionBatch(tx)
+  let revisionBatch = createRevisionBatch(tx, Boolean(input.dashboard))
   const scopes = new Set<string>()
   const pendingAudio: Array<{
     revisionId: string
@@ -657,7 +697,7 @@ async function importGroup(
           await audio.bind(revisionId, lemma, entry.revision, audioEntry)
       }
     }
-    revisionBatch = createRevisionBatch(tx)
+    revisionBatch = createRevisionBatch(tx, Boolean(input.dashboard))
     pendingAudio.length = 0
     scopes.clear()
   }
@@ -689,7 +729,9 @@ async function importGroup(
       lemma,
       adminId: admin.id,
       insertMissing,
-      forced: forcedLemmas.has(lemma),
+      forced:
+        input.dashboard?.selection.get(wordbookCode)?.has(entry.revision.id) ??
+        forcedLemmas.has(lemma),
       record,
       plan: input.onGroupPlan ? (entry) => result.revisions.push(entry) : undefined,
     })
@@ -1120,7 +1162,7 @@ async function editedInTarget(tx: DbTransaction, revisionId: string): Promise<bo
 }
 
 /** Child tables are written across revisions in FK order, then checked through the normal gate. */
-function createRevisionBatch(tx: DbTransaction) {
+function createRevisionBatch(tx: DbTransaction, requireReview: boolean) {
   const rows = {
     modules: [] as Array<typeof revisionContentModules.$inferInsert>,
     senses: [] as Array<typeof wordSenses.$inferInsert>,
@@ -1156,6 +1198,8 @@ function createRevisionBatch(tx: DbTransaction) {
             report.review.inReview += 1
           })
         } else {
+          if (requireReview)
+            throw new ContentMigrationError(`${row.lemma} 未通过送审检查。请修正源内容后重新打包。`)
           draftIds.push(row.id)
           row.record((report) => {
             report.review.keptDraft.push(

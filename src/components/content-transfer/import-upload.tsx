@@ -192,7 +192,15 @@ export function ImportUpload({ existing }: { existing?: { id: string; filename: 
   )
 }
 
-export function RecheckImport({ id, label }: { id: string; label: string }) {
+export function RecheckImport({
+  id,
+  label,
+  returnHref,
+}: {
+  id: string
+  label: string
+  returnHref?: string
+}) {
   const router = useRouter()
   const [pending, transition] = useTransition()
   const [error, setError] = useState('')
@@ -205,7 +213,8 @@ export function RecheckImport({ id, label }: { id: string; label: string }) {
           transition(async () => {
             const response = await beginContentCheckAction(id)
             setError(response.error ?? '')
-            router.refresh()
+            if (response.data && returnHref) router.push(returnHref)
+            else router.refresh()
           })
         }
       >

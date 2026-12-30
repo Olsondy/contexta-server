@@ -3,13 +3,13 @@ import { type UploadStatus, uploadStatusLabels } from '@/modules/content-transfe
 
 export function ImportStatus({ status }: { status: UploadStatus }) {
   const tone =
-    status === 'ready'
+    status === 'ready' || status === 'imported'
       ? 'success'
-      : status === 'checking'
+      : status === 'checking' || status === 'importing'
         ? 'accent'
         : status === 'failed'
           ? 'destructive'
-          : status === 'interrupted' || status === 'uploading'
+          : status === 'interrupted' || status === 'uploading' || status === 'partial'
             ? 'warning'
             : 'neutral'
   return (

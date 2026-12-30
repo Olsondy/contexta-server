@@ -3,9 +3,9 @@ import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { logger } from '@/lib/logger'
 
-/** The IPC channel ties packing to Web's process lifetime, independent of requests and tabs. */
+/** The IPC channel ties background work to Web's process lifetime, independent of requests and tabs. */
 export async function launchTransferProcess(
-  kind: 'export' | 'check',
+  kind: 'export' | 'check' | 'import',
   runId: string,
 ): Promise<void> {
   const args =

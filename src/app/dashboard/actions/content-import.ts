@@ -4,6 +4,12 @@ import { ZodError } from 'zod'
 import { logger } from '@/lib/logger'
 import { requireContentImportActor } from '@/modules/content-transfer/admin-entry'
 import {
+  confirmContentImport,
+  prepareContentImport,
+  readContentImportPlan,
+  resumeContentImport,
+} from '@/modules/content-transfer/import-run-service'
+import {
   beginContentCheck,
   finishContentUpload,
   resumeContentUpload,
@@ -43,4 +49,20 @@ export async function finishContentUploadAction(id: string) {
 }
 export async function beginContentCheckAction(id: string) {
   return command((actor) => beginContentCheck(id, actor))
+}
+
+export async function prepareContentImportAction(id: string, input: unknown) {
+  return command((actor) => prepareContentImport(id, input, actor))
+}
+
+export async function readContentImportPlanAction(id: string, planId: string) {
+  return command((actor) => readContentImportPlan(id, planId, actor))
+}
+
+export async function confirmContentImportAction(id: string, planId: string) {
+  return command((actor) => confirmContentImport(id, planId, actor))
+}
+
+export async function resumeContentImportAction(id: string) {
+  return command((actor) => resumeContentImport(id, actor))
 }

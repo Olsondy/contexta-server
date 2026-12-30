@@ -1,0 +1,58 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { ZodError } from 'zod'
+import { logger } from '@/lib/logger'
+import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
+import { type ExportEstimate, exportHistoryPath } from '@/modules/content-transfer/contracts'
+import { ExportSelectionUnavailable } from '@/modules/content-transfer/estimate'
+import {
+  cancelContentExport,
+  getExportEstimate,
+  startContentExport,
+} from '@/modules/content-transfer/service'
+
+function exportError(error: unknown, fallback: string) {
+  if (error instanceof ExportSelectionUnavailable) return error.message
+  if (error instanceof ZodError) return '请选择词本与审核状态。'
+  logger.error({ err: error }, fallback)
+  return fallback
+}
+
+export async function estimateContentExportAction(
+  selection: unknown,
+): Promise<{ estimate: ExportEstimate } | { error: string }> {
+  const actor = await requireContentExportActor()
+  try {
+    return { estimate: await getExportEstimate(selection, actor) } as const
+  } catch (error) {
+    return { error: exportError(error, '暂时无法预估内容包，请重试。') } as const
+  }
+}
+
+export async function startContentExportAction(
+  _state: { error?: string },
+  formData: FormData,
+): Promise<{ error?: string }> {
+  const actor = await requireContentExportActor()
+  const input = {
+    wordbookIds: formData.getAll('wordbookIds'),
+    statuses: formData.getAll('statuses'),
+    audioSlots: formData.getAll('audioSlots'),
+  }
+  let result: Awaited<ReturnType<typeof startContentExport>>
+  try {
+    result = await startContentExport(input, actor)
+  } catch (error) {
+    return { error: exportError(error, '暂时无法创建导出，请重试。') }
+  }
+  if ('error' in result) return { error: result.error }
+  revalidatePath(exportHistoryPath)
+  redirect(`${exportHistoryPath}/${result.packageId}?download=1`)
+}
+
+export async function cancelContentExportAction(id: string) {
+  await cancelContentExport(id, await requireContentExportActor())
+  revalidatePath(exportHistoryPath)
+}

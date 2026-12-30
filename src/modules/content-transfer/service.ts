@@ -1,0 +1,225 @@
+import 'server-only'
+import { randomUUID } from 'node:crypto'
+import { open } from 'node:fs/promises'
+import { Readable } from 'node:stream'
+import { and, eq, inArray } from 'drizzle-orm'
+import { z } from 'zod'
+import { getServerEnvironment } from '@/config/env'
+import { db } from '@/db/client'
+import {
+  contentTransferDeliveries,
+  contentTransferPackages,
+  contentTransferRuns,
+} from '@/db/schema'
+import { logger } from '@/lib/logger'
+import { appendAuditLog } from '@/modules/audit/service'
+import type { AdminRole } from '@/modules/auth/roles'
+import { contentTransferAccess } from './access'
+import { exportArtifact } from './artifacts'
+import { type ExportRunStatus, exportSelectionSchema } from './contracts'
+import { estimateExport, exportBookOptions } from './estimate'
+import { launchExportProcess } from './launch'
+import {
+  exportActiveStatuses,
+  exportDeliveryHistory,
+  exportRunScope,
+  failExportLaunch,
+  findExport,
+  interruptExpiredExports,
+  listExports,
+} from './repository'
+
+type ExportActor = { adminUserId: string; role: AdminRole }
+
+export class ExportAccessDenied extends Error {}
+
+function requireExport(actor: ExportActor) {
+  const environment = getServerEnvironment().APP_ENV
+  if (!contentTransferAccess(environment, actor.role).canExport) throw new ExportAccessDenied()
+  return environment
+}
+
+export async function getExportBookOptions(actor: ExportActor) {
+  requireExport(actor)
+  return exportBookOptions()
+}
+
+export async function getExportEstimate(input: unknown, actor: ExportActor) {
+  requireExport(actor)
+  return estimateExport(exportSelectionSchema.parse(input))
+}
+
+export async function startContentExport(
+  input: unknown,
+  actor: ExportActor,
+): Promise<{ error: string } | { packageId: string }> {
+  const environment = requireExport(actor)
+  const selection = exportSelectionSchema.parse(input)
+  selection.wordbookIds = [...new Set(selection.wordbookIds)]
+  selection.statuses = [...new Set(selection.statuses)]
+  selection.audioSlots = [...new Set(selection.audioSlots)]
+  const estimate = await estimateExport(selection)
+  if (estimate.wordCount === 0) return { error: '没有符合所选审核状态的词条。' } as const
+  const packageId = randomUUID()
+  const runId = randomUUID()
+  await db.transaction(async (tx) => {
+    await tx.insert(contentTransferPackages).values({
+      id: packageId,
+      environment,
+      direction: 'export',
+      selection,
+      wordbooks: estimate.books,
+      requestedByAdminUserId: actor.adminUserId,
+    })
+    await tx.insert(contentTransferRuns).values({ id: runId, packageId, kind: 'pack' })
+    await appendAuditLog(
+      actor,
+      {
+        action: 'content_transfer.export_started',
+        targetType: 'content_transfer_package',
+        targetId: packageId,
+        metadata: { runId, wordbookIds: selection.wordbookIds },
+      },
+      tx,
+    )
+  })
+  try {
+    await launchExportProcess(runId)
+  } catch {
+    await failExportLaunch(environment, runId)
+  }
+  return { packageId } as const
+}
+
+export async function readContentExports(
+  filters: { query?: string; status?: ExportRunStatus; page: number },
+  actor: ExportActor,
+) {
+  const environment = requireExport(actor)
+  await interruptExpiredExports(environment)
+  return listExports(environment, filters)
+}
+
+export async function readContentExport(id: string, actor: ExportActor) {
+  const environment = requireExport(actor)
+  if (!z.uuid().safeParse(id).success) return null
+  await interruptExpiredExports(environment)
+  const record = await findExport(environment, id)
+  if (!record) return null
+  return {
+    ...record,
+    filename: exportArtifact(environment, id).filename,
+    deliveries: await exportDeliveryHistory(id),
+  }
+}
+
+export async function cancelContentExport(id: string, actor: ExportActor) {
+  const environment = requireExport(actor)
+  const parsed = z.uuid().safeParse(id)
+  if (!parsed.success) return false
+  return db.transaction(async (tx) => {
+    const [changed] = await tx
+      .update(contentTransferRuns)
+      .set({ status: 'cancelled', completedAt: new Date() })
+      .where(
+        and(
+          exportRunScope(environment),
+          eq(contentTransferRuns.packageId, parsed.data),
+          inArray(contentTransferRuns.status, [...exportActiveStatuses]),
+        ),
+      )
+      .returning({ id: contentTransferRuns.id })
+    if (!changed) return false
+    await appendAuditLog(
+      actor,
+      {
+        action: 'content_transfer.export_cancelled',
+        targetType: 'content_transfer_package',
+        targetId: parsed.data,
+      },
+      tx,
+    )
+    return true
+  })
+}
+
+export async function openContentExportDownload(id: string, actor: ExportActor) {
+  const environment = requireExport(actor)
+  if (!z.uuid().safeParse(id).success) return null
+  const record = await findExport(environment, id)
+  if (record?.status !== 'succeeded' || record.byteSize === null) return null
+  const artifact = exportArtifact(environment, record.id)
+  const file = await open(artifact.archive, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (!file) return null
+  let reader: ReadableStreamDefaultReader<Uint8Array>
+  const deliveryId = randomUUID()
+  try {
+    const info = await file.stat()
+    if (!info.isFile() || info.size !== record.byteSize) {
+      await file.close()
+      return null
+    }
+    await db.transaction(async (tx) => {
+      await tx.insert(contentTransferDeliveries).values({
+        id: deliveryId,
+        packageId: record.id,
+        method: 'download',
+        status: 'running',
+        requestedByAdminUserId: actor.adminUserId,
+      })
+      await appendAuditLog(
+        actor,
+        {
+          action: 'content_transfer.download_started',
+          targetType: 'content_transfer_package',
+          targetId: record.id,
+          metadata: { deliveryId },
+        },
+        tx,
+      )
+    })
+    reader = (Readable.toWeb(file.createReadStream()) as ReadableStream<Uint8Array>).getReader()
+  } catch (error) {
+    await file.close()
+    throw error
+  }
+  let finalized = false
+  const finish = async (status: 'succeeded' | 'failed') => {
+    if (finalized) return
+    finalized = true
+    try {
+      await db
+        .update(contentTransferDeliveries)
+        .set({ status, completedAt: new Date() })
+        .where(eq(contentTransferDeliveries.id, deliveryId))
+    } catch (error) {
+      logger.error({ err: error, deliveryId }, 'Unable to record content export download result')
+    }
+  }
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          await finish('succeeded')
+          controller.close()
+        } else controller.enqueue(chunk.value)
+      } catch (error) {
+        logger.error({ err: error, deliveryId }, 'Content export download failed')
+        await finish('failed')
+        controller.error(error)
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason)
+      } finally {
+        await finish('failed')
+      }
+    },
+  })
+  return { filename: artifact.filename, byteSize: record.byteSize, stream }
+}

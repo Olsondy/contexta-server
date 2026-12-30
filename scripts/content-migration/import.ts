@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
-import { archiveSha256 } from './archive'
+import { archiveSha256, readContentMigrationArchive } from './archive'
 import { migrationRequestSchema } from './request'
 
 const usage = `Usage:
@@ -119,6 +119,7 @@ async function main() {
     const requestFile = join(temporary, 'request.json')
     await writeFile(requestFile, JSON.stringify(request), { mode: 0o644 })
     let archive: string | undefined
+    let checksum: string | undefined
     if (!request.sourceEnv) {
       archive = values.package ? resolve(values.package) : join(temporary, 'package.ctxa')
       if (!values.package) {
@@ -131,16 +132,26 @@ async function main() {
         for (const slot of request.audioSlots ?? []) args.push('--slot', slot)
         await run('pnpm', args)
       }
-      const sha = (await readFile(`${archive}.sha256`, 'utf8')).trim()
-      if ((await archiveSha256(archive)) !== sha) throw new Error('Local archive SHA-256 mismatch')
+      checksum = `${archive}.sha256`
+      const expected = await readFile(checksum, 'utf8').catch(
+        async (error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT' || !values.package || !archive) throw error
+          await readContentMigrationArchive(archive)
+          checksum = join(temporary, 'package.ctxa.sha256')
+          await writeFile(checksum, `${await archiveSha256(archive)}\n`, { mode: 0o644 })
+          return null
+        },
+      )
+      if (expected !== null && (await archiveSha256(archive)) !== expected.trim())
+        throw new Error('Local archive SHA-256 mismatch')
     }
     await remote('prepare', job)
     const destination = `${host}:/srv/contexta/incoming/${env}/${job}/`
     const rsync = ['--partial', '--chmod=Fu=rw,go=r', '--rsync-path=sudo -n -u contexta rsync']
     await run('rsync', [...rsync, requestFile, destination])
-    if (archive) {
+    if (archive && checksum) {
       await run('rsync', [...rsync, archive, `${destination}package.ctxa`])
-      await run('rsync', [...rsync, `${archive}.sha256`, `${destination}package.ctxa.sha256`])
+      await run('rsync', [...rsync, checksum, `${destination}package.ctxa.sha256`])
     }
     // Emit the reconnect handle before triggering: even a lost SSH reply remains recoverable.
     process.stdout.write(await remote('start', job, request.sourceEnv ? 'promote' : 'import'))

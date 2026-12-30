@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   AudioLines,
+  Download,
   LockKeyhole,
   LockKeyholeOpen,
   MoreHorizontal,
@@ -43,12 +44,14 @@ import type {
 } from '@/modules/content/generation/tts-capabilities'
 import type { WordbookArchiveBlock } from '@/modules/content/generation/wordbook-service'
 import type { ActiveTtsExecutionPreview } from '@/modules/content/tts/contracts'
+import { newExportHref } from '@/modules/content-transfer/contracts'
 
 export function WordbookMoreActions({
   wordbookId,
   archived,
   archiveBlock = null,
   canArchive = true,
+  canExport = false,
   canReadAudit,
   accessTier = 'free',
   canManageAccess = false,
@@ -60,6 +63,7 @@ export function WordbookMoreActions({
   /** Archiving would be refused; the item stays visible, disabled, with the reason. */
   archiveBlock?: WordbookArchiveBlock | null
   canArchive?: boolean
+  canExport?: boolean
   canReadAudit: boolean
   accessTier?: 'free' | 'paid'
   canManageAccess?: boolean
@@ -92,6 +96,7 @@ export function WordbookMoreActions({
   )
   const label = archived ? '恢复词本' : '归档词本'
   const Icon = archived ? ArchiveRestore : Archive
+  const showExport = canExport && !archived
 
   useEffect(() => {
     if (state.error) toast.error(state.error)
@@ -143,11 +148,17 @@ export function WordbookMoreActions({
                 <ScrollText aria-hidden="true" />
                 审计记录
               </DropdownMenuItem>
-              {canManageAccess || (audioReplace && !archived) || canArchive ? (
+              {canManageAccess || (audioReplace && !archived) || showExport || canArchive ? (
                 <DropdownMenuSeparator />
               ) : null}
             </>
           ) : null}
+          {showExport && (
+            <DropdownMenuItem render={<Link href={newExportHref([wordbookId])} />}>
+              <Download aria-hidden="true" />
+              导出此词本
+            </DropdownMenuItem>
+          )}
           {canManageAccess ? (
             <DropdownMenuItem onClick={() => setTierOpen(true)}>
               {nextTier === 'paid' ? (

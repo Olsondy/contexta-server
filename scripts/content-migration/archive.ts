@@ -96,6 +96,13 @@ export async function loadContentMigrationArchive(
   const expected = expectedSha256 ?? (await readFile(`${path}.sha256`, 'utf8')).trim()
   if (!/^[a-f0-9]{64}$/u.test(expected) || (await archiveSha256(path)) !== expected)
     throw new ContentMigrationError('Archive SHA-256 mismatch')
+  return readContentMigrationArchive(path)
+}
+
+/** Inspect the archive structure and manifest before establishing an upload checksum. */
+export async function readContentMigrationArchive(
+  path: string,
+): Promise<LoadedContentMigrationPackage> {
   const file = await open(path, 'r')
   try {
     const header = Buffer.alloc(MAGIC.length + 4)

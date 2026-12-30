@@ -9,4 +9,12 @@ export async function register() {
   // A malformed User Agreement must stop the server rather than reach learners (ADR 0102).
   const { loadCurrentUserAgreement } = await import('@/modules/user-agreements/document')
   loadCurrentUserAgreement()
+  if (process.env.NEXT_PHASE !== 'phase-production-build') {
+    const { getServerEnvironment } = await import('@/config/env')
+    const environment = getServerEnvironment().APP_ENV
+    if (environment === 'local' || environment === 'test') {
+      const { reconcileExportsAtStartup } = await import('@/modules/content-transfer/repository')
+      await reconcileExportsAtStartup(environment)
+    }
+  }
 }

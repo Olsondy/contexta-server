@@ -42,6 +42,8 @@ RUN if find /app \( -type f -o -type l \) \( -name '.env' -o -name '.env.*' \) -
       exit 1; \
     fi
 
+RUN install -d -o node -g node /app/.local/content-migration
+
 USER node
 EXPOSE 3100
 

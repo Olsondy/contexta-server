@@ -78,6 +78,11 @@ await replaceDirectory(
   path.join(standaloneRoot, '.next', 'static'),
 )
 
+await replaceDirectory(
+  path.join(projectRoot, 'dist', 'content-transfer'),
+  path.join(standaloneRoot, 'dist', 'content-transfer'),
+)
+
 const publicSource = path.join(projectRoot, 'public')
 if (await pathExists(publicSource)) {
   await replaceDirectory(publicSource, path.join(standaloneRoot, 'public'))

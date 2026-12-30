@@ -1,0 +1,202 @@
+import { Download, Search } from 'lucide-react'
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import {
+  ExportBackLink,
+  ExportStatus,
+  exportStatusLabels,
+} from '@/components/content-transfer/export-display'
+import { ExportPolling, RefreshExports } from '@/components/content-transfer/export-polling'
+import { ExportRecordSheet } from '@/components/content-transfer/export-record-sheet'
+import { FilterForm } from '@/components/filter-form'
+import { FilterSelect } from '@/components/filter-select'
+import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Heading } from '@/components/ui/heading'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { formatDateTime } from '@/lib/format'
+import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
+import {
+  exportHistoryPath,
+  exportRunStatuses,
+  formatExportSize,
+  newExportHref,
+} from '@/modules/content-transfer/contracts'
+import { readContentExport, readContentExports } from '@/modules/content-transfer/service'
+
+export const metadata: Metadata = { title: '内容导出' }
+
+export default async function ContentExportHistoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const actor = await requireContentExportActor()
+  const params = await searchParams
+  const query = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : ''
+  const status = exportRunStatuses.find((value) => value === params.status)
+  const parsedPage = Number(params.page)
+  const page =
+    Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 100000 ? parsedPage : 1
+  const [{ records, hasNext }, detail] = await Promise.all([
+    readContentExports({ query, status, page }, actor),
+    typeof params.record === 'string' ? readContentExport(params.record, actor) : null,
+  ])
+
+  function href(targetPage = page, id?: string) {
+    const search = new URLSearchParams()
+    if (query) search.set('q', query)
+    if (status) search.set('status', status)
+    if (targetPage > 1) search.set('page', String(targetPage))
+    if (id) search.set('record', id)
+    return search.size ? `${exportHistoryPath}?${search}` : exportHistoryPath
+  }
+
+  return (
+    <div data-slot="admin-page" className="flex min-w-0 flex-col gap-4">
+      <ExportBackLink href="/dashboard/wordbooks">返回词本管理</ExportBackLink>
+      <Heading as="h1" title="内容导出" />
+      <h2 className="border-b pb-2 text-sm font-semibold">导出记录</h2>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <FilterForm aria-label="筛选导出记录" key={`${query}:${status}`}>
+          <Field className="w-full md:w-56">
+            <FieldLabel htmlFor="export-history-query">词本</FieldLabel>
+            <InputGroup>
+              <InputGroupAddon align="inline-start">
+                <Search aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                id="export-history-query"
+                name="q"
+                defaultValue={query}
+                placeholder="搜索词本名称，按回车查找"
+              />
+            </InputGroup>
+          </Field>
+          <FilterSelect
+            name="status"
+            value={status ?? ''}
+            allLabel="全部结果"
+            ariaLabel="结果"
+            className="w-full md:w-40"
+            options={exportRunStatuses.map((value) => ({
+              value,
+              label: exportStatusLabels[value],
+            }))}
+          />
+        </FilterForm>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <RefreshExports />
+          <Button render={<Link href={newExportHref()} />}>
+            <Download aria-hidden="true" data-icon="inline-start" />
+            新建导出
+          </Button>
+        </div>
+      </div>
+      {records.length ? (
+        <div className="rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>词本</TableHead>
+                <TableHead>送出目标</TableHead>
+                <TableHead>最新结果</TableHead>
+                <TableHead>操作人</TableHead>
+                <TableHead>最近时间</TableHead>
+                <TableHead className="text-right">操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {records.map((record) => (
+                <TableRow key={record.id}>
+                  <TableCell>
+                    <div className="font-medium">
+                      {record.wordbooks[0]?.name}
+                      {record.wordbooks.length > 1 ? ` 等 ${record.wordbooks.length} 本` : ''}
+                    </div>
+                    {record.summary && record.byteSize ? (
+                      <div className="text-xs text-muted-foreground tabular-nums">
+                        {record.summary.wordCount} 词 · {formatExportSize(record.byteSize)}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>下载文件</TableCell>
+                  <TableCell>
+                    <ExportStatus status={record.status} download={record.delivery?.status} />
+                  </TableCell>
+                  <TableCell>{record.actorName}</TableCell>
+                  <TableCell>
+                    {formatDateTime(
+                      record.delivery?.createdAt ?? record.completedAt ?? record.createdAt,
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      render={
+                        <Link
+                          scroll={false}
+                          href={
+                            record.status === 'succeeded'
+                              ? href(page, record.id)
+                              : `${exportHistoryPath}/${record.id}`
+                          }
+                        />
+                      }
+                    >
+                      {record.status === 'running' || record.status === 'pending'
+                        ? '查看进度'
+                        : '查看详情'}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <Empty className="min-h-64 border">
+          <EmptyHeader>
+            <EmptyTitle>{query || status ? '没有符合条件的记录' : '还没有导出记录'}</EmptyTitle>
+            <EmptyDescription>
+              {query || status ? '调整或清除筛选条件后重试。' : '点击「新建导出」打包词本内容。'}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {(page > 1 || hasNext) && (
+        <nav aria-label="导出记录分页" className="flex justify-end gap-2">
+          {page > 1 && (
+            <Button variant="outline" render={<Link href={href(page - 1)} />}>
+              上一页
+            </Button>
+          )}
+          {hasNext && (
+            <Button variant="outline" render={<Link href={href(page + 1)} />}>
+              下一页
+            </Button>
+          )}
+        </nav>
+      )}
+      {detail?.status === 'succeeded' && <ExportRecordSheet record={detail} closeHref={href()} />}
+      <ExportPolling
+        active={records.some(
+          (record) =>
+            record.status === 'running' ||
+            record.status === 'pending' ||
+            record.delivery?.status === 'running',
+        )}
+      />
+    </div>
+  )
+}

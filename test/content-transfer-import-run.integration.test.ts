@@ -2,7 +2,7 @@ import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { openAsBlob } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import postgres from 'postgres'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -43,6 +43,7 @@ let publishing: typeof import('@/modules/content/release/wordbook-publishing')
 let withLock: typeof import('../scripts/content-migration/database').withMigrationImportSession
 
 beforeAll(async () => {
+  await mkdir(resolve('.local'), { recursive: true })
   directory = await mkdtemp(resolve('.local/import-run-test-'))
   fixture = await multipartS3Fixture(directory, { writable: true })
   for (const [key, value] of Object.entries({

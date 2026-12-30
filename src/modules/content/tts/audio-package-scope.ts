@@ -7,7 +7,8 @@ import {
 import { TTS_IMPORT_MAX_ITEMS } from './import-policy'
 
 export const AUDIO_PACKAGE_DIRECT_LIMIT = 500
-export const AUDIO_PACKAGE_MAX_ESTIMATED_BYTES = 1_500_000_000
+/** Below the import limit, so audio from a slower voice still fits. */
+export const AUDIO_PACKAGE_MAX_ESTIMATED_BYTES = 1_000_000_000
 
 const uniqueIds = z.array(z.uuid()).refine((values) => new Set(values).size === values.length)
 const date = z.string().refine(isCalendarDate)

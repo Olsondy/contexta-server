@@ -653,11 +653,15 @@ export async function processNextTtsImportJob(input: {
       .from(ttsImportItems)
       .where(eq(ttsImportItems.ttsImportJobId, claim.id))
     const itemByManifest = new Map(itemRows.map((item) => [item.manifestItemId, item]))
+    // Each slice settles at least one file, however long opening the package took.
+    let settledInSlice = 0
     for (const row of audioRows) {
       const importItem = itemByManifest.get(row.itemId)
       if (!importItem) throw new Error('配音包缺少登记的导入项目')
       if (importItem.status !== 'running') continue
-      if (shouldYield()) return await yieldImportJob(claim)
+      if (input.signal?.aborted || (settledInSlice > 0 && shouldYield()))
+        return await yieldImportJob(claim)
+      settledInSlice++
       const importItemId = importItem.id
       try {
         const candidate = await db.transaction(async (tx) => {

@@ -49,12 +49,12 @@ describe('audio menu', () => {
   })
 })
 
-it('splits at 10,000 positions without separating a revision that fits in the next package', () => {
-  const rows = Array.from({ length: 10_001 }, (_, index) => ({
-    wordRevisionId: String(Math.floor(index / 3)),
+it('splits at 3,000 positions without separating a revision that fits in the next package', () => {
+  const rows = Array.from({ length: 3_001 }, (_, index) => ({
+    wordRevisionId: String(Math.floor(index / 7)),
     sourceText: 'word',
   }))
   const packages = splitAudioPackageRows(rows)
-  expect(packages.map((pack) => pack.length)).toEqual([9_999, 2])
+  expect(packages.map((pack) => pack.length)).toEqual([2_996, 5])
   expect(packages.flat()).toEqual(rows)
 })

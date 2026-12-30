@@ -202,7 +202,7 @@ describe('large audio import', () => {
     'continues local upload and a stopped Worker, binds each file at most once, and measures peak RSS',
     async () => {
       const count = nearLimit ? 200 : 521
-      const frames = nearLimit ? 23_860 : 335
+      const frames = nearLimit ? 17_870 : 335
       const rows = await makeRows('large-audio', count + 1)
       const archive = join(directory, 'large.zip')
       await writeFile(archive, buildTtsExportZip(rows, signingSecret))
@@ -221,7 +221,7 @@ with zipfile.ZipFile(sys.argv[1], 'a', allowZip64=False) as package:
       ])
       const { size } = await stat(archive)
       expect(size).toBeGreaterThan(64 * 1024 * 1024)
-      if (nearLimit) expect(size).toBeGreaterThan(1_980_000_000)
+      if (nearLimit) expect(size).toBeGreaterThan(1_480_000_000)
 
       const root = join(directory, 'local')
       const storage = newProvider(root)
@@ -473,13 +473,13 @@ with zipfile.ZipFile(sys.argv[1], 'a', allowZip64=False) as package:
       prepareTtsImportUpload(
         {
           fileName: 'oversized.zip',
-          byteSize: 2_000_000_001,
+          byteSize: 1_500_000_001,
           fingerprint: 'a'.repeat(64),
         },
         actor,
         storage,
       ),
-    ).rejects.toThrow('2,000,000,000')
+    ).rejects.toThrow('1.5 GB')
     const { importJobId } = await prepareTtsImportUpload(
       {
         fileName: 'partial.zip',

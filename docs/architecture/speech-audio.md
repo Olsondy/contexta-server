@@ -34,7 +34,7 @@
 
 - 手动补全和替换在创建任务时读取系统参数「口音音色」，可只针对单个 Revision 的指定位置。补全不顺带生成题目语境，需要时在确认卡打开题目开关，或按种类显式选择。
 - 替换任务的新音频成功后才取代旧绑定，失败时保留旧音频。
-- 合成请求带 `take`（该位置已绑定过的音频数，发音按读音独立计数，首次为 0），能复现不同结果的 Provider 据此给出新结果，本地 GPU 的 Qwen3-TTS 和 VoxCPM2 以 `TTS_SEED + take` 为随机种子，Kokoro 按 `take` 轮换引导句或阅读分组和语速（[ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)）。目前本地 GPU、Qwen 和 Fish Audio 支持；其余服务对相同文本和音色视为输出相同，须先换音色（[provider-capabilities.ts](../../src/modules/content/tts/provider-capabilities.ts)）。同一条目失败重试不改变 `take`。
+- 合成请求带 `take`（该位置已绑定过的音频数，发音按读音独立计数，首次为 0），能复现不同结果的 Provider 据此给出新结果，本地语音服务的 Qwen3-TTS 和 VoxCPM2 以 `TTS_SEED + take` 为随机种子，Kokoro 按 `take` 轮换引导句或阅读分组和语速（[ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)）。目前本地语音服务、Qwen 和 Fish Audio 支持；其余服务对相同文本和音色视为输出相同，须先换音色（[provider-capabilities.ts](../../src/modules/content/tts/provider-capabilities.ts)）。同一条目失败重试不改变 `take`。
 - 操作更新已有记录还是新建记录、失败何时消除，见[任务中心](../design/UI_DESIGN.md#任务中心)。
 
 ### 执行快照
@@ -132,7 +132,7 @@ Kokoro 在词卡音标与默认读法的主重音或音素有实质差异时才�
 | Qwen | [voice-preparation.ts](../../src/modules/content/tts/voice-preparation.ts) 在 Worker 内创建并查询云音色，就绪后才可用于新任务 |
 | 讯飞 WebAPI | 支持 APIPassword 与 HMAC 两种鉴权 |
 | 腾讯云 | 官方 Node.js SDK 调用 TextToVoice，供应商音色 ID 映射为数字 `VoiceType` |
-| 本地 GPU（`contexta-tts-provider`） | `services/tts-provider/`，不连接数据库；地址只允许本机或局域网，只开放给本地或测试环境。见其 [README](../../services/tts-provider/README.md)、[ADR 0059](../decisions/0059-co-locate-stateless-local-tts-provider.md)、[ADR 0060](../decisions/0060-use-designed-voice-references-and-serve-whole-passages.md) 与 [ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md) |
+| 本地语音服务（`contexta-tts-provider`） | `services/tts-provider/`；Qwen3-TTS 与 VoxCPM2 要求 CUDA，Kokoro 支持 CPU（[ADR 0125](../decisions/0125-run-kokoro-on-cpu-across-platforms.md)）；不连接数据库；地址只允许本机或局域网，只开放给本地或测试环境。见其 [README](../../services/tts-provider/README.md)、[ADR 0059](../decisions/0059-co-locate-stateless-local-tts-provider.md)、[ADR 0060](../decisions/0060-use-designed-voice-references-and-serve-whole-passages.md) 与 [ADR 0123](../decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md) |
 
 限流或超时按 Job 退避；配额、鉴权与请求错误保持终态。
 

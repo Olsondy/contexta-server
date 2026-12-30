@@ -155,7 +155,8 @@ class KokoroEngine:
         from misaki.espeak import EspeakFallback
 
         # Keep CUDA inference reproducible as well as fixing decoder noise per call.
-        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        if config["device"] == "cuda:0":
+            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         torch.use_deterministic_algorithms(True)
         self.model = (
             KModel(
@@ -164,7 +165,7 @@ class KokoroEngine:
                 model=str(root / MODEL_WEIGHTS),
             )
             .eval()
-            .to("cuda:0")
+            .to(config["device"])
         )
         self.converters = {}
         self.styles = {}

@@ -33,6 +33,7 @@ def test_preview_preserves_text_and_uses_configured_chunking_without_api_key(
 
         def __init__(self, config, references, *, preset_only):
             assert references == {} and preset_only
+            assert config["device"] == "cuda:0"
             assert config["qwen_temperature"] == 0.7
 
         def speak(self, text, voice_id):
@@ -81,6 +82,8 @@ def test_invalid_text_or_voice_is_rejected_before_loading_models(tmp_path, monke
 
 
 def test_cli_reads_utf8_text_and_applies_single_run_overrides(tmp_path, monkeypatch):
+    monkeypatch.setenv("TTS_ENGINE", "qwen3")
+    monkeypatch.setenv("TTS_DEVICE", "auto")
     source = tmp_path / "custom.txt"
     source.write_text("Evidence matters.\nRead carefully.", encoding="utf-8-sig")
     captured = {}

@@ -1,16 +1,16 @@
 # Contexta TTS Provider
 
-可选的独立 Python GPU 服务。符合环境的主机下载 `contexta-server` 后，只按本文件安装和启动即可；无需安装 pnpm、启动 Web/Worker 或连接 PostgreSQL。其他电脑运行业务端时无需安装本目录依赖。
+可选的独立 Python 语音服务。符合环境的主机下载 `contexta-server` 后，只按本文件安装和启动即可；无需安装 pnpm、启动 Web/Worker 或连接 PostgreSQL。其他电脑运行业务端时无需安装本目录依赖。
 
-服务接收局域网调用方提交的纯文本与登记音色，返回一段完整的 MP3 或 PCM WAV 字节。GPU 主机不保存词条、业务任务、源文本、生成音频或下载地址；业务电脑负责排队、幂等、重试、保存文件以及 Revision/Release 关联。边界见 [ADR 0059](../../docs/decisions/0059-co-locate-stateless-local-tts-provider.md)，固定参考音色与长文本处理见 [ADR 0060](../../docs/decisions/0060-use-designed-voice-references-and-serve-whole-passages.md)，可切换引擎见 [ADR 0061](../../docs/decisions/0061-select-one-tts-engine-per-provider-process.md)，Kokoro 见 [ADR 0123](../../docs/decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)。
+服务接收本机或局域网调用方提交的纯文本与登记音色，返回一段完整的 MP3 或 PCM WAV 字节。服务主机不保存词条、业务任务、源文本、生成音频或下载地址；业务电脑负责排队、幂等、重试、保存文件以及 Revision/Release 关联。边界见 [ADR 0059](../../docs/decisions/0059-co-locate-stateless-local-tts-provider.md)，固定参考音色与长文本处理见 [ADR 0060](../../docs/decisions/0060-use-designed-voice-references-and-serve-whole-passages.md)，可切换引擎见 [ADR 0061](../../docs/decisions/0061-select-one-tts-engine-per-provider-process.md)，Kokoro 见 [ADR 0123](../../docs/decisions/0123-add-a-kokoro-engine-to-the-local-speech-provider.md)。
 
 ## 环境
 
-- Windows x64、NVIDIA CUDA GPU、Conda、Python 3.11。
+- 所有引擎使用 Conda 和 Python 3.11。Qwen3-TTS 和 VoxCPM2 的安装流程使用 Windows x64 与 NVIDIA CUDA GPU；Kokoro 也可安装在 macOS 和 Linux 上使用 CPU。
 - `.env` 的 `TTS_ENGINE` 选择当前引擎：`qwen3`（默认）、`voxcpm2` 或 `kokoro`。每个引擎使用独立的 Conda 环境。每次只运行一个引擎，三个引擎共用同一 HTTP 协议。
 - Qwen3-TTS 同时启用预置音色与设计音色时两个模型常驻，显存约 10GB；VoxCPM2 官方参考显存约 8GB。建议预留至少 12GB 可用显存和 20GB 磁盘用于安装、下载与缓存。同时运行其他 GPU 应用会影响可用显存与速度。
-- 推理强制 `cuda:0`，不自动退回 CPU。模型在单独的子进程中逐个处理请求。VoxCPM2 使用 `optimize=False`，不加载降噪模型。
-- 三个引擎都使用 PyTorch 2.9.1 CUDA 12.8。Qwen3-TTS 和 VoxCPM2 另用 Torchaudio 2.9.1。Qwen3-TTS 使用 qwen-tts 0.1.1；VoxCPM2 使用 VoxCPM 2.0.3 与 TorchCodec 0.9.0，完整依赖见 `requirements.lock.txt`。其他平台需另行验证。
+- `TTS_DEVICE=auto` 为默认值，Kokoro 优先用 `cuda:0`，没有可用 CUDA 时用 CPU。GPU 主机可设 `TTS_DEVICE=cuda`，CUDA 不可用时以 `CUDA_UNAVAILABLE` 启动失败。设 `TTS_DEVICE=cpu` 可强制 Kokoro 使用 CPU。Qwen3-TTS 和 VoxCPM2 要求 CUDA，并拒绝 `cpu`。见 [ADR 0125](../../docs/decisions/0125-run-kokoro-on-cpu-across-platforms.md)。
+- 模型在单独的子进程中逐个处理请求。Qwen3-TTS 和 VoxCPM2 使用 PyTorch 2.9.1 CUDA 12.8 与 Torchaudio 2.9.1。Qwen3-TTS 使用 qwen-tts 0.1.1；VoxCPM2 使用 VoxCPM 2.0.3、TorchCodec 0.9.0 和 `optimize=False`，不加载降噪模型。VoxCPM2 的完整依赖见 `requirements.lock.txt`。
 - 音频编码优先使用配置的已有 FFmpeg，未配置时使用 `imageio-ffmpeg` 携带的编码器。参考音频只来自本机的声音设计，不接受上传。
 
 官方参考：[Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)、[VoxCPM](https://github.com/OpenBMB/VoxCPM)、[VoxCPM 运行问题](https://voxcpm.readthedocs.io/en/latest/faq.html)、[PyTorch](https://pytorch.org/get-started/previous-versions/)、[TorchCodec 兼容表](https://github.com/meta-pytorch/torchcodec#installing-torchcodec)。运行 smoke 不能证明英美口音、发音和音色稳定性正确。
@@ -38,7 +38,7 @@ python -m pip check
 | `contexta-tts-download` | 从 ModelScope 下载并校验模型 |
 | `contexta-tts-design-voice` | 用声音设计生成候选参考音频，并把选定的一段安装为登记音色 |
 | `contexta-tts-preview` | 在对应的 Conda 环境中试听 Qwen 预置音色或 Kokoro 音色 |
-| `contexta-tts-doctor` | 检查 GPU、模型目录、音色和 FFmpeg 配置 |
+| `contexta-tts-doctor` | 检查推理设备、模型目录、音色和 FFmpeg 配置 |
 | `contexta-tts` | 启动 HTTP 服务 |
 
 使用这些命令前需激活所用引擎的 Conda 环境。下载和启动也可使用等价的模块调用方式：
@@ -204,7 +204,9 @@ contexta-tts-design-voice install --voice en-us-neutral-v1 --source <选中的�
 
 ### 使用 Kokoro 引擎
 
-在 PowerShell 中创建独立环境。准备阶段需要联网下载依赖和模型，安装完成后可离线启动和合成。
+从仓库根目录进入 `services/tts-provider`，在 Conda 可用的终端中创建独立环境。准备阶段需要联网下载依赖和模型，安装完成后可离线启动和合成。
+
+#### Windows x64 与 NVIDIA GPU
 
 ```powershell
 conda create -n contexta-tts-kokoro python=3.11 -y
@@ -215,7 +217,26 @@ python -m pip install https://github.com/explosion/spacy-models/releases/downloa
 python -m pip check
 ```
 
-按[凭据与启动](#凭据与启动)准备 `.env` 和密钥。设置 `TTS_ENGINE=kokoro`，清空 `TTS_VOICES` 可同时提供下列音色。
+#### macOS 与 Linux CPU
+
+Intel 和 Apple 芯片的 Mac 使用同一组命令。依赖组按平台选择 PyTorch，Intel Mac 使用 2.2.2 和 NumPy 1.26，其他平台使用 PyTorch 2.9.1。Linux 步骤先安装 PyTorch 的 CPU wheel。
+
+```bash
+conda create -n contexta-tts-kokoro python=3.11 -y
+conda activate contexta-tts-kokoro
+if [ "$(uname -s)" = Linux ]; then
+    python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+fi
+python -m pip install -e '.[kokoro]'
+python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+python -m pip check
+```
+
+Intel Mac 实测安装时，ModelScope 的间接依赖 `cryptography` 从源码构建。这一步使用了本机的 Rust 和系统编译工具。
+
+#### 下载、启动与试听
+
+按[凭据与启动](#凭据与启动)准备 `.env` 和密钥。设置 `TTS_ENGINE=kokoro`，清空 `TTS_VOICES` 可同时提供下列音色。Windows GPU 主机需要在 CUDA 故障时停止服务，可设 `TTS_DEVICE=cuda`。
 
 | 音色 ID | Kokoro 音色 | 用途 |
 | --- | --- | --- |
@@ -226,13 +247,12 @@ python -m pip check
 
 美音直接加载随仓库分发的 [音色包](voices/kokoro/kokoro-en-us-magnetic-v1.pt)。启动时按 [音色清单](voices/kokoro/voices.json) 校验文件 SHA-256，再检查张量形状与类型。清单记录合成参考音频及离线转换工具的来源、版本和许可证。运行只需仓库中已有的音色包。
 
-```powershell
+```text
 contexta-tts-download --model kokoro
 contexta-tts-doctor
-scripts\start.ps1 -Engine kokoro
 ```
 
-服务就绪后，在管理端使用「本地语音服务」预设登记上表的两个供应商音色 ID，执行连接检查，再按需选择「口音音色」。本地 GPU 服务地址支持 `local` 与 `test` 环境。离线对比可在服务停止后运行：
+Windows 用 `scripts\start.ps1`，macOS 和 Linux 用 `./scripts/start.sh`。服务就绪后，在管理端使用「本地语音服务」预设登记上表的两个供应商音色 ID，执行连接检查，再按需选择「口音音色」。服务地址支持 `local` 与 `test` 环境。离线对比可在服务停止后运行：
 
 ```powershell
 contexta-tts-preview --engine kokoro --sample long --take 0
@@ -259,7 +279,24 @@ Kokoro 阅读在转成音素前改写要朗读的文本：
 | 2 | The next word is: | 265 | 1.015 |
 | 3 | Here is the word, | 250 | 0.97 |
 
-Kokoro 忽略 `TTS_SEED` 和 `TTS_CHUNK_CHARACTERS`。相同文本、音标、音色版本和 `take` 在同一运行环境内可复现。音色文件、音标转换和比较规则、引导句、语速及裁剪留白参数都计入音色版本。Kokoro 只支持英语。无法转换的词卡音标返回 `INVALID_PHONETIC`，无法朗读的文本返回 `INVALID_REQUEST`，不可拆分的片段超过模型上限时返回 `AUDIO_GENERATION_LIMIT`。转换后的美音接近产品参考音色，重音、自然度与口音仍需人工抽听。Whisper 可核对听到的词。
+Kokoro 忽略 `TTS_SEED` 和 `TTS_CHUNK_CHARACTERS`。相同文本、音标、音色版本和 `take` 在同一主机、运行环境和设备上可复现。音色文件、音标转换和比较规则、引导句、语速及裁剪留白参数都计入音色版本。设备和 PyTorch 版本不计入音色版本，不同设备或 PyTorch 版本的音频字节可能不同。Kokoro 只支持英语。无法转换的词卡音标返回 `INVALID_PHONETIC`，无法朗读的文本返回 `INVALID_REQUEST`，不可拆分的片段超过模型上限时返回 `AUDIO_GENERATION_LIMIT`。转换后的美音接近产品参考音色，重音、自然度与口音仍需人工抽听。Whisper 可核对听到的词。
+
+#### Intel Mac CPU 实测
+
+2026-12-30 在 macOS 12.7.6、Intel Core i7-6820HQ（4 核、2.70 GHz、16 GiB RAM）实测。Python 3.11.13、PyTorch 2.2.2 和 NumPy 1.26.4 安装后通过 `pip check`。`TTS_DEVICE=auto` 选中 CPU，两种音色同时预热，从运行 Bash 启动脚本到首次 HTTP 就绪用时 19.60 秒。
+
+Conda 环境占用 1.41 GiB，默认目录下的模型占用 321 MiB，合计 1.72 GiB（按目录实际磁盘占用计，未计全局安装缓存）。推理子进程在启动和合成期间按约 100 ms 间隔采样，峰值 RSS 为 1.72 GiB。
+
+| HTTP MP3 样本 | 字符 | 请求耗时 | 音频时长 |
+| --- | ---: | ---: | ---: |
+| 单词，美音 | 7 | 4.17 秒 | 1.21 秒 |
+| 单词，英音 | 7 | 2.93 秒 | 1.28 秒 |
+| 阅读，美音 | 737 | 36.49 秒 | 43.12 秒 |
+| 阅读，英音 | 736 | 34.75 秒 | 43.99 秒 |
+| 阅读，美音 | 728 | 33.91 秒 | 42.94 秒 |
+| 上限阅读，美音 | 2,000 | 84.82 秒 | 122.43 秒 |
+
+样本来自原创英文短文和单词，逐个请求，耗时包含 HTTP 和编码。2,000 字符样本在 240 秒推理期限内完成。Windows CUDA 主机（RTX 4070 Ti SUPER）也已核对：`auto` 选中 `cuda:0`，音色版本与加入 CPU 支持前相同，两个单词和一篇阅读（`take` 0 与 1）的 WAV 逐字节一致。Apple 芯片 Mac 和 Linux CPU 尚待实机验证。
 
 ### 切换引擎
 
@@ -269,7 +306,13 @@ Kokoro 忽略 `TTS_SEED` 和 `TTS_CHUNK_CHARACTERS`。相同文本、音标、�
 scripts\start.ps1 -Engine voxcpm2
 ```
 
-启动脚本按引擎选择 Conda 环境：`qwen3` 用 `contexta-tts-qwen`，`voxcpm2` 用 `contexta-tts`，`kokoro` 用 `contexta-tts-kokoro`。环境名不同时加 `-EnvironmentName <环境名>`。生成音频前，启动提供所选音色的引擎。请求当前引擎没有的音色会返回 422。
+```bash
+./scripts/start.sh --engine voxcpm2
+```
+
+两个脚本都按命令行参数、进程环境变量 `TTS_ENGINE`、`.env`、默认值 `qwen3` 的顺序选择引擎。默认 Conda 环境为 `contexta-tts-qwen`（qwen3）、`contexta-tts`（voxcpm2）、`contexta-tts-kokoro`（kokoro）。自定义环境名时必须传给脚本，PowerShell 用 `-EnvironmentName <环境名>`，Bash 用 `--environment-name <环境名>`。
+
+如果 `.env` 的 `TTS_VOICES` 列出了原引擎的音色，临时切换时也要设置进程变量 `TTS_VOICES`，传入新引擎的音色 ID 或空字符串。否则服务会拒绝启动。为 Qwen3-TTS 或 VoxCPM2 提供设计音色时，也要指向对应的 `TTS_VOICE_DIR`。
 
 ### 复用已有 FFmpeg
 
@@ -290,7 +333,9 @@ Copy-Item .env.example .env
 python -c "from pathlib import Path; import secrets; p=Path('.env'); p.write_text(p.read_text().replace('replace-with-a-random-key-of-at-least-32-characters', secrets.token_urlsafe(48)))"
 ```
 
-按需在 `.env` 设置模型目录、参考音色目录与已有 FFmpeg，然后下载模型、准备参考音色（见[参考音色](#参考音色)）并启动：
+macOS 和 Linux 使用 `cp .env.example .env`，再执行上面同一条 `python -c` 命令。
+
+按需在 `.env` 设置模型目录、参考音色目录与已有 FFmpeg，然后下载模型、准备对应引擎的音色并启动：
 
 ```powershell
 contexta-tts-download
@@ -298,9 +343,9 @@ contexta-tts-doctor
 contexta-tts
 ```
 
-`contexta-tts-doctor` 在 GPU、模型或音色检查失败时以非零状态退出。
+`contexta-tts-doctor` 显示实际推理设备，CUDA 可用时也显示 GPU 型号与显存。推理设备不可用、模型或音色检查失败时以非零状态退出。
 
-PowerShell 启动脚本会先打印所选 Conda 环境与引擎，随后实时输出服务日志。加载模型时显示 `loading model`，模型加载与预热完成后显示 `model ready` 和 Uvicorn 监听地址；每次合成结束记录请求编号、字数与耗时。模型库的进度条、HTTP access log、正文和密钥仍不输出。加载期间没有模型进度条属于正常现象；如果连启动提示或 Uvicorn 启动日志都没有，应检查启动命令与 Conda 环境。
+启动脚本会先打印所选 Conda 环境与引擎，随后实时输出服务日志。加载模型时显示 `loading model`，模型加载与预热完成后显示 `model ready`、实际推理设备和 Uvicorn 监听地址。每次合成结束记录请求编号、字数与耗时。模型库的进度条、HTTP access log、正文和密钥不输出。加载期间没有模型进度条属于正常现象；如果连启动提示或 Uvicorn 启动日志都没有，应检查启动命令与 Conda 环境。
 
 `.env` 被 Git 忽略。将其中的密钥通过受控方式配置到业务调用方；不要写进 URL、仓库或普通日志。占位密钥和不足 32 字符的密钥不能启动。
 
@@ -316,16 +361,26 @@ New-NetFirewallRule -DisplayName 'Contexta TTS from business computer' -Directio
 
 前台服务用 `Ctrl+C` 停止。后台运行时，可用 `Get-NetTCPConnection -LocalPort 8808 -State Listen` 确认 `OwningProcess`，再执行 `taskkill /PID <确认后的服务PID> /T /F` 停止整棵进程树并释放 GPU；该操作会中止当前请求。修改 `.env` 后需要重启服务。
 
+### 通过 SSH 使用 GPU 主机
+
+在 GPU 主机上保持 `TTS_HOST=127.0.0.1` 和 `TTS_PORT=8808`，业务电脑通过 SSH 转发本地空闲端口。将占位符替换为可登录的 SSH 用户和主机：
+
+```bash
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:18808:127.0.0.1:8808 <ssh-user>@<gpu-host>
+```
+
+保持 SSH 会话打开，在业务电脑的管理端登记 `http://127.0.0.1:18808`，凭证填写 GPU 主机的 `TTS_API_KEY`。语音服务端口只在 GPU 主机的回环地址监听。
+
 ## 内部 HTTP 协议
 
-这些接口是本服务封装的内部 Provider 协议，不属于正式 Client `/api/v1`，不向小程序或 H5 暴露。业务端 Worker 通过 `contexta-tts-provider` Adapter 调用：在管理端登记语音服务时选择「本地语音服务」预设，服务地址填写 `http://<本机内网IP>:8808`，凭证填写 `.env` 的 `TTS_API_KEY`，音色的供应商音色 ID 填写下文的音色 ID，并且只开放给本地环境。
+这些接口是业务端 Worker 通过 `contexta-tts-provider` Adapter 调用的内部 Provider 协议。在管理端登记语音服务时选择「本地语音服务」预设，填入实际监听或转发的地址（如 `http://127.0.0.1:8808`）、`.env` 的 `TTS_API_KEY` 和下文的供应商音色 ID。该服务仅用于 `local` 和 `test` 环境。
 
 所有接口（含健康检查）使用 `Authorization: Bearer <TTS_API_KEY>`。禁止 query string。可附加 UUID 格式 `X-Request-Id`；不合法或未提供时由服务生成。服务不对相同请求编号做持久化去重，调用方负责幂等。
 
 | 方法与路径 | 返回 |
 | --- | --- |
 | `GET /health/live` | 进程存活 |
-| `GET /health/ready` | 模型预热完成、模型内容摘要、音色版本、采样率和 busy；重载中为 503 |
+| `GET /health/ready` | 模型预热完成、模型内容摘要、音色版本、采样率、`device`（`cpu` 或 `cuda:0`）和 busy；重载中为 503 |
 | `GET /v1/voices` | 音色 ID、口音目标、版本及 `qualityStatus: unverified` |
 | `POST /v1/audio/speech` | 整段文本对应的一段 MP3 或 PCM 16-bit 单声道 WAV 字节 |
 
@@ -357,7 +412,7 @@ New-NetFirewallRule -DisplayName 'Contexta TTS from business computer' -Directio
 | 504 | `INFERENCE_TIMEOUT` | 原推理进程已终止，等待重载；必要时切短文本 |
 | 502 | `SYNTHESIS_FAILED` / `GPU_OUT_OF_MEMORY` / `AUDIO_GENERATION_LIMIT` / `AUDIO_DURATION_INVALID` / `AUDIO_SIZE_INVALID` | 记录业务端失败；检查环境或文本后有限重试 |
 
-默认实际请求体最多 16KiB、正文最多 2,000 字符、输出最多 200 秒和 10MiB。文本中的换行是段落边界。Qwen3-TTS 和 VoxCPM2 分别合成标题与各段，段间停顿 0.6 秒，组间停顿 0.25 秒。Kokoro 的切分与停顿见[引擎说明](#使用-kokoro-引擎)。调用方始终得到一段完整音频；超过上限的文本整体拒绝，不返回截断音频。上限可在 `.env` 调到 6,000 字符与 600 秒，但业务端单次调用期限为 280 秒，调高前先按本机实测合成速度确认能在期限内完成。GPU 服务无持久化队列；并发由调用方统一控制为 1，忙碌或重载时业务端 Adapter 会在调用期限内等待。
+默认实际请求体最多 16KiB、正文最多 2,000 字符、输出最多 200 秒和 10MiB。文本中的换行是段落边界。Qwen3-TTS 和 VoxCPM2 分别合成标题与各段，段间停顿 0.6 秒，组间停顿 0.25 秒。Kokoro 的切分与停顿见[引擎说明](#使用-kokoro-引擎)。调用方始终得到一段完整音频；超过上限的文本整体拒绝，不返回截断音频。上限可在 `.env` 调到 6,000 字符与 600 秒，但业务端单次调用期限为 280 秒，调高前先按本机实测合成速度确认能在期限内完成。语音服务无持久化队列；并发由调用方统一控制为 1，忙碌或重载时业务端 Adapter 会在调用期限内等待。
 
 ### 语速或语气在中途变化
 

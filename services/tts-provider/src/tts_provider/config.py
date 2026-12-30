@@ -1,7 +1,14 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
@@ -12,6 +19,7 @@ DEFAULT_KOKORO_MODEL_DIR = CACHE_ROOT / "models" / "Kokoro-82M"
 DEFAULT_VOICE_DIR = CACHE_ROOT / "voices"
 
 Engine = Literal["voxcpm2", "qwen3", "kokoro"]
+DevicePreference = Literal["auto", "cuda", "cpu"]
 
 # Directory names match the ModelScope repositories so existing downloads can be adopted.
 QWEN_CUSTOM_VOICE = "Qwen3-TTS-12Hz-1.7B-CustomVoice"
@@ -74,6 +82,7 @@ class ModelSettings(BaseSettings):
 class InferenceSettings(ModelSettings):
     """Inference controls shared by the HTTP service and local preview command."""
 
+    device: DevicePreference = "auto"
     max_text_characters: int = Field(default=2000, ge=1, le=6000)
     max_audio_seconds: int = Field(default=200, ge=1, le=600)
     # Text is synthesized in chunks of at most this many characters. Each chunk is
@@ -86,6 +95,23 @@ class InferenceSettings(ModelSettings):
     # Sampling temperature for Qwen3-TTS; unset keeps the model default (0.9).
     # Lower values give a steadier, less varied delivery.
     qwen_temperature: float | None = Field(default=None, ge=0.1, le=1.5)
+
+    @field_validator("device")
+    @classmethod
+    def validate_device(cls, value: DevicePreference, info: ValidationInfo) -> DevicePreference:
+        if value == "cpu" and info.data.get("engine") in {"qwen3", "voxcpm2"}:
+            raise ValueError("Qwen3-TTS and VoxCPM2 require CUDA")
+        return value
+
+
+def configuration_error_message(error: Exception) -> str:
+    if isinstance(error, ValidationError):
+        for field in error.errors(include_input=False):
+            if field["loc"] == ("device",):
+                if field["type"] == "literal_error":
+                    return "Invalid TTS_DEVICE; expected auto, cuda or cpu"
+                return "Invalid TTS_DEVICE=cpu; Qwen3-TTS and VoxCPM2 require CUDA"
+    return "Invalid TTS configuration; check .env and README (values hidden)"
 
 
 class Settings(InferenceSettings):

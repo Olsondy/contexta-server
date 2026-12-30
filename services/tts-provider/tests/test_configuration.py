@@ -3,6 +3,7 @@ import sys
 
 import pytest
 
+from tts_provider.cli import main as serve
 from tts_provider.config import DEFAULT_VOXCPM_MODEL_DIR, SERVICE_ROOT, ModelSettings, Settings
 from tts_provider.download import main as download
 from tts_provider.model_files import MANIFEST_NAME, inventory, inventory_digest
@@ -123,3 +124,32 @@ def test_default_model_directory_is_outside_service(monkeypatch):
     settings = ModelSettings(_env_file=None)
     assert settings.voxcpm_model_dir == DEFAULT_VOXCPM_MODEL_DIR.resolve()
     assert not settings.voxcpm_model_dir.is_relative_to(SERVICE_ROOT)
+
+
+def test_device_defaults_to_auto_and_uses_the_process_override(tmp_path, monkeypatch):
+    monkeypatch.delenv("TTS_DEVICE", raising=False)
+    config_file = tmp_path / ".env"
+    config_file.write_text("TTS_DEVICE=cuda\n")
+    config = {"api_key": "a" * 40, "engine": "kokoro"}
+    assert Settings(**config, _env_file=None).device == "auto"
+    assert Settings(**config, _env_file=config_file).device == "cuda"
+    monkeypatch.setenv("TTS_DEVICE", "cpu")
+    assert Settings(**config, _env_file=config_file).device == "cpu"
+
+
+@pytest.mark.parametrize(
+    ("engine", "device", "reason"),
+    [
+        ("kokoro", "bad-device-secret", "expected auto, cuda or cpu"),
+        ("voxcpm2", "cpu", "require CUDA"),
+        ("qwen3", "cpu", "require CUDA"),
+    ],
+)
+def test_bad_device_setting_fails_startup_with_a_safe_reason(monkeypatch, engine, device, reason):
+    monkeypatch.setenv("TTS_API_KEY", "a" * 40)
+    monkeypatch.setenv("TTS_ENGINE", engine)
+    monkeypatch.setenv("TTS_DEVICE", device)
+    monkeypatch.setenv("TTS_VOICES", "")
+    with pytest.raises(SystemExit, match=f"TTS_DEVICE.*{reason}") as error:
+        serve()
+    assert "bad-device-secret" not in str(error.value)

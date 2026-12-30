@@ -7,8 +7,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from tts_provider.config import QWEN_CUSTOM_VOICE, InferenceSettings
-from tts_provider.engines import GenerationLimitError, QwenEngine
+from pydantic import ValidationError
+
+from tts_provider.config import QWEN_CUSTOM_VOICE, InferenceSettings, configuration_error_message
+from tts_provider.engines import GenerationLimitError, QwenEngine, resolve_device
 from tts_provider.kokoro import MODEL_REPO, KokoroEngine
 from tts_provider.samples import SAMPLES, sample_text
 from tts_provider.synthesis import (
@@ -49,13 +51,14 @@ def generate(
     import soundfile as sf
     import torch
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is unavailable; activate the preview engine's Conda environment")
+    device = resolve_device(
+        settings.engine, settings.device, cuda_available=torch.cuda.is_available()
+    )
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     started = time.perf_counter()
     # A preview loads what its own voices need, whatever the service is set to serve.
-    config = {**settings.model_dump(), "voices": voice_ids}
+    config = {**settings.model_dump(), "voices": voice_ids, "device": device}
     if kokoro:
         engine = KokoroEngine(config)
         details = {
@@ -90,6 +93,7 @@ def generate(
         "text": text,
         "prepared_text": prepared,
         "mode": "whole" if whole else "chunked",
+        "device": device,
         "tests": [],
     }
     print(f"Output directory: {output_dir}", flush=True)
@@ -177,6 +181,7 @@ def main() -> None:
         parser.error("--take must be between 0 and 1000000")
     overrides = {}
     for field, value in (
+        ("engine", args.engine),
         ("seed", args.seed),
         ("qwen_temperature", args.temperature),
         ("chunk_characters", args.chunk_characters),
@@ -185,8 +190,9 @@ def main() -> None:
             overrides[field] = value
     try:
         settings = InferenceSettings(**overrides)
-        selected = args.engine or ("kokoro" if settings.engine == "kokoro" else "qwen3")
-        settings = settings.model_copy(update={"engine": selected})
+        if settings.engine == "voxcpm2":
+            settings = settings.model_copy(update={"engine": "qwen3"})
+        selected = settings.engine
         defaults = default_voices("kokoro") if selected == "kokoro" else PRESET_VOICES
         text = (
             args.text_file.read_text(encoding="utf-8-sig").strip()
@@ -201,6 +207,8 @@ def main() -> None:
             whole=args.whole,
             take=args.take,
         )
+    except ValidationError as error:
+        parser.exit(1, f"Preview failed: {configuration_error_message(error)}\n")
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"Preview failed: {error}\n")
 

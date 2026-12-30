@@ -3,14 +3,31 @@
 import hashlib
 import math
 from pathlib import Path
+from typing import Literal
 
-from tts_provider.config import QWEN_BASE, QWEN_CUSTOM_VOICE
+from tts_provider.config import QWEN_BASE, QWEN_CUSTOM_VOICE, DevicePreference, Engine
 from tts_provider.model_files import verify_model
 from tts_provider.voices import VOICES, VoiceReference
 
 
 class GenerationLimitError(Exception):
     """The model ran to its length cap instead of finishing the text."""
+
+
+class CudaUnavailableError(RuntimeError):
+    """The selected engine or device setting requires CUDA."""
+
+
+def resolve_device(
+    engine: Engine, preference: DevicePreference, *, cuda_available: bool
+) -> Literal["cpu", "cuda:0"]:
+    if engine == "kokoro" and (
+        preference == "cpu" or (preference == "auto" and not cuda_available)
+    ):
+        return "cpu"
+    if cuda_available:
+        return "cuda:0"
+    raise CudaUnavailableError("CUDA_UNAVAILABLE")
 
 
 class VoxCpmEngine:
@@ -22,7 +39,7 @@ class VoxCpmEngine:
         self.references = references
         self.model = VoxCPM.from_pretrained(
             str(model_path),
-            device="cuda:0",
+            device=config["device"],
             optimize=False,
             load_denoiser=False,
             local_files_only=True,
@@ -86,7 +103,7 @@ class QwenEngine:
         def load(name: str):
             digests.append(verify_model(root / name))
             return Qwen3TTSModel.from_pretrained(
-                str(root / name), device_map="cuda:0", dtype=torch.bfloat16
+                str(root / name), device_map=config["device"], dtype=torch.bfloat16
             )
 
         # Each model stays out of GPU memory unless a served voice speaks through it:

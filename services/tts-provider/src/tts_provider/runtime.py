@@ -42,6 +42,7 @@ class Runtime:
                 child,
                 {
                     "engine": self.settings.engine,
+                    "device": self.settings.device,
                     "voices": self.settings.serving_voices(),
                     "voxcpm_model_dir": str(self.settings.voxcpm_model_dir),
                     "qwen_model_root_dir": str(self.settings.qwen_model_root_dir),
@@ -68,8 +69,9 @@ class Runtime:
             self.metadata = message
             self.ready = True
             logger.info(
-                "model ready engine=%s voices=%d sample_rate=%s",
+                "model ready engine=%s device=%s voices=%d sample_rate=%s",
                 self.settings.engine,
+                message["device"],
                 len(message.get("voiceVersions", {})),
                 message.get("sampleRate"),
             )

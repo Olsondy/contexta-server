@@ -25,13 +25,22 @@ def _run(connection: Connection, config: dict) -> None:
         import torch
 
         from tts_provider.audio import encode_audio
-        from tts_provider.engines import GenerationLimitError, load_engine
+        from tts_provider.engines import (
+            CudaUnavailableError,
+            GenerationLimitError,
+            load_engine,
+            resolve_device,
+        )
         from tts_provider.kokoro import UnpronounceableTextError
         from tts_provider.kokoro_phonetics import InvalidPhoneticError
         from tts_provider.synthesis import AudioDurationError, synthesize
         from tts_provider.voices import load_references, voice_versions
 
-        if not torch.cuda.is_available():
+        try:
+            device = resolve_device(
+                config["engine"], config["device"], cuda_available=torch.cuda.is_available()
+            )
+        except CudaUnavailableError:
             connection.send({"error": "CUDA_UNAVAILABLE"})
             return
         try:
@@ -41,7 +50,7 @@ def _run(connection: Connection, config: dict) -> None:
         except Exception as error:
             connection.send(_failure("VOICE_REFERENCE_MISSING", error))
             return
-        engine = load_engine(config, references)
+        engine = load_engine({**config, "device": device}, references)
         versions = (
             engine.voice_versions
             if config["engine"] == "kokoro"
@@ -66,6 +75,7 @@ def _run(connection: Connection, config: dict) -> None:
             {
                 "ready": True,
                 "engine": config["engine"],
+                "device": device,
                 "modelVersion": engine.model_version,
                 "sampleRate": engine.sample_rate,
                 "voiceVersions": versions,

@@ -47,7 +47,7 @@ contexta-server
 
 - 与 Web 同仓构建，作为独立 Node.js 进程运行，入口为 `src/worker/index.ts`；
 - 共享的 MP3 编码模块使用 `server-only` 边界标记。`pnpm dev:worker` 的源码子进程启用 `react-server` 条件，Worker／Operations 的 `tsup.config.ts` 将该标记解析为空模块；直接以 Node 执行引用编码器的 TypeScript 入口时，同样使用 `node --conditions=react-server --import tsx <入口>`。
-- 从 PostgreSQL 领取后台文本生成、内容音频、TTS 筛选范围批量导出和音频导入任务，复用领域 Service 与 Provider Adapter；已选内容的轻量 TTS 导出由 Web 实时返回且不进入 Worker，音频可通过非生产 Fake、讯飞流式 WebAPI、腾讯云 TextToVoice 或本地 GPU TTS Provider 生成，并由统一 Object Storage Provider 写入 `media`；
+- 从 PostgreSQL 领取后台文本生成、内容音频、TTS 筛选范围批量导出和音频导入任务，复用领域 Service 与 Provider Adapter；已选内容的轻量 TTS 导出由 Web 实时返回且不进入 Worker，音频可通过非生产 Fake、讯飞流式 WebAPI、腾讯云 TextToVoice 或本地语音服务生成，并由统一 Object Storage Provider 写入 `media`；
 - 无任务时按配置轮询，支持受控并发与信号优雅停止；
 - 领取任务使用 `FOR UPDATE SKIP LOCKED` 或等价语义；Job 记录 `attempts`、`maxAttempts`、`availableAt`、`lockedAt`、`lockedBy` 与 `lastError`，超时任务可回收，重试有上限和退避；新增任务类型复用这套领取与重试机制；
 - 同一 Worker 从独立的购买对账记录中领取微信虚拟支付查单与补确认发货工作；购买事务、重试与沙箱边界见[购买契约](../api/store-contract.md)，不调用内容 Agent。
@@ -61,9 +61,11 @@ contexta-server
 - 每个环境使用独立的 rootless Podman Operations 容器和两组 systemd timer／oneshot 实例。只读取本环境 `runtime.env` 的应用凭据和 `release.env` 的镜像；与部署／迁移共用发布锁。关闭每五分钟触发，留存清理每小时触发，周期集中在 `deploy/systemd/contexta-learner-{closures,retention}@.timer`，操作步骤见[部署手册](deployment.md#93-账户到期关闭与身份记录留存)。
 - 每次记录 JSON 开始、结束、运行 ID、环境、耗时及完成／延后／删除数量；异常只记录稳定失败码，不输出异常正文、SQL、身份、Token 或凭据。存在延后或运行异常时退出码为 1，下个 timer 周期继续执行。代码与本地 PostgreSQL 验证不代表目标主机定时执行已经验收，剩余状态见[阶段 B2 路线图](../roadmap/stage-b2-content-generation-agent.md#账户到期关闭与身份记录留存2026-11-21)。
 
-### 可选 GPU TTS Provider
+### 可选本地语音服务
 
-`services/tts-provider/` 与业务代码同仓，但在具备 NVIDIA CUDA 环境的主机以独立 Python 进程部署。它只接受受鉴权的文本与登记音色并返回音频字节，不连接业务数据库、不保存任务或生成音频，不随 Node Application Release 镜像构建。每个进程按 `TTS_ENGINE` 加载 Qwen3-TTS（默认）或 VoxCPM2 之一，两个引擎各用一个 Conda 环境、不同时运行（[ADR 0061](../decisions/0061-select-one-tts-engine-per-provider-process.md)）。模型通过 ModelScope 下载到仓库外的可配置目录，启动验证权重哈希并从本地加载；每个登记音色使用声音设计合成并固定下来的参考音频，选定的版本可在 `services/tts-provider/voices/<engine>/` 随仓库分发并由 `TTS_VOICE_DIR` 读取；长文本在服务内按句合成后拼接为一段完整音频，推理子进程串行处理，超时后终止并重新加载。详细部署和内部 HTTP 协议见[运行手册](../../services/tts-provider/README.md)，边界见 [ADR 0059](../decisions/0059-co-locate-stateless-local-tts-provider.md) 与 [ADR 0060](../decisions/0060-use-designed-voice-references-and-serve-whole-passages.md)。业务 Worker 通过 `contexta-tts-provider` Adapter 调用该服务，Provider 忙碌或重载时在单次调用期限内等待；HTTP 地址仅限本机或局域网，并且只能开放给本地或测试环境。跨机真实联调尚未完成。
+`services/tts-provider/` 与业务代码同仓，以独立 Python 进程运行。它只接受受鉴权的文本与登记音色并返回音频字节，不连接业务数据库、不保存任务或生成音频，不随 Node Application Release 镜像构建。每个进程按 `TTS_ENGINE` 加载 Qwen3-TTS（默认）、VoxCPM2 或 Kokoro，各用独立 Conda 环境（[ADR 0061](../decisions/0061-select-one-tts-engine-per-provider-process.md)）。Qwen3-TTS 和 VoxCPM2 要求 CUDA，Kokoro 可用 CUDA 或 CPU，由 `TTS_DEVICE` 控制（[ADR 0125](../decisions/0125-run-kokoro-on-cpu-across-platforms.md)）。
+
+模型从 ModelScope 下载到仓库外的可配置目录，启动时校验权重与登记音色所用文件的哈希，再从本地加载。设计音色的固定参考文件可在 `services/tts-provider/voices/<engine>/` 随仓库分发，并由 `TTS_VOICE_DIR` 读取。长文本在服务内分组后合成为一段完整音频，推理子进程串行处理，超时后终止并重载。业务 Worker 通过 `contexta-tts-provider` Adapter 调用该服务，在单次调用期限内等待忙碌或重载。HTTP 地址限本机或局域网，服务只开放给本地或测试环境。部署步骤和内部 HTTP 协议见[运行手册](../../services/tts-provider/README.md)，服务边界与音色文件约束见 [ADR 0059](../decisions/0059-co-locate-stateless-local-tts-provider.md) 和 [ADR 0060](../decisions/0060-use-designed-voice-references-and-serve-whole-passages.md)。跨机真实联调尚未完成。
 
 ### 可选 CLI Bridge Provider
 

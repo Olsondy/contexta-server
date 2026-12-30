@@ -15,6 +15,7 @@ class StubRuntime:
     ready = True
     busy = False
     metadata = {
+        "device": "cuda:0",
         "modelVersion": "a" * 64,
         "sampleRate": 48000,
         "voiceVersions": {"en-us-neutral-v1": "b" * 16},
@@ -176,7 +177,8 @@ def test_tts_voices_limits_what_is_listed_and_accepted():
 
 
 def test_readiness_and_voice_quality_are_explicit(client):
-    assert client.get("/health/ready", headers=AUTH).json()["status"] == "ready"
+    ready = client.get("/health/ready", headers=AUTH).json()
+    assert ready["status"] == "ready" and ready["device"] == "cuda:0"
     voices = client.get("/v1/voices", headers=AUTH).json()["voices"]
     assert all(voice["qualityStatus"] == "unverified" for voice in voices)
 
@@ -187,7 +189,12 @@ def test_kokoro_serves_both_accents_with_the_same_protocol():
     versions = {magnetic: "magnetic-version", emma: "emma-version"}
 
     class KokoroRuntime(StubRuntime):
-        metadata = {**StubRuntime.metadata, "sampleRate": 24000, "voiceVersions": versions}
+        metadata = {
+            **StubRuntime.metadata,
+            "device": "cpu",
+            "sampleRate": 24000,
+            "voiceVersions": versions,
+        }
 
         def submit(self, request):
             assert request["take"] == 1
@@ -203,7 +210,8 @@ def test_kokoro_serves_both_accents_with_the_same_protocol():
             magnetic: "american",
             emma: "british",
         }
-        assert client.get("/health/ready", headers=AUTH).json()["voiceVersions"] == versions
+        ready = client.get("/health/ready", headers=AUTH).json()
+        assert ready["device"] == "cpu" and ready["voiceVersions"] == versions
         for voice in (magnetic, emma):
             result = client.post(
                 "/v1/audio/speech",

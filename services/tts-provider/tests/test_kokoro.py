@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from tts_provider import kokoro, kokoro_phonetics, kokoro_spoken_text, preview
+from tts_provider import doctor, kokoro, kokoro_phonetics, kokoro_spoken_text, preview
 from tts_provider.config import InferenceSettings
 from tts_provider.download import write_manifest
 from tts_provider.engines import GenerationLimitError, load_engine
@@ -56,7 +56,7 @@ class FakeModel:
         return self
 
     def to(self, device):
-        assert device == "cuda:0"
+        self.device = device
         return self
 
     def __call__(self, phonemes, style, speed, *, return_output):
@@ -109,7 +109,12 @@ def model_config(tmp_path, monkeypatch, fake_torch):
     module("misaki")
     module("misaki.en", G2P=FakeG2P)
     module("misaki.espeak", EspeakFallback=lambda **kwargs: object())
-    return {"engine": "kokoro", "kokoro_model_dir": str(root), "voices": [MAGNETIC, EMMA]}
+    return {
+        "engine": "kokoro",
+        "device": "cuda:0",
+        "kokoro_model_dir": str(root),
+        "voices": [MAGNETIC, EMMA],
+    }
 
 
 def render(engine, text, voice=MAGNETIC, *, take=0, seed=42, max_seconds=200, phonetic=None):
@@ -324,19 +329,62 @@ def test_unpronounceable_text_fails_as_a_whole(model_config, text):
     assert render(engine, "Consist").waveform.size
 
 
-def test_preview_uses_the_same_kokoro_voice_and_take(model_config, tmp_path):
+def test_cpu_preview_without_cuda_preserves_kokoro_voice_versions_and_take(
+    model_config, tmp_path, fake_torch, monkeypatch
+):
+    monkeypatch.delenv("CUBLAS_WORKSPACE_CONFIG")
+    fake_torch.cuda.is_available = lambda: False
     settings = InferenceSettings(
         engine="kokoro", kokoro_model_dir=model_config["kokoro_model_dir"], _env_file=None
     )
     directory = preview.generate("Consist", [MAGNETIC], settings, tmp_path, take=2)
     manifest = json.loads((directory / "results.json").read_text(encoding="utf-8"))
     audio, rate = sf.read(directory / f"{MAGNETIC}.wav")
-    engine = load_engine(model_config, {})
-    expected = render(engine, "Consist", take=2)
+    cpu = load_engine({**model_config, "device": "cpu"}, {})
+    cuda = load_engine(model_config, {})
+    assert (cpu.model.device, cuda.model.device) == ("cpu", "cuda:0")
+    assert cpu.voice_versions == cuda.voice_versions
+    expected = render(cpu, "Consist", take=2)
     assert manifest["take"] == 2
-    assert manifest["tests"][0]["voice_version"] == engine.voice_versions[MAGNETIC]
+    assert manifest["device"] == "cpu"
+    assert manifest["tests"][0]["voice_version"] == cuda.voice_versions[MAGNETIC]
     assert rate == expected.sample_rate
     np.testing.assert_allclose(audio, expected.waveform, atol=1 / 32768)
+
+
+@pytest.mark.parametrize(
+    ("preference", "cuda", "device"),
+    [("auto", False, "cpu"), ("cpu", True, "cpu"), ("cuda", False, None)],
+)
+def test_doctor_reports_usable_device_and_only_available_gpu_details(
+    model_config, monkeypatch, fake_torch, capsys, preference, cuda, device
+):
+    monkeypatch.setenv("TTS_API_KEY", "a" * 40)
+    monkeypatch.setenv("TTS_ENGINE", "kokoro")
+    monkeypatch.setenv("TTS_VOICES", "")
+    monkeypatch.setenv("TTS_DEVICE", preference)
+    monkeypatch.setenv("TTS_KOKORO_MODEL_DIR", model_config["kokoro_model_dir"])
+    fake_torch.__version__ = "test"
+    fake_torch.cuda.is_available = lambda: cuda
+    if cuda:
+        fake_torch.cuda.get_device_name = lambda index: "Test GPU"
+        fake_torch.cuda.get_device_properties = lambda index: SimpleNamespace(total_memory=8 << 30)
+    if device is None:
+        with pytest.raises(SystemExit) as error:
+            doctor.main()
+        assert error.value.code == 1
+    else:
+        doctor.main()
+    report = json.loads(capsys.readouterr().out)
+    assert report["device"] == device and report["cudaAvailable"] == cuda
+    assert report["modelVerified"] and report["voicesVerified"]
+    assert set(report["voiceVersions"]) == {MAGNETIC, EMMA}
+    if cuda:
+        assert (report["gpu"], report["vramGiB"]) == ("Test GPU", 8.0)
+    else:
+        assert {"gpu", "vramGiB"}.isdisjoint(report)
+    if device is None:
+        assert report["deviceError"] == "CUDA_UNAVAILABLE"
 
 
 def test_changed_kokoro_voice_pack_fails_startup(model_config):

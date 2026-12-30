@@ -5,7 +5,7 @@ import uvicorn
 from uvicorn.config import LOGGING_CONFIG
 
 from tts_provider.api import create_app
-from tts_provider.config import Settings
+from tts_provider.config import Settings, configuration_error_message
 
 
 def main() -> None:
@@ -13,10 +13,8 @@ def main() -> None:
     try:
         settings = Settings()
         settings.serving_voices()
-    except Exception:
-        raise SystemExit(
-            "Invalid TTS configuration; check .env and README (values hidden)"
-        ) from None
+    except Exception as error:
+        raise SystemExit(configuration_error_message(error)) from None
     if not all((path / "provider-model.json").is_file() for path in settings.runtime_model_dirs()):
         raise SystemExit("Model missing; run contexta-tts-download first")
     log_config = deepcopy(LOGGING_CONFIG)

@@ -51,6 +51,9 @@ for environment in staging production; do
   podman unshare mkdir -p "$STATE_ROOT/$environment/badge-assets"
   podman unshare chown 1000:1000 "$STATE_ROOT/$environment/badge-assets"
   podman unshare chmod 755 "$STATE_ROOT/$environment/badge-assets"
+  podman unshare mkdir -p "$STATE_ROOT/$environment/content-migration"
+  podman unshare chown 1000:1000 "$STATE_ROOT/$environment/content-migration"
+  podman unshare chmod 755 "$STATE_ROOT/$environment/content-migration"
   generate_hex_secret "/etc/contexta/infra/postgres/$environment-migrator-password" 32
   generate_hex_secret "/etc/contexta/infra/postgres/$environment-app-password" 32
 done

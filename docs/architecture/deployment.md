@@ -741,6 +741,17 @@ API 域名的 Nginx 允许 `/badge-assets/`，以及随应用部署的 `/wordboo
 
 本地管理员可从词本管理进入「导出」，选择词本、审核状态和音频。管理端显示词数、预估体积和缺失音频。Web 启动独立进程打包，关闭页面后继续执行；60 秒未更新心跳的任务在 Web 启动及读取记录时标为中断。已完成的单个 `.ctxa` 文件保留在工作目录下的 `.local/content-migration/exports/local/`，可从导出记录重新下载。使用生产构建在本地运行时，也需要该目录可写并随实例保留。参见 [ADR 0126](../decisions/0126-transfer-wordbook-content-from-the-dashboard.md)。
 
+### 管理端上传与预览
+
+staging 和 production 的管理员可从「词本管理 → 导入」上传本地导出的单个 `.ctxa`。浏览器把 16 MiB 分块 PUT 到本环境的私有 `transfer` Bucket。打开历史记录中的待续传包并重新选择同一文件，服务端列出已收到的分块。上传完成后，检查进程通过内网地址下载并校验归档，使用脚本 dry run 生成词本计划，回滚模拟写入。试听从现有媒体或已校验的归档范围读取。包在接收后保留七天，未完成上传自创建起保留七天。现有 `storage-ops` 会取消过期分块上传并删除到期归档，保留历史摘要。
+
+1. 确认目标数据库已完成 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md) 的发音升级。安装本版本的主机脚本和 Compose，运行正常部署流程以应用 0018 和发布包含检查进程的 Web 镜像。
+2. 已有主机先用 `contexta` 账号准备 `/srv/contexta/<env>/content-migration`，例如 `podman unshare install -d -m 755 -o 1000 -g 1000 /srv/contexta/staging/content-migration`。新主机由 `initialize-host.sh` 创建。确保有容纳最大归档和预览暂存所需的磁盘空间。Web 和存储清理容器把该目录挂载到 `/migration-output`。
+3. 确认环境的 `OBJECT_STORAGE_TRANSFER_*` 指向当前环境私有 Bucket 的读写凭据，并配置 `OBJECT_STORAGE_INTERNAL_ENDPOINT`。按 7.1 安装新版 nginx 配置，执行 `nginx -t` 后重载。签名 PUT 走公网 `objects` 域，保留原始 Host、路径和查询参数。公网以 nginx 统一响应允许的 Admin Origin 的 CORS 预检，Garage Bucket 保持私有，无需另配 Bucket CORS。若改用直接提供 CORS 的 S3 域名，在对应 transfer Bucket 只允许该环境的 Admin Origin 和 PUT，允许 `Content-Type`，保持私有，避免代理重复返回 CORS 响应。无需向浏览器暴露 ETag，也无需在公网开放 S3 POST。
+4. 部署后在 staging 验收浏览器上传、续传和试听，并确认存储清理按计划运行。单个公网 PUT 上限仍为 256 MiB。Web 容器上限为 1280 MiB，容器内一次运行一个检查进程。以三个词本、720 条内容版本、1,794 个音频的 780 MiB 归档测量，检查进程峰值 RSS 约 794 MiB；上限同时留出 Web 进程余量。
+
+### 脚本迁移
+
 按 [ADR 0080 的服务器执行修订](../decisions/0080-migrate-local-content-to-deployed-environments-by-script.md#后续修订2026-11-21在服务器-operations-容器中迁移)，开发机只上传归档和迁移选项，导入在目标环境已部署的 Operations 镜像内执行。旧 SSH 数据库／Garage 隧道路径已移除。包为 `content-migration-package.v5`（发音条目携带音标，每种读音有独立归档文件；v2、v3、v4 包仍可导入，旧发音归入目标词条的默认读音。见 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md)），包含 manifest 和音频；脚本导出在 `.ctxa` 旁附 `.sha256` 文件。通过 `content:import --package` 导入时，已有校验文件照常验证；只收到管理端下载的归档时，本地先核对结构与清单，为本次上传补齐临时校验文件。默认导出每个 Word／用途／主题在 `in_review/approved` 中的最新版本；`--include-drafts` 加入草稿，`--status` 可重复指定。 指定 `--wordbook` 时，每个 Word 只导出它在所选词本中实际所属的 `(purposeId, themeId)` 内容线及对应音频；同一 Word 属于多本所选词本时取这些内容线的并集，主题仅来自所选词本和导出版本，范围修订只携带导出版本实际引用的记录。同时指定 `--word` 时取交集，仅筛选所选词本中的这些成员，不扩大内容线；存在但不在这些词本中的词条不导出，交集为空时产出空包。只指定 `--word`（或两者均不指定）保持原有行为，导出所选 Word 的所有用途／主题内容线及这些主题的范围修订。上述规则由本地与服务器 Operations 共用的导出函数执行，staging→production 同样生效。
 
 源库、目标库与两环境镜像须采用兼容结构；交换不负责结构升级或历史主题推断。导入复用已有词条、用途和主题，保留主题 ID，ID 相同的主题即使目标已改名也复用并保留目标名称，同名不同 ID 的主题拒绝；词本用途／主题不符则报告冲突。目标最新版本内容和范围都相同才复用。按 [ADR 0080 的 2026-12-03 修订](../decisions/0080-migrate-local-content-to-deployed-environments-by-script.md#后续修订2026-12-03只做快进更新)，只在目标最新版本是源内容线经历过的状态时才快进：新版本按 Word／用途／主题编号追加并重新送审，未通过送审检查的留在草稿。目标环境自己改过的词跳过文本、词卡阅读和题目语境音频，词条发音仍按词条、口音和读音匹配。报告 `changedInTarget` 列出词条和双方版本号；`--force-word <lemma>` 可重复，只强制点名的词。报告的 `wordbookRevisions` 按词本列出新增／更新／复用／跳过，扩充导入后据此核对，不需要手工对比环境。旧包没有内容线历史，按原规则匹配并标为 `legacy`。Release、管理员、模型配置、学习数据不迁移；目标环境仍需人工审核发布。

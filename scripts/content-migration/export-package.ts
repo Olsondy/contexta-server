@@ -20,6 +20,7 @@ import {
   words,
 } from '@/db/schema'
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
+import { loadTtsDeliveryOverview } from '@/modules/content/tts/delivery-readiness'
 import {
   loadCurrentPronunciations,
   pronunciationReading,
@@ -73,6 +74,7 @@ export type ContentMigrationExportInput = {
   audioWorkerUrl?: URL
   onAudioProgress?: (completed: number, total: number) => void
   onRevisionWordCount?: (count: number) => void
+  includeExpectedAudio?: boolean
   /** Export only audio of these slot keys; text content is unaffected. Omitted means all slots. */
   audioSlots?: readonly AudioSlotKey[]
 }
@@ -330,6 +332,12 @@ async function planExport(
 
   const missingAudio: string[] = []
   const scopedReadings = new Set<string>()
+  const expectedAudio = input.includeExpectedAudio
+    ? await loadTtsDeliveryOverview(
+        revisionRows.map(({ id }) => id),
+        db,
+      )
+    : undefined
   for (const revision of revisionRows) {
     const contentModules = await db
       .select()
@@ -421,6 +429,14 @@ async function planExport(
       questions,
       options,
       audio,
+      expectedAudio: expectedAudio
+        ?.get(revision.id)
+        ?.items.filter(
+          (item) =>
+            !input.skipAudio &&
+            (!input.audioSlots?.length || input.audioSlots.includes(item.slotKey)),
+        )
+        .map((item) => ({ slot: item.slotInstanceKey, sourceTextHash: item.sourceTextHash })),
       lineage: lineages.get(revision.id),
     })
   }

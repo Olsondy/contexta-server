@@ -1,6 +1,6 @@
 import 'server-only'
 import { rm } from 'node:fs/promises'
-import { and, desc, eq, inArray, lt, type SQL, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import type { ServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
 import {
@@ -13,25 +13,12 @@ import { logger } from '@/lib/logger'
 import { exportArtifact } from './artifacts'
 import type { ExportRunStatus } from './contracts'
 
-export const exportActiveStatuses = ['pending', 'running'] as const
-const heartbeatWindowMs = 60_000
+import { activeRunStatuses, interruptStaleRuns, transferRunScope } from './run-lifecycle'
+
+export const exportActiveStatuses = activeRunStatuses
 
 export function exportRunScope(environment: ServerEnvironment['APP_ENV']) {
-  return and(
-    eq(contentTransferRuns.kind, 'pack'),
-    inArray(
-      contentTransferRuns.packageId,
-      db
-        .select({ id: contentTransferPackages.id })
-        .from(contentTransferPackages)
-        .where(
-          and(
-            eq(contentTransferPackages.environment, environment),
-            eq(contentTransferPackages.direction, 'export'),
-          ),
-        ),
-    ),
-  )
+  return transferRunScope(environment, 'export', 'pack')
 }
 
 export async function discardIncompleteExport(
@@ -76,22 +63,7 @@ export async function reconcileExportsAtStartup(environment: ServerEnvironment['
 /** Check active task leases at Web startup and before reading export records. */
 export async function interruptExpiredExports(environment: ServerEnvironment['APP_ENV']) {
   if (environment !== 'local' && environment !== 'test') return
-  const now = new Date()
-  const expired = await db
-    .update(contentTransferRuns)
-    .set({
-      status: 'interrupted',
-      completedAt: now,
-      failureReason: '打包已中断，请重新开始。',
-    })
-    .where(
-      and(
-        exportRunScope(environment),
-        inArray(contentTransferRuns.status, [...exportActiveStatuses]),
-        lt(contentTransferRuns.heartbeatAt, new Date(now.getTime() - heartbeatWindowMs)),
-      ),
-    )
-    .returning({ packageId: contentTransferRuns.packageId })
+  const expired = await interruptStaleRuns(exportRunScope(environment), '打包已中断，请重新开始。')
   for (const { packageId } of expired) await discardIncompleteExport(environment, packageId)
 }
 

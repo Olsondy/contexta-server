@@ -12,6 +12,17 @@ export async function register() {
   if (process.env.NEXT_PHASE !== 'phase-production-build') {
     const { getServerEnvironment } = await import('@/config/env')
     const environment = getServerEnvironment().APP_ENV
+    if (environment !== 'local') {
+      const { logger } = await import('@/lib/logger')
+      try {
+        const { interruptExpiredChecks } = await import(
+          '@/modules/content-transfer/import-repository'
+        )
+        await interruptExpiredChecks(environment)
+      } catch (error) {
+        logger.error({ err: error }, 'Unable to reconcile content checks at startup')
+      }
+    }
     if (environment === 'local' || environment === 'test') {
       const { reconcileExportsAtStartup } = await import('@/modules/content-transfer/repository')
       await reconcileExportsAtStartup(environment)

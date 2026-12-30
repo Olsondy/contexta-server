@@ -21,6 +21,7 @@ import {
 import { getWordbookPublishSummaries } from '@/modules/content/release/wordbook-publishing'
 import { listContentThemeOptions } from '@/modules/content/theme-service'
 import { contentTransferAccess } from '@/modules/content-transfer/access'
+import { getContentImportEntry } from '@/modules/content-transfer/import-service'
 import { getWordbookPricingCatalog } from '@/modules/purchases/store-settings'
 
 export const metadata: Metadata = { title: '词本管理' }
@@ -72,6 +73,12 @@ export default async function WordbooksPage({ searchParams }: { searchParams: Se
       params.archived !== 'active',
   )
 
+  const transfer = contentTransferAccess(getServerEnvironment().APP_ENV, session.user.role)
+  const pendingImports = await getContentImportEntry({
+    adminUserId: session.user.id,
+    role: session.user.role,
+  })
+
   return (
     <div data-slot="admin-page" className="flex min-w-0 flex-col gap-4">
       <h1 className="sr-only">词本管理</h1>
@@ -80,9 +87,8 @@ export default async function WordbooksPage({ searchParams }: { searchParams: Se
         publishSummaries={Object.fromEntries(publishSummaries)}
         grouped={!params.purpose}
         filterKey={JSON.stringify(stableParams)}
-        canExport={
-          contentTransferAccess(getServerEnvironment().APP_ENV, session.user.role).canExport
-        }
+        canExport={transfer.canExport}
+        pendingImports={pendingImports}
         canEdit={canEdit}
         canManageAccess={canManageAccess}
         canReadAudit={canReadAudit}

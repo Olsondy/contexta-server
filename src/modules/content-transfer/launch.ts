@@ -4,21 +4,27 @@ import { resolve } from 'node:path'
 import { logger } from '@/lib/logger'
 
 /** The IPC channel ties packing to Web's process lifetime, independent of requests and tabs. */
-export async function launchExportProcess(runId: string): Promise<void> {
+export async function launchTransferProcess(
+  kind: 'export' | 'check',
+  runId: string,
+): Promise<void> {
   const args =
     process.env.NODE_ENV === 'production'
-      ? [resolve('dist/content-transfer/content-transfer/export-process.js'), runId]
+      ? [resolve(`dist/content-transfer/content-transfer/${kind}-process.js`), runId]
       : [
           '--conditions=react-server',
           '--import',
           'tsx',
-          resolve('scripts/content-transfer/export-process.ts'),
+          resolve(`scripts/content-transfer/${kind}-process.ts`),
           runId,
         ]
   await new Promise<void>((resolveSpawn, reject) => {
-    const child = spawn(process.execPath, args, { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] })
+    const child = spawn(process.execPath, args, {
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      env: { ...process.env, DATABASE_MAX_CONNECTIONS: '2' },
+    })
     child.on('error', (error) => {
-      logger.error({ err: error, runId }, 'Content export process failed to launch')
+      logger.error({ err: error, kind, runId }, 'Content transfer process failed to launch')
       reject(error)
     })
     child.once('spawn', () => {

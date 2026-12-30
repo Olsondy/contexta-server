@@ -1,9 +1,8 @@
 import { mkdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { and, eq } from 'drizzle-orm'
-import { z } from 'zod'
+import { eq } from 'drizzle-orm'
 import { getServerEnvironment } from '@/config/env'
-import { db, sql } from '@/db/client'
+import { db } from '@/db/client'
 import { contentTransferPackages, contentTransferRuns } from '@/db/schema'
 import { logger } from '@/lib/logger'
 import { exportArtifact } from '@/modules/content-transfer/artifacts'
@@ -13,59 +12,18 @@ import { getResourceStorageProvider } from '@/modules/object-storage'
 import { writeContentMigrationArchive } from '../content-migration/archive'
 import { exportContentMigrationPackage } from '../content-migration/export-package'
 
-class ExportStopped extends Error {}
+import { claimTransferRun, runTransferProcess, TransferStopped } from './run-process'
 
 async function pack(runId: string) {
   const environment = getServerEnvironment().APP_ENV
   if (environment !== 'local' && environment !== 'test')
     throw new Error('Content export is unavailable')
-  const [run] = await db
-    .update(contentTransferRuns)
-    .set({
-      status: 'running',
-      startedAt: new Date(),
-      heartbeatAt: new Date(),
-      progress: 5,
-    })
-    .where(
-      and(
-        eq(contentTransferRuns.id, runId),
-        eq(contentTransferRuns.status, 'pending'),
-        exportRunScope(environment),
-      ),
-    )
-    .returning({ packageId: contentTransferRuns.packageId })
+  const run = await claimTransferRun(runId, exportRunScope(environment))
   if (!run) return
-  const activeRun = and(
-    eq(contentTransferRuns.id, runId),
-    eq(contentTransferRuns.status, 'running'),
-  )
+  const { activeRun } = run
   const artifact = exportArtifact(environment, run.packageId)
   const staging = join(artifact.directory, 'staging')
-  let progress = 5
-  let stopped = false
   let wordCount = 0
-  let pendingHeartbeat: Promise<void> | undefined
-  const timer = setInterval(() => {
-    if (pendingHeartbeat) return
-    pendingHeartbeat = db
-      .update(contentTransferRuns)
-      .set({ progress, heartbeatAt: new Date() })
-      .where(activeRun)
-      .returning({ id: contentTransferRuns.id })
-      .then((rows) => {
-        if (rows.length === 0) stopped = true
-      })
-      .catch((error: unknown) => {
-        logger.error({ err: error, runId }, 'Unable to update content export heartbeat')
-      })
-      .finally(() => {
-        pendingHeartbeat = undefined
-      })
-  }, 2_000)
-  const checkLease = () => {
-    if (stopped) throw new ExportStopped()
-  }
 
   try {
     const [pkg] = await db
@@ -87,6 +45,7 @@ async function pack(runId: string) {
       audioSlots: selection.audioSlots,
       skipAudio: selection.audioSlots.length === 0,
       skipMissingAudio: true,
+      includeExpectedAudio: true,
       audioFormat: 'mp3',
       audioWorkerUrl: new URL(
         import.meta.url.endsWith('.ts')
@@ -98,13 +57,11 @@ async function pack(runId: string) {
         wordCount = count
       },
       onAudioProgress(completed, total) {
-        checkLease()
-        progress = total ? 20 + Math.floor((65 * completed) / total) : 85
+        run.setProgress(total ? 20 + Math.floor((65 * completed) / total) : 85)
       },
     })
-    checkLease()
     if (result.revisions === 0) throw new Error('No matching content revisions at pack time')
-    progress = 90
+    run.setProgress(90)
     const { sha256 } = await writeContentMigrationArchive(staging, artifact.archive)
     const { size } = await stat(artifact.archive)
     await rm(staging, { recursive: true, force: true })
@@ -115,7 +72,7 @@ async function pack(runId: string) {
         .set({ status: 'succeeded', progress: 100, completedAt: new Date() })
         .where(activeRun)
         .returning({ id: contentTransferRuns.id })
-      if (!finished) throw new ExportStopped()
+      if (!finished) throw new TransferStopped()
       await tx
         .update(contentTransferPackages)
         .set({
@@ -131,7 +88,7 @@ async function pack(runId: string) {
         .where(eq(contentTransferPackages.id, run.packageId))
     })
   } catch (error) {
-    if (!(error instanceof ExportStopped)) {
+    if (!(error instanceof TransferStopped)) {
       logger.error({ err: error, runId }, 'Content export packing failed')
       await db
         .update(contentTransferRuns)
@@ -144,23 +101,8 @@ async function pack(runId: string) {
     }
     await discardIncompleteExport(environment, run.packageId)
   } finally {
-    clearInterval(timer)
-    await pendingHeartbeat
+    await run.close()
   }
 }
 
-function parentStopped() {
-  // Web will reconcile this lease on restart. Keep successful artifacts immutable.
-  process.exit(1)
-}
-process.once('disconnect', parentStopped)
-try {
-  await pack(z.uuid().parse(process.argv[2]))
-} catch (error) {
-  logger.error({ err: error }, 'Content export process stopped')
-  process.exitCode = 1
-} finally {
-  await sql.end({ timeout: 5 })
-  process.off('disconnect', parentStopped)
-  if (process.connected) process.disconnect?.()
-}
+await runTransferProcess(pack)

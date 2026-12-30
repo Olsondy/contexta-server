@@ -9,6 +9,7 @@ import {
   ListChecks,
   LockKeyhole,
   LockKeyholeOpen,
+  Upload,
 } from 'lucide-react'
 import Link from 'next/link'
 import { type ReactNode, useState } from 'react'
@@ -29,6 +30,7 @@ import { WordbookMoreActions } from '@/components/wordbook-more-actions'
 import type { WordbookCardDto } from '@/modules/content/generation/wordbook-service'
 import type { WordbookPublishSummary } from '@/modules/content/release/wordbook-publishing'
 import { exportHistoryPath, newExportHref } from '@/modules/content-transfer/contracts'
+import { importHistoryPath } from '@/modules/content-transfer/import-contracts'
 
 type WordbookGroup = { purposeCode: string; purposeName: string; items: WordbookCardDto[] }
 
@@ -54,6 +56,7 @@ type Permissions = {
   canManageAccess: boolean
   canReadAudit: boolean
   canExport?: boolean
+  pendingImports?: number
   /** Present only for actors who can change store pricing. */
   pricing?: WordbookPricingCatalog
 }
@@ -144,6 +147,25 @@ export function WordbookList({
             <Button variant="outline" render={<Link href={exportHistoryPath} />}>
               <Download aria-hidden="true" data-icon="inline-start" />
               导出
+            </Button>
+          )}
+          {permissions.pendingImports !== undefined && (
+            <Button
+              variant="outline"
+              render={<Link href={importHistoryPath} />}
+              aria-label={
+                permissions.pendingImports > 0
+                  ? `导入，${permissions.pendingImports} 个待处理`
+                  : '导入'
+              }
+            >
+              <Upload aria-hidden="true" data-icon="inline-start" />
+              导入
+              {permissions.pendingImports > 0 && (
+                <span className="rounded-full bg-muted px-2 tabular-nums" aria-hidden="true">
+                  {permissions.pendingImports}
+                </span>
+              )}
             </Button>
           )}
           {createAction}

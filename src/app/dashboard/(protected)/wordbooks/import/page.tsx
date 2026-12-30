@@ -1,0 +1,174 @@
+import { Search, Upload } from 'lucide-react'
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { ExportBackLink } from '@/components/content-transfer/export-display'
+import { ExportPolling, RefreshExports } from '@/components/content-transfer/export-polling'
+import { ImportStatus } from '@/components/content-transfer/import-display'
+import { FilterForm } from '@/components/filter-form'
+import { FilterSelect } from '@/components/filter-select'
+import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Heading } from '@/components/ui/heading'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { formatDateTime } from '@/lib/format'
+import { requireContentImportActor } from '@/modules/content-transfer/admin-entry'
+import { formatExportSize } from '@/modules/content-transfer/contracts'
+import {
+  importHistoryPath,
+  type UploadStatus,
+  uploadStatusLabels,
+} from '@/modules/content-transfer/import-contracts'
+import { readContentImports } from '@/modules/content-transfer/import-service'
+
+export const metadata: Metadata = { title: '内容导入' }
+
+const statuses = Object.keys(uploadStatusLabels) as UploadStatus[]
+
+export default async function ContentImportHistoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const actor = await requireContentImportActor()
+  const params = await searchParams
+  const query = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : ''
+  const status = statuses.find((value) => value === params.status)
+  const number = Number(params.page)
+  const page = Number.isSafeInteger(number) && number > 0 && number <= 100000 ? number : 1
+  const { records, hasNext } = await readContentImports(actor, { query, status, page })
+  function href(target: number) {
+    const search = new URLSearchParams()
+    if (query) search.set('q', query)
+    if (status) search.set('status', status)
+    if (target > 1) search.set('page', String(target))
+    return search.size ? `${importHistoryPath}?${search}` : importHistoryPath
+  }
+  return (
+    <div data-slot="admin-page" className="flex min-w-0 flex-col gap-4">
+      <ExportBackLink href="/dashboard/wordbooks">返回词本管理</ExportBackLink>
+      <Heading as="h1" title="内容导入" />
+      <h2 className="border-b pb-2 text-sm font-semibold">导入记录</h2>
+      <ExportPolling active={records.some((record) => record.status === 'checking')} />
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <FilterForm aria-label="筛选导入记录" key={href(page)}>
+          <Field className="w-full md:w-64">
+            <FieldLabel htmlFor="import-query">词本或操作人</FieldLabel>
+            <InputGroup>
+              <InputGroupAddon align="inline-start">
+                <Search />
+              </InputGroupAddon>
+              <InputGroupInput
+                id="import-query"
+                name="q"
+                defaultValue={query}
+                placeholder="按回车查找"
+              />
+            </InputGroup>
+          </Field>
+          <FilterSelect
+            name="status"
+            value={status ?? ''}
+            allLabel="全部结果"
+            ariaLabel="结果"
+            options={statuses.map((value) => ({ value, label: uploadStatusLabels[value] }))}
+          />
+        </FilterForm>
+        <div className="flex gap-2">
+          <RefreshExports />
+          <Button render={<Link href={`${importHistoryPath}/new`} />}>
+            <Upload aria-hidden="true" data-icon="inline-start" />
+            导入内容包
+          </Button>
+        </div>
+      </div>
+      {records.length ? (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>来源与方式</TableHead>
+              <TableHead>词本</TableHead>
+              <TableHead>结果</TableHead>
+              <TableHead>操作人</TableHead>
+              <TableHead>时间</TableHead>
+              <TableHead className="text-right">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {records.map((record) => (
+              <TableRow key={record.id}>
+                <TableCell>
+                  <p className="font-medium">
+                    {record.sourceEnvironment === 'local' ? '本地' : '—'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">手动上传</p>
+                </TableCell>
+                <TableCell className="min-w-32 max-w-xs whitespace-normal">
+                  <p className="font-medium wrap-anywhere">
+                    {record.wordbooks.map((book) => book.name).join('、') || record.filename}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {formatExportSize(record.size)}
+                  </p>
+                </TableCell>
+                <TableCell>
+                  <ImportStatus status={record.status} />
+                </TableCell>
+                <TableCell>{record.actorName}</TableCell>
+                <TableCell className="tabular-nums text-muted-foreground">
+                  {formatDateTime(record.createdAt)}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    render={<Link href={`${importHistoryPath}/${record.id}`} />}
+                  >
+                    {record.status === 'ready'
+                      ? '打开预览'
+                      : record.status === 'failed'
+                        ? '查看问题'
+                        : record.status === 'uploading'
+                          ? '继续传输'
+                          : '查看详情'}
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>{query || status ? '没有符合条件的记录' : '还没有导入记录'}</EmptyTitle>
+            <EmptyDescription>
+              {query || status ? '调整筛选条件后重试。' : '上传 .ctxa 内容包以开始检查。'}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {(page > 1 || hasNext) && (
+        <nav aria-label="导入记录分页" className="flex justify-end gap-2">
+          {page > 1 && (
+            <Button variant="outline" render={<Link href={href(page - 1)} />}>
+              上一页
+            </Button>
+          )}
+          {hasNext && (
+            <Button variant="outline" render={<Link href={href(page + 1)} />}>
+              下一页
+            </Button>
+          )}
+        </nav>
+      )}
+    </div>
+  )
+}

@@ -65,6 +65,14 @@ const revisionEntry = z.object({
   questions: z.array(z.looseObject({ id: z.uuid(), contextId: z.uuid().nullable() })),
   options: z.array(z.looseObject({ id: z.uuid(), questionRevisionId: z.uuid() })),
   audio: z.array(audioEntry),
+  expectedAudio: z
+    .array(
+      z.object({
+        slot: z.string().min(1),
+        sourceTextHash: z.hash('sha256'),
+      }),
+    )
+    .optional(),
   /**
    * Earlier source states of this content line, so the target can tell "only behind" from
    * "edited there". Absent in packages exported before fast-forward imports.
@@ -269,4 +277,44 @@ export function toInsertValues<TTable extends Table>(
     values[key] = column.dataType === 'date' && typeof value === 'string' ? new Date(value) : value
   }
   return { ...values, ...overrides } as InferInsertModel<TTable>
+}
+
+/** A manifest error can still identify the source book and word before schema validation. */
+export function describeMigrationField(manifest: unknown, path: PropertyKey[]) {
+  const object = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {}
+  const rows = (value: unknown): Record<string, unknown>[] =>
+    Array.isArray(value) ? value.map(object) : []
+  const source = object(manifest)
+  const [table, index] = path
+  const entry =
+    typeof table === 'string' && typeof index === 'number' ? rows(source[table])[index] : undefined
+  const revision = object(entry?.revision)
+  const wordId =
+    revision.wordId ??
+    object(entry?.binding).wordId ??
+    entry?.wordId ??
+    (table === 'words' ? entry?.id : undefined)
+  const bookIds = new Set(
+    rows(source.wordbookWords)
+      .filter((member) => wordId && member.wordId === wordId)
+      .map((member) => member.wordbookId),
+  )
+  const bookNames = rows(source.wordbooks)
+    .filter(
+      (book) =>
+        (table === 'wordbooks' && entry?.id === book.id) ||
+        entry?.wordbookId === book.id ||
+        (bookIds.has(book.id) &&
+          (!revision.purposeId ||
+            (book.purposeId === revision.purposeId && book.themeId === revision.themeId))),
+    )
+    .map((book) => book.name ?? book.code)
+    .filter((name): name is string => typeof name === 'string')
+  const word = rows(source.words).find((word) => wordId && word.id === wordId)?.normalizedLemma
+  return [...bookNames, typeof word === 'string' ? word : '', path.map(String).join('.')]
+    .filter(Boolean)
+    .join(' / ')
 }

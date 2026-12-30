@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -19,6 +20,11 @@ import type {
   ExportSelection,
   ExportSummary,
 } from '@/modules/content-transfer/contracts'
+import type {
+  ContentMigrationImportReport,
+  PreviewBook,
+  PreviewClip,
+} from '@/modules/content-transfer/import-contracts'
 import { adminUsers } from './auth'
 
 export const contentTransferPackages = pgTable(
@@ -81,6 +87,9 @@ export const contentTransferRuns = pgTable(
     uniqueIndex('content_transfer_runs_unique_pack_idx')
       .on(table.packageId)
       .where(sql`${table.kind} = 'pack'`),
+    uniqueIndex('content_transfer_runs_one_check_idx')
+      .on(table.kind)
+      .where(sql`${table.kind} = 'check' and ${table.status} in ('pending', 'running')`),
     index('content_transfer_runs_package_idx').on(table.packageId, table.kind, table.createdAt),
     index('content_transfer_runs_active_idx')
       .on(table.kind, table.heartbeatAt)
@@ -117,4 +126,44 @@ export const contentTransferDeliveries = pgTable(
     }),
     index('content_transfer_deliveries_package_idx').on(table.packageId, table.createdAt),
   ],
+)
+
+export const contentTransferUploads = pgTable(
+  'content_transfer_uploads',
+  {
+    packageId: uuid('package_id')
+      .primaryKey()
+      .references(() => contentTransferPackages.id),
+    filename: text('filename').notNull(),
+    expectedBytes: bigint('expected_bytes', { mode: 'number' }).notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    storageBackend: text('storage_backend').notNull(),
+    uploadId: text('upload_id'),
+    receivedAt: timestamp('received_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    purgedAt: timestamp('purged_at', { withTimezone: true }),
+    sourceEnvironment: text('source_environment'),
+    exportedAt: timestamp('exported_at', { withTimezone: true }),
+    report: jsonb('report').$type<ContentMigrationImportReport>(),
+    clips: jsonb('clips').$type<Record<string, PreviewClip>>(),
+  },
+  (table) => [
+    index('content_transfer_uploads_expiry_idx')
+      .on(table.expiresAt)
+      .where(sql`${table.purgedAt} is null`),
+    check('content_transfer_uploads_positive_size', sql`${table.expectedBytes} > 0`),
+  ],
+)
+
+export const contentTransferPreviews = pgTable(
+  'content_transfer_previews',
+  {
+    packageId: uuid('package_id')
+      .notNull()
+      .references(() => contentTransferUploads.packageId),
+    bookCode: text('book_code').notNull(),
+    position: integer('position').notNull(),
+    preview: jsonb('preview').$type<PreviewBook>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.packageId, table.bookCode] })],
 )

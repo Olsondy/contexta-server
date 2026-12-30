@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { createTtsBulkExportJobAction } from '@/app/dashboard/actions/tts'
 import { CrudSheet } from '@/components/crud-sheet'
 import { SheetForm } from '@/components/sheet-layout'
-import { useTtsImportUpload } from '@/components/tts-import-upload'
+import type { useTtsImportUpload } from '@/components/tts-import-upload'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,12 +21,13 @@ import type { TtsBulkExportScope } from '@/modules/content/tts/export-contracts'
 export function AudioFileMenu({
   bulkExportScope,
   canImport,
+  importUpload,
 }: {
   bulkExportScope: TtsBulkExportScope
   canImport: boolean
+  importUpload: ReturnType<typeof useTtsImportUpload>
 }) {
   const [exportOpen, setExportOpen] = useState(false)
-  const importUpload = useTtsImportUpload()
 
   return (
     <>
@@ -35,7 +36,11 @@ export function AudioFileMenu({
           render={<Button variant="outline" disabled={importUpload.uploading} />}
         >
           <FileAudio aria-hidden="true" data-icon="inline-start" />
-          {importUpload.uploading ? '上传中…' : '音频文件'}
+          {importUpload.uploading
+            ? importUpload.progress === null
+              ? '准备上传…'
+              : `上传 ${importUpload.progress}%`
+            : '音频文件'}
           <ChevronDown aria-hidden="true" data-icon="inline-end" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -46,7 +51,7 @@ export function AudioFileMenu({
           {canImport ? (
             <DropdownMenuItem onClick={importUpload.choose}>
               <Upload aria-hidden="true" />
-              导入音频包
+              导入配音包
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>

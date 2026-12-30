@@ -34,6 +34,7 @@ import { ContentScopeCell } from '@/components/content-scope-cell'
 import { QualityGrade } from '@/components/quality-grade'
 import { RevisionStatusBadge } from '@/components/status-badges'
 import { TtsExecutionSummary, ttsExecutionReady } from '@/components/tts-execution-summary'
+import { useTtsImportUpload } from '@/components/tts-import-upload'
 import { replaceKindSelection, TtsReplaceKindFields } from '@/components/tts-replace-kind-fields'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -307,6 +308,7 @@ export function WordLibraryTable({
   emptyState?: ReactNode
 }) {
   const router = useRouter()
+  const importUpload = useTtsImportUpload()
   const [expandedIds, setExpandedIds] = useState<string[]>([])
   const [returnHref, setReturnHref] = useState('/dashboard/words')
   useEffect(() => {
@@ -656,13 +658,17 @@ export function WordLibraryTable({
               ) : null}
               {canGenerateTts ? (
                 <>
-                  <AudioFileMenu bulkExportScope={bulkExportScope} canImport={canDirectUploadTts} />
+                  <AudioFileMenu
+                    bulkExportScope={bulkExportScope}
+                    canImport={canDirectUploadTts}
+                    importUpload={importUpload}
+                  />
                   <WordDetailSheet
-                    title="导入导出记录"
+                    title="配音包记录"
                     trigger={
                       <Button variant="outline">
                         <History aria-hidden="true" data-icon="inline-start" />
-                        导入导出记录
+                        配音包记录
                       </Button>
                     }
                   >
@@ -694,24 +700,39 @@ export function WordLibraryTable({
                       </div>
                     ) : null}
 
-                    {canGenerateTts && ttsImports.length > 0 ? (
+                    {canGenerateTts && (ttsImports.length > 0 || importUpload.uploading) ? (
                       <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm text-muted-foreground">
-                        <span className="font-medium text-foreground">最近 TTS 导入</span>
-                        {ttsImports.map((item) => (
-                          <span key={item.jobId} className="flex flex-wrap items-center gap-2">
-                            {item.uploadCompletedAt
-                              ? item.status === 'succeeded'
-                                ? `已完成 · 成功 ${item.succeededCount}，拒绝 ${item.rejectedCount}，失败 ${item.failedCount}`
-                                : item.status === 'failed'
-                                  ? `失败 · ${item.lastError ?? '导入包校验失败'}`
-                                  : `处理中 · ${item.itemCount} 项`
-                              : '等待上传完成'}
+                        <span className="font-medium text-foreground">配音包导入</span>
+                        {importUpload.uploading ? (
+                          <span role="status">
+                            {importUpload.progress === null
+                              ? '准备上传…'
+                              : `上传中 · ${importUpload.progress}%`}
                           </span>
-                        ))}
+                        ) : null}
+                        {ttsImports
+                          .filter(({ jobId }) => jobId !== importUpload.activeJobId)
+                          .map((item) => (
+                            <span key={item.jobId} className="flex flex-wrap items-center gap-2">
+                              {item.status === 'cancelled'
+                                ? '已取消'
+                                : item.status === 'failed'
+                                  ? `失败 · ${item.lastError ?? '配音包校验失败'}`
+                                  : !item.uploadCompletedAt
+                                    ? `待续传 · ${Math.floor((item.receivedBytes / item.byteSize) * 100)}%`
+                                    : item.status === 'succeeded'
+                                      ? `已完成 · 成功 ${item.succeededCount}，拒绝 ${item.rejectedCount}，失败 ${item.failedCount}`
+                                      : item.itemCount
+                                        ? `导入中 · ${item.succeededCount + item.rejectedCount + item.failedCount} / ${item.itemCount}`
+                                        : '等待校验配音包'}
+                            </span>
+                          ))}
                       </div>
                     ) : null}
 
-                    {ttsBulkExports.length === 0 && ttsImports.length === 0 ? (
+                    {ttsBulkExports.length === 0 &&
+                    ttsImports.length === 0 &&
+                    !importUpload.uploading ? (
                       <p className="text-sm text-muted-foreground">暂无导入或批量导出记录。</p>
                     ) : null}
                   </WordDetailSheet>

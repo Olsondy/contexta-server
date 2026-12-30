@@ -148,6 +148,13 @@
       "when": 1798656459401,
       "tag": "0020_content_transfer_push",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798663520096,
+      "tag": "0021_audio_package_scale",
+      "breakpoints": true
     }
   ]
 }

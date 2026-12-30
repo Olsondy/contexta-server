@@ -6,53 +6,70 @@ import { toast } from 'sonner'
 import {
   completeTtsImportUploadAction,
   prepareTtsImportUploadAction,
+  signTtsImportPartAction,
 } from '@/app/dashboard/actions/tts'
-import { TTS_IMPORT_MAX_ARCHIVE_BYTES } from '@/modules/content/tts/import-policy'
-
-function toHex(bytes: ArrayBuffer): string {
-  return [...new Uint8Array(bytes)].map((value) => value.toString(16).padStart(2, '0')).join('')
-}
+import {
+  TTS_IMPORT_ARCHIVE_LIMIT_MESSAGE,
+  TTS_IMPORT_MAX_ARCHIVE_BYTES,
+} from '@/modules/content/tts/import-policy'
+import {
+  fingerprintTransferFile,
+  uploadMissingTransferParts,
+} from '@/modules/content-transfer/browser-upload'
 
 /** File picker and upload flow for a TTS import package; `choose` opens the picker. */
 export function useTtsImportUpload(): {
   input: React.ReactElement
   choose: () => void
   uploading: boolean
+  progress: number | null
+  activeJobId: string | null
 } {
   const router = useRouter()
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState<number | null>(null)
+  const [activeJobId, setActiveJobId] = useState<string | null>(null)
 
   async function upload(file: File): Promise<void> {
     setUploading(true)
     try {
       if (!file.name.toLocaleLowerCase('en-US').endsWith('.zip')) {
-        throw new Error('请选择 ZIP 格式的 TTS 导入包')
+        throw new Error('请选择 ZIP 格式的配音包')
       }
       if (file.size < 1 || file.size > TTS_IMPORT_MAX_ARCHIVE_BYTES) {
-        throw new Error('TTS 导入包不能超过 64MB')
+        throw new Error(TTS_IMPORT_ARCHIVE_LIMIT_MESSAGE)
       }
-      const sha256 = toHex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))
+      const fingerprint = await fingerprintTransferFile(file)
       const prepared = await prepareTtsImportUploadAction({
         fileName: file.name,
         byteSize: file.size,
-        sha256,
+        fingerprint,
       })
       if (!prepared.ok) throw new Error(prepared.error)
-      const response = await fetch(prepared.uploadUrl, {
-        method: 'PUT',
-        headers: prepared.headers,
-        body: file,
-      })
-      if (!response.ok) throw new Error(`上传失败（HTTP ${response.status}）`)
+      setActiveJobId(prepared.importJobId)
+      if (prepared.uploaded) {
+        await uploadMissingTransferParts(
+          file,
+          prepared.uploaded,
+          async (part) => {
+            const access = await signTtsImportPartAction(prepared.importJobId, part)
+            if (!access.ok) throw new Error(access.error)
+            return access.url
+          },
+          (sent) => setProgress(Math.floor((sent / file.size) * 100)),
+        )
+      }
       const completed = await completeTtsImportUploadAction(prepared.importJobId)
       if (!completed.ok) throw new Error(completed.error)
       toast.success('导入包已上传，正在后台校验音频')
-      router.refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '音频导入失败，请重试')
     } finally {
       setUploading(false)
+      setProgress(null)
+      setActiveJobId(null)
+      router.refresh()
       if (inputRef.current) inputRef.current.value = ''
     }
   }
@@ -64,7 +81,7 @@ export function useTtsImportUpload(): {
         type="file"
         accept="application/zip,.zip"
         className="sr-only"
-        aria-label="选择 TTS ZIP 导入包"
+        aria-label="选择 ZIP 配音包"
         disabled={uploading}
         onChange={(event) => {
           const file = event.target.files?.[0]
@@ -74,5 +91,7 @@ export function useTtsImportUpload(): {
     ),
     choose: () => inputRef.current?.click(),
     uploading,
+    progress,
+    activeJobId,
   }
 }

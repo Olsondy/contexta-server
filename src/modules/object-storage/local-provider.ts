@@ -1,7 +1,8 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, link, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { access, link, mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises'
 import { dirname, extname, resolve, sep } from 'node:path'
+import { type LocalTransferPart, localMultipartTransfer } from './local-transfer'
 import {
   assertObjectKey,
   assertSha256,
@@ -31,6 +32,7 @@ export type LocalObjectStorageAccess = {
   expiresAtSeconds: number
   mimeType?: ObjectStorageMimeType
   sha256?: string
+  multipart?: LocalTransferPart
 }
 
 function accessPayload(input: LocalObjectStorageAccess): string {
@@ -42,6 +44,7 @@ function accessPayload(input: LocalObjectStorageAccess): string {
     expiresAtSeconds: input.expiresAtSeconds,
     mimeType: input.mimeType ?? null,
     sha256: input.sha256 ?? null,
+    ...(input.multipart ? { multipart: input.multipart } : {}),
   })
 }
 
@@ -114,10 +117,25 @@ export class LocalObjectStorageProvider implements ObjectStorageProvider {
   readonly adapterKey = 'local'
   private readonly rootDirectory: string
   private readonly origin: string
+  readonly multipartTransfer
 
   constructor(private readonly configuration: LocalObjectStorageConfiguration) {
     this.rootDirectory = resolve(configuration.rootDirectory)
     this.origin = new URL(configuration.origin).origin
+    this.multipartTransfer = localMultipartTransfer({
+      uploadRoot: resolve(this.rootDirectory, 'transfer-uploads'),
+      objectPath: (key) => this.objectPath('transfer', key),
+      sign: (objectKey, multipart) =>
+        this.signedAccess({
+          operation: 'PUT',
+          bucketRole: 'transfer',
+          objectKey,
+          multipart,
+          expiresAtSeconds:
+            Math.floor(Date.now() / 1_000) + Math.min(configuration.putUrlTtlSeconds, 300),
+        }),
+      mapError: mapLocalError,
+    })
   }
 
   async putImmutable(
@@ -200,21 +218,39 @@ export class LocalObjectStorageProvider implements ObjectStorageProvider {
   ): Promise<ObjectStorageMetadata> {
     const target = this.objectPath(input.bucketRole, input.objectKey)
     try {
-      const [file, bytes] = await Promise.all([stat(target), readFile(target)])
-      if (!file.isFile()) {
-        throw new ObjectStorageError({
-          message: 'Stored object is not a regular file',
-          category: 'integrity',
-          retryable: false,
-        })
-      }
-      return {
-        storageBackend: this.adapterKey,
-        bucketRole: input.bucketRole,
-        objectKey: input.objectKey,
-        sha256: sha256Bytes(bytes),
-        byteSize: file.size,
-        mimeType: mimeTypeForObjectKey(input.objectKey),
+      const file = await open(target, 'r')
+      try {
+        const metadata = await file.stat()
+        if (!metadata.isFile()) {
+          throw new ObjectStorageError({
+            message: 'Stored object is not a regular file',
+            category: 'integrity',
+            retryable: false,
+          })
+        }
+        const hash = createHash('sha256')
+        const buffer = Buffer.allocUnsafe(Math.min(metadata.size, 64 * 1024))
+        let offset = 0
+        while (offset < metadata.size) {
+          const { bytesRead } = await file.read(buffer)
+          if (!bytesRead)
+            throw new ObjectStorageError({
+              category: 'integrity',
+              message: 'Stored object ended unexpectedly',
+            })
+          hash.update(buffer.subarray(0, bytesRead))
+          offset += bytesRead
+        }
+        return {
+          storageBackend: this.adapterKey,
+          bucketRole: input.bucketRole,
+          objectKey: input.objectKey,
+          sha256: hash.digest('hex'),
+          byteSize: metadata.size,
+          mimeType: mimeTypeForObjectKey(input.objectKey),
+        }
+      } finally {
+        await file.close()
       }
     } catch (error) {
       throw mapLocalError(error)
@@ -318,6 +354,11 @@ export class LocalObjectStorageProvider implements ObjectStorageProvider {
     url.searchParams.set('expires', String(access.expiresAtSeconds))
     if (access.mimeType) url.searchParams.set('mimeType', access.mimeType)
     if (access.sha256) url.searchParams.set('sha256', access.sha256)
+    if (access.multipart) {
+      url.searchParams.set('uploadId', access.multipart.uploadId)
+      url.searchParams.set('part', String(access.multipart.part))
+      url.searchParams.set('size', String(access.multipart.size))
+    }
     url.searchParams.set(
       'signature',
       signLocalObjectStorageAccess(access, this.configuration.signingSecret),

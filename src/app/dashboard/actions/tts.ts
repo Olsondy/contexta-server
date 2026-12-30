@@ -15,6 +15,7 @@ import { createTtsBulkExportJob } from '@/modules/content/tts/export-service'
 import {
   completeTtsImportUpload,
   prepareTtsImportUpload,
+  signTtsImportPart,
 } from '@/modules/content/tts/import-service'
 import { createManualTtsJob, retryFailedTtsJobs } from '@/modules/content/tts/service'
 
@@ -207,22 +208,29 @@ export type TtsImportUploadActionResult =
   | {
       ok: true
       importJobId: string
-      uploadUrl: string
-      expiresAt: string
-      headers: Record<string, string>
+      uploaded: number[] | null
     }
   | { ok: false; error: string }
 
 export async function prepareTtsImportUploadAction(input: {
   fileName: string
   byteSize: number
-  sha256: string
+  fingerprint: string
 }): Promise<TtsImportUploadActionResult> {
   try {
     const prepared = await prepareTtsImportUpload(input, await actor())
-    return { ok: true, ...prepared, expiresAt: prepared.expiresAt.toISOString() }
+    return { ok: true, ...prepared }
   } catch (error) {
     return { ok: false, error: actionError(error).error ?? '无法准备音频导入' }
+  }
+}
+
+export async function signTtsImportPartAction(importJobId: string, part: number) {
+  try {
+    const access = await signTtsImportPart(importJobId, part, await actor())
+    return { ok: true as const, url: access.url }
+  } catch (error) {
+    return { ok: false as const, error: actionError(error).error ?? '无法上传分块' }
   }
 }
 

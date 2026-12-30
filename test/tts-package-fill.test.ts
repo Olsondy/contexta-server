@@ -11,6 +11,7 @@ import {
   type TtsExportManifestRow,
 } from '@/modules/content/tts/export-contracts'
 import { parseTtsImportPackage } from '@/modules/content/tts/import-contracts'
+import { memoryZipSource } from './fixtures/audio-package'
 
 const python = process.platform === 'win32' ? 'python' : 'python3'
 const signingSecret = 'tts-package-fill-test-secret-at-least-32-characters'
@@ -122,10 +123,18 @@ describe('TTS package fill tool', () => {
       },
     )
 
-    const parsed = parseTtsImportPackage(new Uint8Array(await readFile(filled)), signingSecret)
-    expect(parsed.manifestRows).toEqual(manifestRows)
+    const parsed = await parseTtsImportPackage(
+      memoryZipSource(await readFile(filled)),
+      signingSecret,
+    )
+    expect(parsed.audioRows).toEqual(manifestRows)
     expect(
-      [...parsed.audioFiles].map(([file, bytes]) => [file, Buffer.from(bytes).toString('utf8')]),
+      await Promise.all(
+        parsed.audioRows.map(async ({ audioFile }) => [
+          audioFile,
+          (await parsed.readAudio(audioFile)).toString('utf8'),
+        ]),
+      ),
     ).toEqual(
       manifestRows.map((row) => [
         row.audioFile,

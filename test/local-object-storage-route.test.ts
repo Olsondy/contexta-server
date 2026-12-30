@@ -111,6 +111,46 @@ describe('local object storage signed route', () => {
     expect(new Uint8Array(await tunnelResponse.arrayBuffer())).toEqual(bytes)
   })
 
+  it('accepts only the signed transfer part and signed byte count', async () => {
+    const rootDirectory = await mkdtemp(join(tmpdir(), 'contexta-local-route-'))
+    roots.push(rootDirectory)
+    const origin = 'http://127.0.0.1:3100'
+    const signingSecret = 'local-route-test-secret-at-least-thirty-two-characters'
+    vi.stubEnv('APP_ENV', 'test')
+    vi.stubEnv('BETTER_AUTH_URL', origin)
+    vi.stubEnv('BETTER_AUTH_SECRET', signingSecret)
+    vi.stubEnv('OBJECT_STORAGE_LOCAL_ROOT', rootDirectory)
+    const provider = new LocalObjectStorageProvider({
+      rootDirectory,
+      origin,
+      signingSecret,
+      getUrlTtlSeconds: 300,
+      putUrlTtlSeconds: 300,
+    })
+    const objectKey = 'tts/imports/chunks.zip'
+    const uploadId = await provider.multipartTransfer.create(objectKey)
+    const upload = { objectKey, uploadId }
+    const { url } = await provider.multipartTransfer.sign(upload, 1, 3)
+    const route = await import('@/app/local-object-storage/[bucketRole]/[...objectKey]/route')
+    const send = (address: string | URL, body: string, bucketRole = 'transfer') =>
+      route.PUT(new Request(address, { method: 'PUT', body }), {
+        params: Promise.resolve({ bucketRole, objectKey: objectKey.split('/') }),
+      })
+    const tampered = new URL(url)
+    tampered.searchParams.set('part', '2')
+    expect((await send(tampered, 'abc')).status).toBe(403)
+    expect((await send(url, 'abc', 'media')).status).toBe(403)
+    expect((await send(url, 'abcd')).status).toBe(400)
+    expect(await provider.multipartTransfer.list(upload)).toEqual([])
+    expect((await send(url, 'abc')).status).toBe(204)
+    const parts = await provider.multipartTransfer.list(upload)
+    expect(parts).toEqual([{ number: 1, size: 3, etag: expect.any(String) }])
+    await provider.multipartTransfer.complete(upload, parts)
+    const read = await provider.multipartTransfer.read(objectKey, { start: 1, end: 2 })
+    expect(await new Response(read.stream).text()).toBe('bc')
+    expect((await send(url, 'abc')).status).toBe(404)
+  })
+
   it.each([
     ['https://dev-api.example.test', 'https://dev-api.example.test'],
     [undefined, 'http://127.0.0.1:3100'],

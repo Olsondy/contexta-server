@@ -1,5 +1,6 @@
 export * from './fake-provider'
 export * from './local-provider'
+export { isLocalTransferPart } from './local-transfer'
 export * from './provider'
 export * from './routing-policy'
 export * from './runtime'

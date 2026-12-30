@@ -616,6 +616,8 @@ describe('TTS content workflow UI', () => {
         failedCount: 0,
         lastError: null,
         uploadCompletedAt: new Date('2026-09-15T00:00:00.000Z'),
+        byteSize: 73,
+        receivedBytes: 73,
         createdAt: new Date('2026-09-15T00:00:00.000Z'),
       },
     ],
@@ -644,12 +646,12 @@ describe('TTS content workflow UI', () => {
     const actions = html.indexOf('data-slot="word-library-actions"')
     const conditions = html.indexOf('data-test="applied-word-conditions"')
     expect(actions).toBeGreaterThan(html.indexOf('aria-label="筛选词条"'))
-    for (const label of ['新建词条', '音频文件', '导入导出记录']) {
+    for (const label of ['新建词条', '音频文件', '配音包记录']) {
       expect(html.indexOf(label)).toBeGreaterThan(actions)
       expect(html.indexOf(label)).toBeLessThan(conditions)
     }
-    expect(html.indexOf('音频文件')).toBeLessThan(html.indexOf('导入导出记录'))
-    expect(html.indexOf('导入导出记录')).toBeLessThan(html.indexOf('新建词条'))
+    expect(html.indexOf('音频文件')).toBeLessThan(html.indexOf('配音包记录'))
+    expect(html.indexOf('配音包记录')).toBeLessThan(html.indexOf('新建词条'))
     expect(html).not.toContain('选择 TTS Provider')
     expect(html).not.toContain('生成音频（0）')
     expect(html).not.toContain('导出已选（0）')

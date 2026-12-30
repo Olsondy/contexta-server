@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { inspectMp3Media } from '@/modules/content/tts/audio-validation'
 import { buildTtsExportZip } from '@/modules/content/tts/export-contracts'
 import { parseTtsImportPackage } from '@/modules/content/tts/import-contracts'
+import { memoryZipSource } from './fixtures/audio-package'
 
 const row = {
   itemId: '11111111-1111-4111-8111-111111111111',
@@ -26,30 +27,32 @@ function packageWith(entries: Record<string, Uint8Array>): Uint8Array {
 }
 
 describe('TTS import package protocol', () => {
-  it('accepts a partial package containing only declared MP3 files', () => {
-    const parsed = parseTtsImportPackage(
+  it('accepts a partial package containing only declared MP3 files', async () => {
+    const parsed = await parseTtsImportPackage(
       // Archivers add the folders an audio file sits in as entries of their own.
-      packageWith({
-        'audio/ubiquitous/': new Uint8Array(),
-        'audio/ubiquitous/v2/pron/': new Uint8Array(),
-        [row.audioFile]: new Uint8Array([1, 2, 3]),
-      }),
+      memoryZipSource(
+        packageWith({
+          'audio/ubiquitous/': new Uint8Array(),
+          'audio/ubiquitous/v2/pron/': new Uint8Array(),
+          [row.audioFile]: new Uint8Array([1, 2, 3]),
+        }),
+      ),
       signingSecret,
     )
-    expect(parsed.manifestRows).toEqual([row])
-    expect(parsed.audioFiles.get(row.audioFile)).toEqual(new Uint8Array([1, 2, 3]))
+    expect(parsed.audioRows).toEqual([row])
+    expect(await parsed.readAudio(row.audioFile)).toEqual(Buffer.from([1, 2, 3]))
   })
 
-  it('rejects a manifest changed after export', () => {
+  it('rejects a manifest changed after export', async () => {
     const files = unzipSync(buildTtsExportZip([row], signingSecret))
     files['manifest.json'] = new TextEncoder().encode(
       new TextDecoder().decode(files['manifest.json']).replace('ubiquitous', 'tampered'),
     )
     files[row.audioFile] = new Uint8Array([1])
 
-    expect(() => parseTtsImportPackage(zipSync(files), signingSecret)).toThrowError(
-      expect.objectContaining({ code: 'MANIFEST_SIGNATURE_INVALID' }),
-    )
+    await expect(
+      parseTtsImportPackage(memoryZipSource(zipSync(files)), signingSecret),
+    ).rejects.toThrowError(expect.objectContaining({ code: 'MANIFEST_SIGNATURE_INVALID' }))
   })
 
   it.each([
@@ -60,23 +63,23 @@ describe('TTS import package protocol', () => {
       { 'audio/ubiquitous/v2/pron/uk.mp3': new Uint8Array([1]) },
       'AUDIO_NOT_DECLARED',
     ],
-  ])('rejects %s', (_label, entries, code) => {
-    expect(() => parseTtsImportPackage(packageWith(entries), signingSecret)).toThrowError(
-      expect.objectContaining({ code }),
-    )
+  ])('rejects %s', async (_label, entries, code) => {
+    await expect(
+      parseTtsImportPackage(memoryZipSource(packageWith(entries)), signingSecret),
+    ).rejects.toThrowError(expect.objectContaining({ code }))
   })
 
-  it('rejects symbolic links before decompression', () => {
+  it('rejects symbolic links before decompression', async () => {
     const archive = zipSync({
       ...unzipSync(buildTtsExportZip([row], signingSecret)),
       [row.audioFile]: [new Uint8Array([1]), { os: 3, attrs: 0o120777 << 16 }],
     })
-    expect(() => parseTtsImportPackage(archive, signingSecret)).toThrowError(
-      expect.objectContaining({ code: 'ZIP_SYMLINK_FORBIDDEN' }),
-    )
+    await expect(
+      parseTtsImportPackage(memoryZipSource(archive), signingSecret),
+    ).rejects.toThrowError(expect.objectContaining({ code: 'ZIP_SYMLINK_FORBIDDEN' }))
   })
 
-  it('rejects duplicate central-directory paths', () => {
+  it('rejects duplicate central-directory paths', async () => {
     const secondRow = {
       ...row,
       itemId: '33333333-3333-4333-8333-333333333333',
@@ -103,9 +106,48 @@ describe('TTS import package protocol', () => {
       audioCentralEntry += 1
       if (audioCentralEntry === 2) copy.set(duplicateName, offset + 46)
     }
-    expect(() => parseTtsImportPackage(copy, signingSecret)).toThrowError(
+    await expect(parseTtsImportPackage(memoryZipSource(copy), signingSecret)).rejects.toThrowError(
       expect.objectContaining({ code: 'ZIP_DUPLICATE_PATH' }),
     )
+  })
+
+  it('rejects ZIP64 and a package beyond the size limit before reading payloads', async () => {
+    const bytes = Buffer.from(packageWith({ [row.audioFile]: new Uint8Array([1]) }))
+    bytes.writeUInt16LE(0xffff, bytes.length - 12)
+    await expect(
+      parseTtsImportPackage(memoryZipSource(bytes), signingSecret),
+    ).rejects.toMatchObject({
+      code: 'ZIP64_UNSUPPORTED',
+    })
+    await expect(
+      parseTtsImportPackage(
+        {
+          size: 2_000_000_001,
+          read: async () => {
+            throw new Error('Oversized package should not be read')
+          },
+        },
+        signingSecret,
+      ),
+    ).rejects.toMatchObject({ code: 'ZIP_SIZE_INVALID' })
+  })
+
+  it('rejects oversized audio and audio-free packages from their directory', async () => {
+    const bytes = Buffer.from(
+      packageWith({
+        [row.audioFile]: new Uint8Array(10 * 1024 * 1024 + 1),
+      }),
+    )
+    await expect(
+      parseTtsImportPackage(memoryZipSource(bytes), signingSecret),
+    ).rejects.toMatchObject({
+      code: 'AUDIO_SIZE_INVALID',
+    })
+    await expect(
+      parseTtsImportPackage(memoryZipSource(packageWith({})), signingSecret),
+    ).rejects.toMatchObject({
+      code: 'AUDIO_MISSING',
+    })
   })
 
   it('rejects files named MP3 that have no valid MPEG audio frames', () => {
@@ -114,14 +156,14 @@ describe('TTS import package protocol', () => {
     )
   })
 
-  it('rejects a ZIP bomb from bounded central-directory metadata before decompression', () => {
+  it('rejects a ZIP bomb from bounded central-directory metadata before decompression', async () => {
     const bytes = packageWith({ [row.audioFile]: new Uint8Array([1]) })
     const copy = Uint8Array.from(bytes)
     const view = new DataView(copy.buffer)
     for (let offset = 0; offset + 46 < copy.byteLength; offset += 1) {
       if (view.getUint32(offset, true) === 0x02014b50) view.setUint32(offset + 24, 0xffffffff, true)
     }
-    expect(() => parseTtsImportPackage(copy, signingSecret)).toThrowError(
+    await expect(parseTtsImportPackage(memoryZipSource(copy), signingSecret)).rejects.toThrowError(
       expect.objectContaining({ code: 'ZIP_BOMB_REJECTED' }),
     )
   })

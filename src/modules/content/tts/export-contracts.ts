@@ -19,7 +19,7 @@ export type TtsExportManifestVersion =
 export const TTS_SYNC_EXPORT_MAX_REVISIONS = 100
 export const TTS_BULK_EXPORT_MAX_REVISIONS = 10_000
 export const TTS_EXPORT_MANIFEST_MAX_ITEMS = 100_000
-export const TTS_EXPORT_MANIFEST_MAX_BYTES = 5 * 1_024 * 1_024
+export const TTS_EXPORT_MANIFEST_MAX_BYTES = 16 * 1_024 * 1_024
 
 export const ttsBulkExportScopeSchema = z.strictObject({
   kind: z.literal('word_filter'),

@@ -17,6 +17,7 @@ import type {
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import type { GenerationValidationError } from '@/modules/content/generation/validation'
 import { validateAudioMedia } from '@/modules/content/tts/audio-validation'
+import { memoryZipSource } from './fixtures/audio-package'
 import { expectAudioTaskListMatchesFullScan } from './fixtures/audio-task-equivalence'
 
 // Worker fixtures inject a time just past enqueue so database/host clock skew cannot turn an
@@ -3407,8 +3408,11 @@ describe('configurable Agent persistence', () => {
         if (!audioFile) throw new Error('Expected an audio path in the selected export package')
         const archive = fflate.zipSync({ ...selectedFiles, [audioFile]: mp3 })
         const { parseTtsImportPackage } = await import('@/modules/content/tts/import-contracts')
-        const parsedPackage = parseTtsImportPackage(archive, process.env.BETTER_AUTH_SECRET ?? '')
-        const importedRow = parsedPackage.manifestRows.find((row) => row.audioFile === audioFile)
+        const parsedPackage = await parseTtsImportPackage(
+          memoryZipSource(archive),
+          process.env.BETTER_AUTH_SECRET ?? '',
+        )
+        const importedRow = parsedPackage.audioRows.find((row) => row.audioFile === audioFile)
         if (!importedRow || !('revisionId' in importedRow))
           throw new Error('Expected one revision audio manifest row')
         await sql`

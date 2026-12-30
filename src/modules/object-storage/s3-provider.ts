@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -28,6 +29,7 @@ import {
   type StoredObject,
   sha256Bytes,
   type TransferPart,
+  transferByteStream,
 } from './provider'
 
 type RoleConfiguration = {
@@ -436,7 +438,15 @@ export class S3CompatibleObjectStorageProvider implements ObjectStorageProvider 
         )
         if (!response.Body || response.ContentLength === undefined)
           throw new Error('Transfer response has no body or length')
-        return { stream: response.Body.transformToWebStream(), size: response.ContentLength }
+        return {
+          stream:
+            response.Body instanceof Readable
+              ? transferByteStream(response.Body)
+              : response.Body.transformToWebStream(),
+          size: response.ContentLength,
+          contentType: response.ContentType,
+          metadataSha256: response.Metadata?.sha256,
+        }
       }),
     delete: (key) =>
       this.transferRequest(key, async ({ bucket, client }) => {

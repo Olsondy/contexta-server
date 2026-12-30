@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { createDeterministicFakeWav } from '@/lib/fakes/deterministic-audio'
 import {
   assertObjectKey,
   assertSha256,
+  type MultipartTransferStorage,
   normalizeExpirySeconds,
   ObjectStorageError,
   type ObjectStorageMetadata,
@@ -10,9 +12,18 @@ import {
   type PresignedObjectAccess,
   type StoredObject,
   sha256Bytes,
+  type TransferUpload,
 } from './provider'
 
 const objects = new Map<string, { bytes: Uint8Array; metadata: ObjectStorageMetadata }>()
+const uploads = new Map<string, { objectKey: string; parts: Map<number, Uint8Array> }>()
+
+function getUpload({ uploadId, objectKey }: TransferUpload) {
+  const upload = uploads.get(uploadId)
+  if (upload?.objectKey !== objectKey)
+    throw new ObjectStorageError({ category: 'not_found', message: 'Transfer upload not found' })
+  return upload.parts
+}
 
 function mapKey(bucketRole: string, objectKey: string): string {
   return `${bucketRole}:${objectKey}`
@@ -20,6 +31,73 @@ function mapKey(bucketRole: string, objectKey: string): string {
 
 export class FakeObjectStorageProvider implements ObjectStorageProvider {
   readonly adapterKey = 'fake'
+
+  readonly multipartTransfer: MultipartTransferStorage = {
+    create: async (objectKey) => {
+      assertObjectKey(objectKey)
+      const uploadId = randomUUID()
+      uploads.set(uploadId, { objectKey, parts: new Map() })
+      return uploadId
+    },
+    list: async (upload) =>
+      [...getUpload(upload)].map(([number, bytes]) => ({
+        number,
+        size: bytes.length,
+        etag: sha256Bytes(bytes),
+      })),
+    sign: async (upload, part, size) => {
+      getUpload(upload)
+      return this.fakeAccess('transfer', `${upload.objectKey}?part=${part}&size=${size}`, 300)
+    },
+    putPart: async (upload, part, size, body) => {
+      const parts = getUpload(upload)
+      const bytes = new Uint8Array(await new Response(body).arrayBuffer())
+      if (bytes.length !== size)
+        throw new ObjectStorageError({ category: 'invalid_request', message: 'Part size mismatch' })
+      parts.set(part, bytes)
+    },
+    complete: async (upload, parts) => {
+      const received = getUpload(upload)
+      const chunks = parts.map((part) => {
+        const bytes = received.get(part.number)
+        if (!bytes || bytes.length !== part.size || sha256Bytes(bytes) !== part.etag)
+          throw new ObjectStorageError({ category: 'conflict', message: 'Part changed' })
+        return bytes
+      })
+      await this.putImmutable({
+        bucketRole: 'transfer',
+        objectKey: upload.objectKey,
+        bytes: Buffer.concat(chunks),
+        mimeType: 'application/zip',
+      })
+      uploads.delete(upload.uploadId)
+    },
+    abort: async (upload) => {
+      getUpload(upload)
+      uploads.delete(upload.uploadId)
+    },
+    size: async (key) => objects.get(mapKey('transfer', key))?.bytes.length ?? null,
+    read: async (key, range) => {
+      const { bytes, metadata } = await this.load('transfer', key)
+      const selected = range ? bytes.subarray(range.start, range.end + 1) : bytes
+      let offset = 0
+      return {
+        stream: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(selected.subarray(offset, offset + 64 * 1024))
+            offset += 64 * 1024
+            if (offset >= selected.length) controller.close()
+          },
+        }),
+        size: selected.length,
+        contentType: metadata.mimeType,
+        metadataSha256: metadata.sha256,
+      }
+    },
+    delete: async (key) => {
+      objects.delete(mapKey('transfer', key))
+    },
+  }
 
   async putImmutable(
     input: Parameters<ObjectStorageProvider['putImmutable']>[0],
@@ -153,4 +231,5 @@ export class FakeObjectStorageProvider implements ObjectStorageProvider {
 
 export function resetFakeObjectStorage(): void {
   objects.clear()
+  uploads.clear()
 }

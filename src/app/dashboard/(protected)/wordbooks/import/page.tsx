@@ -57,7 +57,11 @@ export default async function ContentImportHistoryPage({
       <ExportBackLink href="/dashboard/wordbooks">返回词本管理</ExportBackLink>
       <Heading as="h1" title="内容导入" />
       <h2 className="border-b pb-2 text-sm font-semibold">导入记录</h2>
-      <ExportPolling active={records.some((record) => record.status === 'checking')} />
+      <ExportPolling
+        active={records.some(
+          (record) => record.status === 'checking' || record.status === 'importing',
+        )}
+      />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <FilterForm aria-label="筛选导入记录" key={href(page)}>
           <Field className="w-full md:w-64">
@@ -134,11 +138,15 @@ export default async function ContentImportHistoryPage({
                   >
                     {record.status === 'ready'
                       ? '打开预览'
-                      : record.status === 'failed'
-                        ? '查看问题'
-                        : record.status === 'uploading'
-                          ? '继续传输'
-                          : '查看详情'}
+                      : record.status === 'imported' || record.status === 'partial'
+                        ? '查看结果'
+                        : record.status === 'importing'
+                          ? '查看进度'
+                          : record.status === 'failed'
+                            ? '查看问题'
+                            : record.status === 'uploading'
+                              ? '继续传输'
+                              : '查看详情'}
                   </Button>
                 </TableCell>
               </TableRow>

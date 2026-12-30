@@ -43,6 +43,7 @@ let clipId: string
 let service: typeof import('@/modules/content-transfer/import-service')
 let cleanup: typeof import('@/modules/content-transfer/import-cleanup')
 let importer: typeof import('../scripts/content-migration/import-package')
+let digestTarget: typeof import('../scripts/content-migration/target-state').migrationTargetDigest
 let database: typeof import('@/db/client').db
 
 beforeAll(async () => {
@@ -67,6 +68,7 @@ beforeAll(async () => {
 
   database = (await import('@/db/client')).db
   importer = await import('../scripts/content-migration/import-package')
+  digestTarget = (await import('../scripts/content-migration/target-state')).migrationTargetDigest
   const { exportContentMigrationPackage } = await import(
     '../scripts/content-migration/export-package'
   )
@@ -250,6 +252,11 @@ it('checks in an independent process and keeps the script preview, digest and pl
     storage,
     dryRun: true,
   }
+  const group = importer
+    .groupImportManifest(input.package.manifest)
+    .find((group) => group.wordbookCode === bookCode)
+  if (!group) throw new Error('Missing preview group')
+  expect(preview?.book?.targetDigest).toBe(await digestTarget(database, group))
   const cli = await importer.importContentMigrationPackage(input)
   expect(preview?.report).toEqual({ ...cli, ttsImportJobId: null, ttsImportJobIds: [] })
   expect(preview?.report.audio.replaced).toBe(1)
@@ -266,6 +273,7 @@ it('checks in an independent process and keeps the script preview, digest and pl
       importer.calculateContentMigrationGroupPlan(tx, input, bookCode),
     )
     expect(changed.digest).not.toEqual(recomputed.digest)
+    expect(await digestTarget(database, group)).not.toBe(preview?.book?.targetDigest)
   } finally {
     const [previous] = await sql`select id from audio_assets where id=${oldAssetId}`
     if (previous) {

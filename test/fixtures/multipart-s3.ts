@@ -9,7 +9,7 @@ type Part = { file: string; size: number }
 type Upload = { id: string; parts: Map<number, Part> }
 
 /** Local S3 wire fixture. Bytes are streamed to the test directory so the fixture can serve large packages. */
-export async function multipartS3Fixture(directory: string) {
+export async function multipartS3Fixture(directory: string, options?: { writable?: boolean }) {
   const uploads = new Map<string, Upload>()
   const objects = new Map<string, Part[]>()
   const metadata = new Map<string, { mimeType: string; sha256: string }>()
@@ -19,6 +19,7 @@ export async function multipartS3Fixture(directory: string) {
   const errors: unknown[] = []
   let sequence = 0
   let failPart: number | undefined
+  let pauseMedia: (() => void) | undefined
 
   function xml(response: ServerResponse, value: string, status = 200) {
     response.writeHead(status, { 'Content-Type': 'application/xml' }).end(value)
@@ -103,9 +104,26 @@ export async function multipartS3Fixture(directory: string) {
       return response.writeHead(204).end()
     }
     if (request.method === 'PUT') {
-      if (key.startsWith('/media/')) mediaWrites.push(key)
-      request.resume()
-      return response.writeHead(403).end()
+      if (key.startsWith('/media/')) {
+        mediaWrites.push(key)
+        if (pauseMedia) {
+          pauseMedia()
+          request.resume()
+          return
+        }
+      }
+      if (!options?.writable) {
+        request.resume()
+        return response.writeHead(403).end()
+      }
+      const file = join(directory, `put-${++sequence}`)
+      await pipeline(request, createWriteStream(file))
+      objects.set(key, [{ file, size: (await stat(file)).size }])
+      metadata.set(key, {
+        mimeType: request.headers['content-type'] ?? 'application/octet-stream',
+        sha256: String(request.headers['x-amz-meta-sha256'] ?? ''),
+      })
+      return response.writeHead(200, { ETag: '"immutable"' }).end()
     }
     if (!parts) return xml(response, '<Error><Code>NoSuchKey</Code></Error>', 404)
     const size = parts.reduce((sum, part) => sum + part.size, 0)
@@ -152,6 +170,14 @@ export async function multipartS3Fixture(directory: string) {
     mediaWrites,
     aborted,
     errors,
+    pauseMediaWrite() {
+      return new Promise<void>((resolve) => {
+        pauseMedia = resolve
+      })
+    },
+    resumeMediaWrites() {
+      pauseMedia = undefined
+    },
     rejectPart(number?: number) {
       failPart = number
     },

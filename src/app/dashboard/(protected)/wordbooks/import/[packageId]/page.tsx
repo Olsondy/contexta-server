@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { ExportBackLink } from '@/components/content-transfer/export-display'
 import { ExportPolling } from '@/components/content-transfer/export-polling'
 import { ImportStatus } from '@/components/content-transfer/import-display'
@@ -18,6 +18,8 @@ import { formatDateTime } from '@/lib/format'
 import { requireContentImportActor } from '@/modules/content-transfer/admin-entry'
 import { formatExportSize } from '@/modules/content-transfer/contracts'
 import { importHistoryPath } from '@/modules/content-transfer/import-contracts'
+import { importRunPath } from '@/modules/content-transfer/import-run-contracts'
+import { readLatestContentImport } from '@/modules/content-transfer/import-run-service'
 import { readContentImport, readImportPreview } from '@/modules/content-transfer/import-service'
 
 export const metadata: Metadata = { title: '导入详情' }
@@ -37,6 +39,9 @@ export default async function ContentImportPage({
   const record = await readContentImport(packageId, actor)
   if (!record) notFound()
   const { status } = record
+  if (status === 'imported' || status === 'importing' || status === 'partial')
+    redirect(importRunPath(packageId))
+  const lastRun = status === 'ready' ? await readLatestContentImport(packageId, actor) : null
   const preview =
     status === 'ready' ? await readImportPreview(packageId, stringParam('book'), actor) : null
   const title =
@@ -114,6 +119,9 @@ export default async function ContentImportPage({
           query={stringParam('q') ?? ''}
           wordId={stringParam('word')}
           page={Number.isSafeInteger(page) && page > 0 ? page : 1}
+          completed={
+            lastRun?.data.books.filter((book) => book.actual).map(({ code }) => code) ?? []
+          }
         />
       )}
     </div>

@@ -748,7 +748,15 @@ staging 和 production 的管理员可从「词本管理 → 导入」上传本�
 1. 确认目标数据库已完成 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md) 的发音升级。安装本版本的主机脚本和 Compose，运行正常部署流程以应用 0018 和发布包含检查进程的 Web 镜像。
 2. 已有主机先用 `contexta` 账号准备 `/srv/contexta/<env>/content-migration`，例如 `podman unshare install -d -m 755 -o 1000 -g 1000 /srv/contexta/staging/content-migration`。新主机由 `initialize-host.sh` 创建。确保有容纳最大归档和预览暂存所需的磁盘空间。Web 和存储清理容器把该目录挂载到 `/migration-output`。
 3. 确认环境的 `OBJECT_STORAGE_TRANSFER_*` 指向当前环境私有 Bucket 的读写凭据，并配置 `OBJECT_STORAGE_INTERNAL_ENDPOINT`。按 7.1 安装新版 nginx 配置，执行 `nginx -t` 后重载。签名 PUT 走公网 `objects` 域，保留原始 Host、路径和查询参数。公网以 nginx 统一响应允许的 Admin Origin 的 CORS 预检，Garage Bucket 保持私有，无需另配 Bucket CORS。若改用直接提供 CORS 的 S3 域名，在对应 transfer Bucket 只允许该环境的 Admin Origin 和 PUT，允许 `Content-Type`，保持私有，避免代理重复返回 CORS 响应。无需向浏览器暴露 ETag，也无需在公网开放 S3 POST。
-4. 部署后在 staging 验收浏览器上传、续传和试听，并确认存储清理按计划运行。单个公网 PUT 上限仍为 256 MiB。Web 容器上限为 1280 MiB，容器内一次运行一个检查进程。以三个词本、720 条内容版本、1,794 个音频的 780 MiB 归档测量，检查进程峰值 RSS 约 794 MiB；上限同时留出 Web 进程余量。
+4. 部署后在 staging 验收浏览器上传、续传和试听，并确认存储清理按计划运行。单个公网 PUT 上限仍为 256 MiB。Web 容器上限为 1280 MiB，容器内同时最多运行一个检查、确认计算或导入进程。以三个词本、720 条内容版本、1,794 个音频的 780 MiB 归档测量，检查进程峰值 RSS 约 794 MiB；上限同时留出 Web 进程余量。
+
+### 管理端导入与恢复
+
+部署包含 0019 和独立导入进程的版本后，管理员在预览选择词本，可点名跳过的词条。打开确认弹窗时，只对已选范围执行脚本 dry run 并回滚，给出预计送审、跳过和音频替换数量。升级前已检查的包需要重新对比，生成逐词本的目标状态摘要。
+
+执行时重新验证管理员、保留期和归档 SHA-256。每个词本在一个事务中对比目标状态、写入内容和审计，并保存可恢复的完成记录。事务只更新在本词本写入前仍匹配的后续摘要。外部变更触发重新预览。新版本须通过送审检查才可写入，否则所在词本不写入。只导入了部分词本的内容包，在保留期内可从结果页重新对比并导入其余词本。已激活的 Release 保持原样。
+
+可以关闭页面后从导入记录查看结果。Web 重启会断开导入子进程，超过 60 秒且导入锁释放后标记中断。管理员从结果页继续剩余词本。管理端和脚本使用相同的导入锁。部署后在 staging 验收确认范围、逐词本恢复和冻结 Release 音频，参见 [ADR 0126](../decisions/0126-transfer-wordbook-content-from-the-dashboard.md)。
 
 ### 脚本迁移
 

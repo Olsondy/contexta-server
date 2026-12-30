@@ -41,7 +41,7 @@ contexta-server
 - `/dashboard/learners` 通过 Learner Identity Service 展示遮罩后的账户与会话摘要；只有 `admin` 角色可停用、恢复及撤销单个或全部 Client Session，且内部原因进入有期限的学习者操作记录；
 - `/api/v1` 承载平台中立 REST API；
 - `/dashboard/content-plans/stream` 是受保护的内部交互协议入口，负责身份、协议、流式响应和取消，并委托领域 Service；它不属于 `/api/v1` Client 契约；
-- 本地管理端由 Web 启动独立的词本打包进程。进度保存在数据库，本地内容包保留在 Web 所在主机的工作目录。配置及运行方式见[本地内容迁移](deployment.md#本地内容迁移)。
+- 管理端由 Web 启动独立的词本打包、检查、确认计算和导入进程。进度保存在数据库，导入与脚本沿用同一把数据库锁。配置及运行方式见[本地内容迁移](deployment.md#本地内容迁移)。
 - Web 与 Worker 通过统一对象存储保存业务媒体；自动化测试使用进程内 Fake Object Storage，本地开发和部署环境都可使用两进程共享的 `local` Adapter 持久化到各自的宿主机挂载目录，也可使用 S3-compatible Object Storage Provider。[ADR 0067](../decisions/0067-grant-account-medals-and-report-new-awards.md) 的 2026-10-15 修订接受少量勋章图片的本地持久化特例：管理员上传素材保存到按环境隔离的宿主机挂载目录；`BADGE_ASSETS_LOCAL_ROOT` 指定目录，staging／production Compose 已分别声明独立挂载，真实主机部署及跨重启／回滚验收仍待完成；不改变其他媒体的对象存储边界。
 
 ### Worker
@@ -310,7 +310,8 @@ Garage 通过统一 S3-compatible Object Storage Provider Adapter 接入，当�
 | `/dashboard/wordbooks` | 固定用途／主题的词本；成员、审核、音频与发布候选限确切归属；在词本详情一步发布并查看版本记录 | [词本详情与发布](../design/UI_DESIGN.md#词本详情与发布)；ADR 0056、ADR 0057、ADR 0106 |
 | `/dashboard/wordbooks/export`、`/new`、`/[packageId]` | 本地管理员查看导出记录、选择词本与内容、查看打包进度 | [ADR 0126](../decisions/0126-transfer-wordbook-content-from-the-dashboard.md) |
 | `/dashboard/wordbooks/export/[packageId]/download` | 校验管理员权限和环境，流式下载已完成的词本内容包并写入审计 | [本地内容迁移](deployment.md#本地内容迁移) |
-| `/dashboard/wordbooks/import`、`/new`、`/[packageId]` | staging／production 管理员上传内容包、查看检查结果与逐词预览 | [管理端上传与预览](deployment.md#管理端上传与预览) |
+| `/dashboard/wordbooks/import`、`/new`、`/[packageId]` | staging／production 管理员上传内容包、查看逐词预览、选择词本和点名跳过的词条 | [管理端上传与预览](deployment.md#管理端上传与预览) |
+| `/dashboard/wordbooks/import/[packageId]/run` | 查看导入进度、逐词本结果和差异，管理员可继续未完成的词本 | [管理端导入与恢复](deployment.md#管理端导入与恢复) |
 | `/dashboard/wordbooks/import/[packageId]/audio/[clipId]` | 校验管理员权限和环境，按范围读取包内音频，或跳转到现有音频的短期地址 | [管理端上传与预览](deployment.md#管理端上传与预览) |
 | `/dashboard/learners` | admin-only 学习者列表与 URL 驱动的账户详情 Sheet；可恢复学员默认头像，查看、发放与撤销词本权益（ADR 0104）。旧 `/dashboard/learners/[accountId]` 跳转到对应抽屉 | [学习者管理](../design/UI_DESIGN.md#学习者管理) |
 | `/dashboard/redemption-codes` | admin-only 兑换码批次的生成、兑换进度与 CSV 导出（ADR 0104）；导出写审计 | — |

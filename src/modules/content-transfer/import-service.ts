@@ -24,9 +24,10 @@ import {
   countPendingImports,
   importRecords,
   importScope,
-  interruptExpiredChecks,
+  reconcileInboundRuns,
   uploadStatusFilter,
 } from './import-repository'
+import { hasUnimportedBooks, latestImportRun } from './import-run-repository'
 import { launchTransferProcess } from './launch'
 import {
   ContentUploadError,
@@ -36,11 +37,11 @@ import {
   receivedTransferParts,
 } from './multipart'
 
-type ImportActor = { adminUserId: string; role: AdminRole }
+export type ImportActor = { adminUserId: string; role: AdminRole }
 
 export class ImportAccessDenied extends Error {}
 
-function requireImport(actor: ImportActor) {
+export function requireImport(actor: ImportActor) {
   const environment = getServerEnvironment().APP_ENV
   if (!contentTransferAccess(environment, actor.role).canImport) throw new ImportAccessDenied()
   return environment
@@ -89,7 +90,7 @@ export async function startContentUpload(input: unknown, actor: ImportActor) {
   return { packageId }
 }
 
-function withUpload<T>(
+export function withUpload<T>(
   id: string,
   actor: ImportActor,
   use: (input: {
@@ -211,9 +212,15 @@ export async function finishContentUpload(id: string, actor: ImportActor) {
 
 export async function beginContentCheck(id: string, actor: ImportActor, recheck = true) {
   const environment = requireImport(actor)
-  await interruptExpiredChecks(environment)
+  await reconcileInboundRuns(environment)
   const runId = await withUpload(id, actor, async ({ tx, upload, packageId }) => {
     if (!upload.receivedAt) throw new ContentUploadError('请先上传完整的内容包。')
+    const [imported] = await latestImportRun(packageId, environment, tx)
+    if (
+      imported?.status === 'succeeded' &&
+      !(await hasUnimportedBooks(packageId, imported.data, tx))
+    )
+      throw new ContentUploadError('内容包已导入。')
     const [latest] = await tx
       .select({ status: contentTransferRuns.status })
       .from(contentTransferRuns)
@@ -262,7 +269,7 @@ export async function readContentImports(
   filters: { query?: string; status?: UploadStatus; page: number },
 ) {
   const environment = requireImport(actor)
-  await interruptExpiredChecks(environment)
+  await reconcileInboundRuns(environment)
   const { query, status, page } = filters
   const limit = 30
   const rows = await importRecords(
@@ -286,7 +293,7 @@ export async function readContentImports(
 export async function readContentImport(id: string, actor: ImportActor) {
   const environment = requireImport(actor)
   if (!z.uuid().safeParse(id).success) return null
-  await interruptExpiredChecks(environment)
+  await reconcileInboundRuns(environment)
   const [row] = await importRecords(environment, eq(contentTransferPackages.id, id)).limit(1)
   return row ?? null
 }

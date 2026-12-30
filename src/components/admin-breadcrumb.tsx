@@ -100,7 +100,17 @@ export function resolveAdminBreadcrumbs(pathname: string): AdminBreadcrumbItem[]
       return [
         ...menuCrumbs(destination, '内容导入').slice(0, -1),
         { label: '内容导入', href: onHistory ? undefined : importHistoryPath },
-        ...(onHistory ? [] : [{ label: normalized.endsWith('/new') ? '导入内容包' : '导入详情' }]),
+        ...(onHistory
+          ? []
+          : [
+              {
+                label: normalized.endsWith('/new')
+                  ? '导入内容包'
+                  : normalized.endsWith('/run')
+                    ? '导入结果'
+                    : '导入详情',
+              },
+            ]),
       ]
     }
   }

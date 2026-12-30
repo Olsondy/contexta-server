@@ -9,7 +9,7 @@ export const activeRunStatuses = ['pending', 'running'] as const
 export function transferRunScope(
   environment: ServerEnvironment['APP_ENV'],
   direction: 'export' | 'import',
-  kind: 'pack' | 'check',
+  kind: 'pack' | 'check' | 'plan' | 'import',
 ) {
   return and(
     eq(contentTransferRuns.kind, kind),
@@ -28,17 +28,22 @@ export function transferRunScope(
   )
 }
 
-export function interruptStaleRuns(scope: SQL | undefined, failureReason: string) {
+export function staleRunFilter(now = new Date()) {
+  return and(
+    inArray(contentTransferRuns.status, [...activeRunStatuses]),
+    lt(contentTransferRuns.heartbeatAt, new Date(now.getTime() - 60_000)),
+  )
+}
+
+export function interruptStaleRuns(
+  scope: SQL | undefined,
+  failureReason: string,
+  handle: Pick<typeof db, 'update'> = db,
+) {
   const now = new Date()
-  return db
+  return handle
     .update(contentTransferRuns)
     .set({ status: 'interrupted', completedAt: now, failureReason })
-    .where(
-      and(
-        scope,
-        inArray(contentTransferRuns.status, [...activeRunStatuses]),
-        lt(contentTransferRuns.heartbeatAt, new Date(now.getTime() - 60_000)),
-      ),
-    )
+    .where(and(scope, staleRunFilter(now)))
     .returning({ packageId: contentTransferRuns.packageId, id: contentTransferRuns.id })
 }

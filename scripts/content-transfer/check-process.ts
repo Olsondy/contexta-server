@@ -1,10 +1,5 @@
-import { createHash } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
-import { mkdir, readFile, statfs, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { Readable, Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
-import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { and, eq } from 'drizzle-orm'
 import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
@@ -29,7 +24,9 @@ import { importObjectKey } from '@/modules/content-transfer/multipart'
 import { getObjectStorageProvider } from '@/modules/object-storage'
 import { ContentMigrationError, migrationFailureDiagnostic } from '../content-migration/failure'
 import { importContentMigrationPackage } from '../content-migration/import-package'
+import { migrationTargetDigest } from '../content-migration/target-state'
 import { checkTransferPackage } from './check-package'
+import { downloadTransferArchive } from './download-archive'
 import { buildPreviewBook } from './preview-details'
 import { claimTransferRun, runTransferProcess, TransferStopped } from './run-process'
 
@@ -70,39 +67,13 @@ async function check(runId: string) {
     const multipart = storage.multipartTransfer
     if (!multipart) throw new ContentMigrationError('存储暂时不可用，请重新检查。')
     const directory = importScratch(environment, runId)
-    await mkdir(directory, { mode: 0o700, recursive: true })
-    const { bavail, bsize } = await statfs(directory)
-    if (bavail * bsize < record.size)
-      throw new ContentMigrationError('服务器暂存空间不足，请释放空间后重新检查。')
-    const archive = join(directory, 'package.ctxa')
-    const object = await multipart.read(importObjectKey(environment, packageId))
-    if (object.size !== record.size) {
-      await object.stream.cancel()
-      throw new ContentMigrationError('存储中的内容包长度与接收记录不一致。')
-    }
-    let bytes = 0
-    const digest = createHash('sha256')
-    const expectedSize = record.size
-    const verify = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        try {
-          bytes += chunk.length
-          if (bytes > expectedSize) throw new ContentMigrationError('内容包超过接收时的大小。')
-          digest.update(chunk)
-          run.setProgress(5 + Math.floor((30 * bytes) / expectedSize))
-          callback(null, chunk)
-        } catch (error) {
-          callback(error as Error)
-        }
-      },
-    })
-    await pipeline(
-      Readable.fromWeb(object.stream as NodeReadableStream<Uint8Array>),
-      verify,
-      createWriteStream(archive, { mode: 0o600 }),
+    const { archive, sha256 } = await downloadTransferArchive(
+      directory,
+      multipart,
+      importObjectKey(environment, packageId),
+      record.size,
+      (fraction) => run.setProgress(5 + Math.floor(30 * fraction)),
     )
-    if (bytes !== record.size) throw new ContentMigrationError('内容包下载不完整，请重新检查。')
-    const sha256 = digest.digest('hex')
     if (record.recordedHash && record.recordedHash !== sha256)
       throw new ContentMigrationError('内容包整包校验不符，请重新上传。')
     checkedHash = sha256
@@ -111,14 +82,22 @@ async function check(runId: string) {
     })
     run.setProgress(70)
     const books: Array<{ code: string; filename: string }> = []
+    const targetDigests = new Map<string | null, string>()
     const report = await importContentMigrationPackage({
       database: db,
       adminEmail: record.admin.email,
       storage,
       package: pkg,
       dryRun: true,
+      async onBaseline(groups, tx) {
+        for (const group of groups)
+          targetDigests.set(group.wordbookCode, await migrationTargetDigest(tx, group))
+      },
       async onGroupPlan(plan, tx) {
-        const preview = await buildPreviewBook(pkg.manifest, plan, tx)
+        const preview = {
+          ...(await buildPreviewBook(pkg.manifest, plan, tx)),
+          targetDigest: targetDigests.get(plan.wordbookCode),
+        }
         const filename = join(directory, `preview-${books.length}.json`)
         await writeFile(filename, JSON.stringify(preview), { mode: 0o600 })
         books.push({ code: preview.code, filename })

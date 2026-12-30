@@ -15,10 +15,10 @@ export async function register() {
     if (environment !== 'local') {
       const { logger } = await import('@/lib/logger')
       try {
-        const { interruptExpiredChecks } = await import(
+        const { reconcileInboundRuns } = await import(
           '@/modules/content-transfer/import-repository'
         )
-        await interruptExpiredChecks(environment)
+        await reconcileInboundRuns(environment)
       } catch (error) {
         logger.error({ err: error }, 'Unable to reconcile content checks at startup')
       }

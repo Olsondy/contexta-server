@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, notExists } from 'drizzle-orm'
+import { and, eq, inArray, isNull, lte } from 'drizzle-orm'
 import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
 import {
@@ -13,14 +13,14 @@ import {
   ObjectStorageError,
   type ObjectStorageProvider,
 } from '@/modules/object-storage'
-import { interruptExpiredChecks } from './import-repository'
+import { reconcileInboundRuns } from './import-repository'
 import { importObjectKey } from './multipart'
 import { activeRunStatuses } from './run-lifecycle'
 
 export async function cleanupContentUploads(now: Date, storage?: ObjectStorageProvider) {
   const environment = getServerEnvironment().APP_ENV
   if (environment === 'local') return 0
-  await interruptExpiredChecks(environment)
+  await reconcileInboundRuns(environment)
   const expired = and(
     eq(contentTransferPackages.environment, environment),
     eq(contentTransferPackages.direction, 'import'),
@@ -45,25 +45,21 @@ export async function cleanupContentUploads(now: Date, storage?: ObjectStoragePr
           contentTransferPackages,
           eq(contentTransferPackages.id, contentTransferUploads.packageId),
         )
-        .where(
-          and(
-            expired,
-            eq(contentTransferUploads.packageId, id),
-            notExists(
-              tx
-                .select({ id: contentTransferRuns.id })
-                .from(contentTransferRuns)
-                .where(
-                  and(
-                    eq(contentTransferRuns.packageId, id),
-                    inArray(contentTransferRuns.status, [...activeRunStatuses]),
-                  ),
-                ),
-            ),
-          ),
-        )
+        .where(and(expired, eq(contentTransferUploads.packageId, id)))
         .for('update', { of: contentTransferUploads })
       if (!row) return
+      // The scheduler takes the same upload row lock. Read active runs after acquiring it.
+      const [active] = await tx
+        .select({ id: contentTransferRuns.id })
+        .from(contentTransferRuns)
+        .where(
+          and(
+            eq(contentTransferRuns.packageId, id),
+            inArray(contentTransferRuns.status, [...activeRunStatuses]),
+          ),
+        )
+        .limit(1)
+      if (active) return
       const { uploadId, storageBackend } = row.upload
       const transfer = (storage ?? getObjectStorageProvider(storageBackend)).multipartTransfer
       if (!transfer)

@@ -25,6 +25,7 @@ import type {
   PreviewBook,
   PreviewClip,
 } from '@/modules/content-transfer/import-contracts'
+import type { ImportRunData } from '@/modules/content-transfer/import-run-contracts'
 import { adminUsers } from './auth'
 
 export const contentTransferPackages = pgTable(
@@ -69,7 +70,7 @@ export const contentTransferRuns = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     packageId: uuid('package_id').notNull(),
-    kind: text('kind', { enum: ['pack', 'check', 'import'] }).notNull(),
+    kind: text('kind', { enum: ['pack', 'check', 'plan', 'import'] }).notNull(),
     status: text('status').$type<ExportRunStatus>().notNull().default('pending'),
     progress: integer('progress').notNull().default(0),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }).notNull().defaultNow(),
@@ -90,6 +91,11 @@ export const contentTransferRuns = pgTable(
     uniqueIndex('content_transfer_runs_one_check_idx')
       .on(table.kind)
       .where(sql`${table.kind} = 'check' and ${table.status} in ('pending', 'running')`),
+    uniqueIndex('content_transfer_runs_one_inbound_idx')
+      .on(sql`(1)`)
+      .where(
+        sql`${table.kind} in ('check', 'plan', 'import') and ${table.status} in ('pending', 'running')`,
+      ),
     index('content_transfer_runs_package_idx').on(table.packageId, table.kind, table.createdAt),
     index('content_transfer_runs_active_idx')
       .on(table.kind, table.heartbeatAt)
@@ -175,6 +181,27 @@ export const contentTransferPreviews = pgTable(
       name: 'content_transfer_previews_upload_fk',
       columns: [table.packageId],
       foreignColumns: [contentTransferUploads.packageId],
+    }),
+  ],
+)
+
+export const contentTransferImportDetails = pgTable(
+  'content_transfer_import_details',
+  {
+    runId: uuid('run_id').primaryKey(),
+    actorId: text('actor_id').notNull(),
+    data: jsonb('data').$type<ImportRunData>().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'content_transfer_import_details_run_fk',
+      columns: [table.runId],
+      foreignColumns: [contentTransferRuns.id],
+    }),
+    foreignKey({
+      name: 'content_transfer_import_details_actor_fk',
+      columns: [table.actorId],
+      foreignColumns: [adminUsers.id],
     }),
   ],
 )

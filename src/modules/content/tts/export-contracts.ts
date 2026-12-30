@@ -268,6 +268,8 @@ export function parseTtsExportManifestJson(json: string): TtsExportManifestRow[]
 
 const fixedZipTimestamp = new Date('2000-01-01T00:00:00.000Z')
 
+export class TtsExportManifestLimitError extends Error {}
+
 export function buildTtsExportZip(
   rows: readonly TtsExportManifestRow[],
   secret: string,
@@ -276,7 +278,7 @@ export function buildTtsExportZip(
   const manifest = buildTtsExportManifestJson(rows, version)
   const manifestBytes = strToU8(manifest)
   if (manifestBytes.byteLength > TTS_EXPORT_MANIFEST_MAX_BYTES) {
-    throw new Error('TTS export manifest exceeds the package size limit')
+    throw new TtsExportManifestLimitError('待配音文本的清单超过大小上限')
   }
   return zipSync(
     {

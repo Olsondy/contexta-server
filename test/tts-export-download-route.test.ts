@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/modules/auth/service', () => ({ getOptionalAdminSession: mocks.session }))
 vi.mock('@/modules/content/tts/export-service', () => ({
-  buildSelectedTtsExportPackage: mocks.selectedArchive,
+  requestAudioPackageExport: mocks.selectedArchive,
   getTtsBulkExportPackageDownload: mocks.bulkArchive,
 }))
 
@@ -24,6 +24,7 @@ beforeEach(() => {
     fileName: 'contexta-tts-11111111-1111-4111-8111-111111111111.zip',
   })
   mocks.selectedArchive.mockResolvedValue({
+    kind: 'download',
     bytes: new Uint8Array([80, 75, 3, 4]),
     fileName: 'contexta-tts-selected.zip',
     revisionCount: 1,
@@ -73,13 +74,34 @@ describe('admin TTS export download', () => {
       new Request('http://contexta.test/dashboard/tts-packages/download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ revisionIds: ['11111111-1111-4111-8111-111111111111'] }),
+        body: JSON.stringify({
+          scope: { kind: 'word_filter', archived: 'active' },
+          kinds: ['card.reading'],
+        }),
       }),
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('x-contexta-tts-revision-count')).toBe('1')
     expect(mocks.selectedArchive).toHaveBeenCalledOnce()
     expect(mocks.bulkArchive).not.toHaveBeenCalled()
+  })
+
+  it('returns an accepted job when the server chooses background export', async () => {
+    mocks.selectedArchive.mockResolvedValue({
+      kind: 'background',
+      jobId: '22222222-2222-4222-8222-222222222222',
+    })
+    const response = await POST(
+      new Request('http://contexta.test/dashboard/tts-packages/download', {
+        method: 'POST',
+        body: JSON.stringify({
+          scope: { kind: 'word_filter', archived: 'active' },
+          kinds: ['question.context'],
+        }),
+      }),
+    )
+    expect(response.status).toBe(202)
+    await expect(response.json()).resolves.toMatchObject({ kind: 'background' })
   })
 
   it('returns 401 to fetch-based exports when the session expires', async () => {

@@ -14,6 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import type { RecipeTtsCapability } from '@/modules/content/generation/tts-capabilities'
+import type { AudioPackageScopeSnapshot } from '@/modules/content/tts/audio-package-scope'
 import type { TtsExecutionSnapshot } from '@/modules/content/tts/contracts'
 import type { TtsBulkExportScope } from '@/modules/content/tts/export-contracts'
 import { adminUsers } from './auth'
@@ -255,7 +256,9 @@ export const ttsBulkExportJobs = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
     schemaVersion: text('schema_version').notNull().default('tts-export-package.v4'),
     status: jobStatus('status').notNull().default('pending'),
-    scopeSnapshot: jsonb('scope_snapshot').$type<TtsBulkExportScope>().notNull(),
+    scopeSnapshot: jsonb('scope_snapshot')
+      .$type<TtsBulkExportScope | AudioPackageScopeSnapshot>()
+      .notNull(),
     revisionCount: integer('revision_count').notNull().default(0),
     itemCount: integer('item_count').notNull().default(0),
     requestedByAdminUserId: text('requested_by_admin_user_id')

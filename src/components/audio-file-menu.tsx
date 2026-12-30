@@ -1,95 +1,76 @@
 'use client'
 
-import { ChevronDown, Download, FileAudio, Upload } from 'lucide-react'
-import { useState } from 'react'
-import { createTtsBulkExportJobAction } from '@/app/dashboard/actions/tts'
-import { CrudSheet } from '@/components/crud-sheet'
-import { SheetForm } from '@/components/sheet-layout'
+import {
+  AudioLines,
+  ChevronDown,
+  Download,
+  FileAudio,
+  History,
+  Upload,
+  Volume2,
+} from 'lucide-react'
+import { Fragment, type RefObject } from 'react'
+import type { AudioMenuAction, AudioMenuItem } from '@/components/audio-menu-items'
 import type { useTtsImportUpload } from '@/components/tts-import-upload'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { LoadingButton } from '@/components/ui/loading-button'
-import type { TtsBulkExportScope } from '@/modules/content/tts/export-contracts'
 
-/** Audio package export of the filtered list and, with direct upload, package import. */
+const icons = {
+  fill: Volume2,
+  replace: AudioLines,
+  export: Download,
+  import: Upload,
+  records: History,
+}
+
 export function AudioFileMenu({
-  bulkExportScope,
-  canImport,
+  items,
   importUpload,
+  triggerRef,
+  onSelect,
 }: {
-  bulkExportScope: TtsBulkExportScope
-  canImport: boolean
+  items: AudioMenuItem[]
   importUpload: ReturnType<typeof useTtsImportUpload>
+  triggerRef: RefObject<HTMLButtonElement | null>
+  onSelect: (action: Exclude<AudioMenuAction, 'import'>) => void
 }) {
-  const [exportOpen, setExportOpen] = useState(false)
-
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button variant="outline" disabled={importUpload.uploading} />}
+          aria-label="音频"
+          render={<Button ref={triggerRef} variant="outline" />}
         >
           <FileAudio aria-hidden="true" data-icon="inline-start" />
-          {importUpload.uploading
-            ? importUpload.progress === null
-              ? '准备上传…'
-              : `上传 ${importUpload.progress}%`
-            : '音频文件'}
+          音频
           <ChevronDown aria-hidden="true" data-icon="inline-end" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => setExportOpen(true)}>
-            <Download aria-hidden="true" />
-            导出筛选结果
-          </DropdownMenuItem>
-          {canImport ? (
-            <DropdownMenuItem onClick={importUpload.choose}>
-              <Upload aria-hidden="true" />
-              导入配音包
-            </DropdownMenuItem>
-          ) : null}
+          {items.map(({ action, label, reason }, index) => {
+            const Icon = icons[action]
+            return (
+              <Fragment key={action}>
+                {action === 'export' && index > 0 ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem
+                  disabled={Boolean(reason) || (action === 'import' && importUpload.uploading)}
+                  onClick={() => (action === 'import' ? importUpload.choose() : onSelect(action))}
+                >
+                  <Icon aria-hidden="true" />
+                  {label}
+                  {reason ? <span className="ml-auto pl-3">{reason}</span> : null}
+                </DropdownMenuItem>
+              </Fragment>
+            )
+          })}
         </DropdownMenuContent>
       </DropdownMenu>
-      {canImport ? importUpload.input : null}
-      <CrudSheet
-        action={createTtsBulkExportJobAction}
-        title="批量导出筛选结果"
-        description="导出当前筛选范围内的内容版本。完成后可在导入 / 导出记录中下载。"
-        open={exportOpen}
-        onOpenChange={setExportOpen}
-      >
-        {({ state, formAction, pending }) => (
-          <SheetForm
-            action={formAction}
-            actions={
-              <LoadingButton type="submit" loading={pending} loadingLabel="正在提交…">
-                创建导出任务
-              </LoadingButton>
-            }
-          >
-            <input type="hidden" name="bulkExportQuery" value={bulkExportScope.query ?? ''} />
-            <input type="hidden" name="bulkExportArchived" value={bulkExportScope.archived} />
-            {bulkExportScope.purposeId ? (
-              <input type="hidden" name="bulkExportPurposeId" value={bulkExportScope.purposeId} />
-            ) : null}
-            {bulkExportScope.themeId ? (
-              <input type="hidden" name="bulkExportThemeId" value={bulkExportScope.themeId} />
-            ) : null}
-            <p className="text-sm text-muted-foreground">此操作覆盖全部筛选结果，不限于当前页。</p>
-            {state.error ? (
-              <Alert variant="destructive">
-                <AlertDescription>{state.error}</AlertDescription>
-              </Alert>
-            ) : null}
-          </SheetForm>
-        )}
-      </CrudSheet>
+      {items.some(({ action }) => action === 'import') ? importUpload.input : null}
     </>
   )
 }

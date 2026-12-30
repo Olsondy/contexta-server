@@ -7,7 +7,7 @@ import { getTtsBulkExportPackageDownload } from '@/modules/content/tts/export-se
 
 export const runtime = 'nodejs'
 
-export async function GET(_request: Request, context: { params: Promise<{ jobId: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ jobId: string }> }) {
   const session = await getOptionalAdminSession()
   if (!session) {
     return new Response(null, {
@@ -21,11 +21,17 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
 
   try {
     const { jobId } = await context.params
-    const download = await getTtsBulkExportPackageDownload(jobId, {
-      adminUserId: session.user.id,
-      role: session.user.role,
-      requestId: createRequestId(),
-    })
+    const number = new URL(request.url).searchParams.get('package') ?? undefined
+    const download = await getTtsBulkExportPackageDownload(
+      jobId,
+      {
+        adminUserId: session.user.id,
+        role: session.user.role,
+        requestId: createRequestId(),
+      },
+      undefined,
+      number,
+    )
     if (download.kind === 'redirect') {
       return new Response(null, {
         status: 303,
@@ -52,6 +58,6 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
               : 409
       return apiError(error.code, error.message, status)
     }
-    return apiError('TTS_EXPORT_UNAVAILABLE', 'TTS 批量导出包暂时不可用。', 503)
+    return apiError('TTS_EXPORT_UNAVAILABLE', '配音包暂时不可用。', 503)
   }
 }

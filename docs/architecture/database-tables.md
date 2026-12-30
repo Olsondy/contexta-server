@@ -150,7 +150,7 @@ Schema：[tts.ts](../../src/db/schema/tts.ts)、[tts-governance.ts](../../src/db
 | `revision_audio_bindings` | 词卡阅读、题目语境的版本绑定及历史，也保留历史版本发音绑定 | → `audio_assets`、`tts_import_items`、`tts_job_items`、`word_revisions` |
 | `tts_bulk_export_items` | 批量导出包内的文本、发音音标、音频槽位与文件清单 | → `tts_bulk_export_jobs`、`word_revisions` |
 | `tts_bulk_export_packages` | 批量导出分包的私有对象、SHA-256、条目数量及清理状态 | → `tts_bulk_export_jobs` |
-| `tts_bulk_export_jobs` | 按筛选范围后台生成音频交换包的任务 | 被 `tts_bulk_export_items` 引用 |
+| `tts_bulk_export_jobs` | 冻结所选范围和音频种类，跟踪后台生成待配音文本的任务。旧任务的单包文件仍可下载 | 被 `tts_bulk_export_items`、`tts_bulk_export_packages` 引用 |
 | `tts_connection_checks` | 语音供应商连接检查结果 | → `tts_provider_versions` |
 | `tts_default_voices` | 历史默认音色，供 ADR 0118 参数迁移使用 | 按 Code 指向 `tts_provider_versions`、`tts_voice_versions`（无外键） |
 | `tts_import_items` | 导入包中每个音频文件的处理结果，发音条目记录目标音标和读音键 | → `audio_assets`、`tts_import_jobs`、`words`、`word_revisions` |

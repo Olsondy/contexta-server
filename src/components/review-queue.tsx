@@ -483,7 +483,7 @@ export function ReviewQueue({
                     <button
                       type="button"
                       lang="en"
-                      className="ctxa-type-word max-w-48 cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-left text-base font-medium whitespace-normal wrap-anywhere underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="ctxa-type-word max-w-48 cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-left font-medium whitespace-normal wrap-anywhere underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       onClick={(event) => openContent(row, event.currentTarget)}
                     >
                       {row.lemma}

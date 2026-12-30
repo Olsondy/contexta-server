@@ -69,12 +69,12 @@ Kokoro 在词卡音标与默认读法的主重音或音素有实质差异时才�
 
 ## 3. 导出与导入
 
-依据 [ADR 0040](../decisions/0040-separate-direct-and-bulk-tts-exports.md) 与 [ADR 0069](../decisions/0069-exchange-tts-audio-through-a-json-manifest-and-per-word-folders.md)。
+依据 [ADR 0127](../decisions/0127-let-operators-choose-and-exchange-large-audio-packages.md) 与 [ADR 0069](../decisions/0069-exchange-tts-audio-through-a-json-manifest-and-per-word-folders.md)。
 
-- **导出已选**：实时生成 1–100 个 Revision 的签名 ZIP 并直接下载，不写任务表或对象存储。
-- **批量导出筛选结果**：登记任务，由 Worker 冻结位置输入、生成同一协议的 ZIP 并保存到 `transfer`；只有它保留 Job/Item、恢复与下载状态。
-- 导出只包含没有音频或源文本已变化的位置，没有这样的位置时不生成包。
-- 清单为签名的 `tts-export-package.v4` JSON。发音条目记录音标，文件位于 `audio/<词条>/pron/`，非空读音键的摘要用于区分文件名。阅读和语境位于 `audio/<词条>/v<版本>/`。v2 和 v3 清单的发音导入词条的默认读音，v2 通过原 Revision 定位词条。导入后的对象键仍按内容寻址。
+- 在内容管理的「音频」菜单选择「导出待配音文本」。范围取所选内容，或当前筛选的全部页面，归档词条跳过。
+- 按种类统计缺失和过期位置，排队和生成中的位置跳过。美音发音与词卡阅读默认勾选，英音发音有配置音色时默认勾选，题目语境由操作者主动勾选。列表完整度和发布检查仍使用现有音频规则。
+- 所选种类合计 1–500 条时直接下载，超过 500 条由 Worker 打包，在「配音包记录」逐包下载。确认时重新统计，零条不建任务。每个后台包最多 10,000 个位置、预计 1.5 GB 音频，尽量保留同一内容版本的全部位置。
+- 清单为签名的 `tts-export-package.v4` JSON，最大 16 MiB。发音条目记录音标，文件位于 `audio/<词条>/pron/`，非空读音键的摘要用于区分文件名。阅读和语境位于 `audio/<词条>/v<版本>/`。v2 和 v3 清单的发音导入词条的默认读音，v2 通过原 Revision 定位词条。导入后的对象键仍按内容寻址。
 - 配音包最多包含 10,000 个 MP3，ZIP 不超过 2,000,000,000 字节且不使用 ZIP64。管理端鉴权后为私有 `transfer` 区签发 16 MiB 分块上传地址，S3 和本地存储均可续传。重新选择同一个文件只补传缺失分块。见 [ADR 0127](../decisions/0127-let-operators-choose-and-exchange-large-audio-packages.md)。
 - Worker 流式计算并保存整包 SHA-256，再通过范围读取检查 ZIP 中央目录和签名清单。限制展开大小、条目数、路径、符号链接及单文件大小，按目标、位置、内容引用和当前源文本哈希逐个读取并校验 MP3。中断后跳过已经导入的文件。
 - 包可只带部分 MP3，每个文件独立记录成功、业务拒绝或处理失败。合法音频只补齐未被更新的当前位置，先完成的生成或导入不会被覆盖；未赢得绑定的对象留给受控清理。

@@ -2,7 +2,7 @@
 
 import { X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { type ReactNode, useActionState, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useActionState, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { ContentActionState } from '@/app/dashboard/actions/content'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -61,6 +61,8 @@ export type BulkConfirmItem = { id: string; label: string; detail?: string }
  */
 export function BulkConfirmDialog({
   triggerLabel,
+  externalOpen,
+  finalFocus,
   triggerIcon,
   triggerVariant = 'outline',
   triggerDisabled = false,
@@ -80,6 +82,8 @@ export function BulkConfirmDialog({
   children,
 }: {
   triggerLabel: string
+  externalOpen?: boolean
+  finalFocus?: RefObject<HTMLButtonElement | null>
   triggerIcon?: ReactNode
   triggerVariant?: 'default' | 'outline' | 'destructive'
   triggerDisabled?: boolean
@@ -131,7 +135,7 @@ export function BulkConfirmDialog({
 
   return (
     <AlertDialog
-      open={open}
+      open={externalOpen ?? open}
       onOpenChange={(next) => {
         if (pending) return
         if (next) setOpenedState(state)
@@ -139,15 +143,17 @@ export function BulkConfirmDialog({
         onOpenChange?.(next)
       }}
     >
-      <AlertDialogTrigger
-        render={
-          <Button variant={triggerVariant} disabled={triggerDisabled || pending}>
-            {triggerIcon}
-            {triggerLabel}
-          </Button>
-        }
-      />
-      <AlertDialogContent initialFocus={cancelRef} className="sm:max-w-md">
+      {externalOpen === undefined ? (
+        <AlertDialogTrigger
+          render={
+            <Button variant={triggerVariant} disabled={triggerDisabled || pending}>
+              {triggerIcon}
+              {triggerLabel}
+            </Button>
+          }
+        />
+      ) : null}
+      <AlertDialogContent initialFocus={cancelRef} finalFocus={finalFocus} className="sm:max-w-md">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>

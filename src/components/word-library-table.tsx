@@ -1,25 +1,18 @@
 'use client'
 
-import {
-  AudioLines,
-  ChevronRight,
-  Download,
-  FolderPlus,
-  History,
-  Send,
-  Volume2,
-} from 'lucide-react'
+import { ChevronRight, FolderPlus, Send } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addSelectedWordsToWordbookAction,
-  type ContentActionState,
   submitWordRevisionsAction,
 } from '@/app/dashboard/actions/content'
 import { createBulkTtsJobsAction, replaceTtsAudioAction } from '@/app/dashboard/actions/tts'
 import { ActionGroup } from '@/components/action-group'
 import { AudioFileMenu } from '@/components/audio-file-menu'
+import { type AudioMenuAction, audioMenuItems } from '@/components/audio-menu-items'
+import { AudioPackageExportDialog } from '@/components/audio-package-export-dialog'
 import { BulkConfirmDialog, BulkSelectionActions } from '@/components/bulk-selection'
 import {
   type ContentLineSelection,
@@ -36,7 +29,6 @@ import { RevisionStatusBadge } from '@/components/status-badges'
 import { TtsExecutionSummary, ttsExecutionReady } from '@/components/tts-execution-summary'
 import { useTtsImportUpload } from '@/components/tts-import-upload'
 import { replaceKindSelection, TtsReplaceKindFields } from '@/components/tts-replace-kind-fields'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Empty, EmptyTitle } from '@/components/ui/empty'
@@ -66,18 +58,17 @@ import {
 } from '@/components/word-generation-progress'
 import { WordPronunciationPlayer } from '@/components/word-pronunciation-player'
 import { formatDateTime } from '@/lib/format'
-import { adminFetch } from '@/modules/auth/admin-fetch'
 import {
   summarizeAudioKinds,
   type TtsContentSlotKey,
 } from '@/modules/content/generation/tts-capabilities'
 import type { WordbookAssociationOptionDto } from '@/modules/content/generation/wordbook-service'
 import type { WordListItem } from '@/modules/content/service'
+import type { AudioPackageScope } from '@/modules/content/tts/audio-package-scope'
 import type {
   ActiveTtsExecutionPreview,
   WordPronunciationAudio,
 } from '@/modules/content/tts/contracts'
-import type { TtsBulkExportScope } from '@/modules/content/tts/export-contracts'
 import type { AdminTtsBulkExportJob } from '@/modules/content/tts/export-service'
 import type { AdminTtsImportJob } from '@/modules/content/tts/import-service'
 import type { WordGenerationProgress } from '@/modules/content/word-generation-query'
@@ -263,6 +254,38 @@ export function WordContentScopeTable({
   )
 }
 
+export function WordLibraryActions({
+  count,
+  clear,
+  join,
+  audio,
+  review,
+  idle,
+}: {
+  count: number
+  clear: () => void
+  join: ReactNode
+  audio: ReactNode
+  review: ReactNode
+  idle: ReactNode
+}) {
+  return (
+    <ActionGroup
+      data-slot="word-library-actions"
+      className="ml-auto min-h-11 md:min-h-8 pointer-coarse:min-h-11"
+      secondary={
+        <>
+          <BulkSelectionActions count={count} unit="个词条" onClear={clear}>
+            {join}
+          </BulkSelectionActions>
+          {audio}
+        </>
+      }
+      primary={count ? review : idle}
+    />
+  )
+}
+
 export function WordLibraryTable({
   items,
   wordbooks,
@@ -272,7 +295,7 @@ export function WordLibraryTable({
   ttsBulkExports,
   ttsImports,
   bulkExportScope,
-  selectedExportLimit,
+  filteredHasContent,
   canDirectUploadTts,
   purposeSelected,
   canSubmitReview,
@@ -295,9 +318,8 @@ export function WordLibraryTable({
   ttsExecution: ActiveTtsExecutionPreview
   ttsBulkExports: AdminTtsBulkExportJob[]
   ttsImports: AdminTtsImportJob[]
-  bulkExportScope: TtsBulkExportScope
-  /** Upper bound of one direct export; larger scopes go through the background export. */
-  selectedExportLimit: number
+  bulkExportScope: Extract<AudioPackageScope, { kind: 'word_filter' }>
+  filteredHasContent: boolean
   canDirectUploadTts: boolean
   /** Status, questions and audio are per learning purpose; without one the list only summarizes. */
   purposeSelected: boolean
@@ -309,6 +331,8 @@ export function WordLibraryTable({
 }) {
   const router = useRouter()
   const importUpload = useTtsImportUpload()
+  const audioMenuTrigger = useRef<HTMLButtonElement>(null)
+  const [audioDialog, setAudioDialog] = useState<Exclude<AudioMenuAction, 'import'> | null>(null)
   const [expandedIds, setExpandedIds] = useState<string[]>([])
   const [returnHref, setReturnHref] = useState('/dashboard/words')
   useEffect(() => {
@@ -335,6 +359,7 @@ export function WordLibraryTable({
   }
   const [selection, setSelection] = useState<ContentLineSelection>({})
   const selectedIds = Object.keys(selection)
+  const selectedItems = items.filter((item) => selectedIds.includes(item.id))
   const [wordbookId, setWordbookId] = useState<string | null>(null)
   const selectableIds = useMemo(
     () => items.filter((item) => !item.archivedAt).map((item) => item.id),
@@ -369,9 +394,6 @@ export function WordLibraryTable({
       revision.audioSlots.some((slot) => replaceSelection.slotKeys.includes(slot.slotKey)),
     )
     .map((revision) => revision.revisionId)
-  // The package carries only positions that still need audio, so export takes the same versions.
-  const selectedExportRevisionIds = selectedTtsRevisionIds
-  const selectedExportOverLimit = selectedExportRevisionIds.length > selectedExportLimit
   const allSelected =
     selectableIds.length > 0 &&
     items.every(
@@ -414,29 +436,6 @@ export function WordLibraryTable({
     return () => window.clearInterval(interval)
   }, [router, ttsBulkExports, ttsImports, items, generationProgressByWord])
 
-  async function downloadSelectedTtsPackage(): Promise<ContentActionState> {
-    const response = await adminFetch('/dashboard/tts-packages/download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revisionIds: selectedExportRevisionIds }),
-    })
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as { message?: string } | null
-      return { error: payload?.message ?? 'TTS 导出包生成失败' }
-    }
-    const blob = await response.blob()
-    const disposition = response.headers.get('Content-Disposition') ?? ''
-    const fileName = disposition.match(/filename="([^"]+)"/u)?.[1] ?? 'contexta-tts-selected.zip'
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = fileName
-    anchor.click()
-    URL.revokeObjectURL(url)
-    return { success: `已导出 ${selectedExportRevisionIds.length} 个内容版本` }
-  }
-
-  const selectedItems = items.filter((item) => selectedIds.includes(item.id))
   const asConfirmItems = (list: WordListItem[]) =>
     list.map((item) => ({ id: item.id, label: item.lemma }))
   // Content actions name each chosen line, so a word with several lines shows which are included.
@@ -460,173 +459,167 @@ export function WordLibraryTable({
       未选学习用途，操作包含所选词条在各用途下的最新内容。
     </p>
   )
-  const bulkActions =
-    selectedIds.length === 0 ? null : (
-      <>
-        {canManageWordbooks ? (
-          <BulkConfirmDialog
-            triggerLabel={`加入词本（${selectedIds.length}）`}
-            triggerIcon={<FolderPlus aria-hidden="true" data-icon="inline-start" />}
-            title={`将 ${selectedIds.length} 个词条加入词本？`}
-            description="选择目标词本，所选词条将成为该词本的成员。"
-            itemsLabel="涉及词条"
-            items={asConfirmItems(selectedItems)}
-            confirmLabel="加入词本"
-            confirmVariant="default"
-            confirmDisabled={!wordbookId}
-            loadingLabel="加入中…"
-            action={addSelectedWordsToWordbookAction}
-            onSuccess={clearSelection}
+  const audioItems = audioMenuItems({
+    permitted: canGenerateTts,
+    selected: selectedIds.length,
+    selectedHasContent: selectedContentRevisions.length > 0,
+    selectedGenerating: selectedContentRevisions.some(
+      ({ ttsStatus }) => ttsStatus === 'pending' || ttsStatus === 'running',
+    ),
+    fillCount: selectedTtsRevisionIds.length,
+    replaceCount: replaceRevisions.length,
+    filteredHasContent,
+    canImport: canDirectUploadTts,
+  })
+  function closeAudio() {
+    setAudioDialog(null)
+    window.requestAnimationFrame(() => audioMenuTrigger.current?.focus())
+  }
+  const joinWordbook =
+    selectedIds.length && canManageWordbooks ? (
+      <BulkConfirmDialog
+        triggerLabel={`加入词本（${selectedIds.length}）`}
+        triggerIcon={<FolderPlus aria-hidden="true" data-icon="inline-start" />}
+        title={`将 ${selectedIds.length} 个词条加入词本？`}
+        description="选择目标词本，所选词条将成为该词本的成员。"
+        itemsLabel="涉及词条"
+        items={asConfirmItems(selectedItems)}
+        confirmLabel="加入词本"
+        confirmVariant="default"
+        confirmDisabled={!wordbookId}
+        loadingLabel="加入中…"
+        action={addSelectedWordsToWordbookAction}
+        onSuccess={clearSelection}
+      >
+        {selectedIds.map((id) => (
+          <input key={id} type="hidden" name="wordIds" value={id} />
+        ))}
+        <label htmlFor="target-wordbook" className="block space-y-2">
+          <span className="text-sm font-medium">目标词本</span>
+          <Select
+            name="wordbookId"
+            items={wordbookItems}
+            value={wordbookId}
+            onValueChange={setWordbookId}
+            required
           >
-            {selectedIds.map((id) => (
-              <input key={id} type="hidden" name="wordIds" value={id} />
-            ))}
-            <label htmlFor="target-wordbook" className="block space-y-2">
-              <span className="text-sm font-medium">目标词本</span>
-              <Select
-                name="wordbookId"
-                items={wordbookItems}
-                value={wordbookId}
-                onValueChange={setWordbookId}
-                required
-              >
-                <SelectTrigger id="target-wordbook" className="w-full" aria-label="选择目标词本">
-                  <SelectValue placeholder="选择目标词本" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {wordbookItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </label>
-            {wordbookItems.length === 0 ? (
-              <p className="text-sm text-muted-foreground">没有可加入的词本，请先创建词本。</p>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                加入后使用目标词本用途和主题下的内容；没有对应内容的词条会作为待生成成员。
-              </p>
-            )}
-          </BulkConfirmDialog>
+            <SelectTrigger id="target-wordbook" className="w-full" aria-label="选择目标词本">
+              <SelectValue placeholder="选择目标词本" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {wordbookItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </label>
+        {wordbookItems.length === 0 ? (
+          <p className="text-sm text-muted-foreground">没有可加入的词本，请先创建词本。</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            加入后使用目标词本用途和主题下的内容；没有对应内容的词条会作为待生成成员。
+          </p>
+        )}
+      </BulkConfirmDialog>
+    ) : null
+  const fillAudio =
+    audioDialog === 'fill' ? (
+      <BulkConfirmDialog
+        triggerLabel="补全音频"
+        externalOpen
+        finalFocus={audioMenuTrigger}
+        onOpenChange={(open) => {
+          if (!open) closeAudio()
+        }}
+        title={`补全 ${selectedTtsRevisionIds.length} 个内容版本的音频？`}
+        description="补全缺失、失败或文本已变化的音频，保留已有有效音频。"
+        itemsLabel="涉及内容"
+        items={lineConfirmItems(selectedTtsRevisionIds)}
+        confirmLabel="创建音频任务"
+        confirmVariant="default"
+        confirmDisabled={!ttsExecutionReady(ttsExecution)}
+        loadingLabel="正在创建音频任务…"
+        action={createBulkTtsJobsAction.bind(null, null)}
+        onSuccess={clearSelection}
+      >
+        {selectedTtsRevisionIds.map((id) => (
+          <input key={id} type="hidden" name="revisionIds" value={id} />
+        ))}
+        {selectedTtsRevisionIds.length < chosenLineItems.length ? (
+          <p className="text-sm text-muted-foreground">
+            另有 {chosenLineItems.length - selectedTtsRevisionIds.length} 份内容本次不处理。
+          </p>
         ) : null}
-        {canGenerateTts ? (
-          <>
-            <BulkConfirmDialog
-              triggerLabel={`补全音频（${selectedTtsRevisionIds.length}）`}
-              triggerIcon={<Volume2 aria-hidden="true" data-icon="inline-start" />}
-              triggerDisabled={selectedTtsRevisionIds.length === 0}
-              title={`补全 ${selectedTtsRevisionIds.length} 个内容版本的音频？`}
-              description="补全缺失、失败或文本已变化的音频，保留已有有效音频。"
-              itemsLabel="涉及内容"
-              items={lineConfirmItems(selectedTtsRevisionIds)}
-              confirmLabel="创建音频任务"
-              confirmVariant="default"
-              confirmDisabled={!ttsExecutionReady(ttsExecution)}
-              loadingLabel="正在创建音频任务…"
-              action={createBulkTtsJobsAction.bind(null, null)}
-              onSuccess={clearSelection}
-            >
-              {selectedTtsRevisionIds.map((id) => (
-                <input key={id} type="hidden" name="revisionIds" value={id} />
-              ))}
-              {selectedTtsRevisionIds.length < chosenLineItems.length ? (
-                <p className="text-sm text-muted-foreground">
-                  另有 {chosenLineItems.length - selectedTtsRevisionIds.length}{' '}
-                  份内容的音频已齐全，不会处理。
-                </p>
-              ) : null}
-              {scopeNote}
-              <TtsExecutionSummary execution={ttsExecution} />
-            </BulkConfirmDialog>
-            <BulkConfirmDialog
-              triggerLabel={`替换音频（${replaceRevisions.length}）`}
-              triggerIcon={<AudioLines aria-hidden="true" data-icon="inline-start" />}
-              triggerDisabled={replaceRevisions.length === 0}
-              title={`替换 ${replaceRevisions.length} 个内容版本的音频？`}
-              description="为所选内容版本重新生成所选音频。新音频生成成功后才替换，旧音频记录保留。"
-              itemsLabel="涉及内容"
-              items={lineConfirmItems(replaceRevisionIds)}
-              confirmLabel="确认替换"
-              confirmVariant="destructive"
-              confirmDisabled={!replaceSelection.ready}
-              loadingLabel="正在创建替换任务…"
-              action={replaceTtsAudioAction.bind(null, null)}
-              onSuccess={clearSelection}
-              // Every replacement starts with no kind chosen; the operator picks each one.
-              onOpenChange={(open) => open && setReplaceKinds([])}
-            >
-              {replaceTargetIds.map((id) => (
-                <input key={id} type="hidden" name="revisionIds" value={id} />
-              ))}
-              <TtsReplaceKindFields
-                summary={replaceSummary}
-                value={replaceKinds}
-                onValueChange={setReplaceKinds}
-                execution={ttsExecution}
-              />
-              {scopeNote}
-            </BulkConfirmDialog>
-            <BulkConfirmDialog
-              triggerLabel={`导出所选版本（${selectedExportRevisionIds.length}）`}
-              triggerIcon={<Download aria-hidden="true" data-icon="inline-start" />}
-              triggerDisabled={selectedExportRevisionIds.length === 0}
-              title={`导出 ${selectedExportRevisionIds.length} 个内容版本？`}
-              description="导出包只包含仍需补全音频的版本，下载后可在本地生成音频再导入。"
-              itemsLabel="涉及内容"
-              items={lineConfirmItems(selectedExportRevisionIds)}
-              confirmLabel="导出"
-              confirmVariant="default"
-              confirmDisabled={selectedExportOverLimit}
-              loadingLabel="正在导出…"
-              onConfirm={downloadSelectedTtsPackage}
-              onSuccess={clearSelection}
-            >
-              {selectedExportOverLimit ? (
-                <Alert>
-                  <AlertDescription>
-                    一次最多导出 {selectedExportLimit}{' '}
-                    个版本，请减少选择，或在“音频文件”中导出筛选结果。
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {scopeNote}
-            </BulkConfirmDialog>
-          </>
+        {scopeNote}
+        <TtsExecutionSummary execution={ttsExecution} />
+      </BulkConfirmDialog>
+    ) : null
+  const replaceAudio =
+    audioDialog === 'replace' ? (
+      <BulkConfirmDialog
+        triggerLabel="替换音频"
+        externalOpen
+        finalFocus={audioMenuTrigger}
+        title={`替换 ${replaceRevisions.length} 个内容版本的音频？`}
+        description="为所选内容版本重新生成所选音频。新音频生成成功后才替换，旧音频记录保留。"
+        itemsLabel="涉及内容"
+        items={lineConfirmItems(replaceRevisionIds)}
+        confirmLabel="确认替换"
+        confirmVariant="destructive"
+        confirmDisabled={!replaceSelection.ready}
+        loadingLabel="正在创建替换任务…"
+        action={replaceTtsAudioAction.bind(null, null)}
+        onSuccess={clearSelection}
+        // Every replacement starts with no kind chosen; the operator picks each one.
+        onOpenChange={(open) => {
+          if (!open) closeAudio()
+        }}
+      >
+        {replaceTargetIds.map((id) => (
+          <input key={id} type="hidden" name="revisionIds" value={id} />
+        ))}
+        <TtsReplaceKindFields
+          summary={replaceSummary}
+          value={replaceKinds}
+          onValueChange={setReplaceKinds}
+          execution={ttsExecution}
+        />
+        {scopeNote}
+      </BulkConfirmDialog>
+    ) : null
+  const submitReview =
+    selectedIds.length > 0 && canSubmitReview ? (
+      <BulkConfirmDialog
+        triggerLabel={`提交审核（${selectedSubmitRevisionIds.length}）`}
+        triggerIcon={<Send aria-hidden="true" data-icon="inline-start" />}
+        triggerVariant="default"
+        triggerDisabled={selectedSubmitRevisionIds.length === 0}
+        title={`提交 ${selectedSubmitRevisionIds.length} 个内容版本审核？`}
+        description="所选内容版本将进入审核队列。若提交期间有内容状态变化，本次操作不会生效。"
+        itemsLabel="涉及内容"
+        items={lineConfirmItems(selectedSubmitRevisionIds)}
+        confirmLabel="确认提交审核"
+        confirmVariant="default"
+        loadingLabel="正在提交审核…"
+        action={submitWordRevisionsAction}
+        onSuccess={clearSelection}
+      >
+        {selectedSubmitRevisionIds.map((revisionId) => (
+          <input key={revisionId} type="hidden" name="revisionIds" value={revisionId} />
+        ))}
+        {selectedSubmitRevisionIds.length < chosenLineItems.length ? (
+          <p className="text-sm text-muted-foreground">
+            另有 {chosenLineItems.length - selectedSubmitRevisionIds.length}{' '}
+            份内容不是可送审的草稿，不会处理。
+          </p>
         ) : null}
-        {canSubmitReview ? (
-          <BulkConfirmDialog
-            triggerLabel={`提交审核（${selectedSubmitRevisionIds.length}）`}
-            triggerIcon={<Send aria-hidden="true" data-icon="inline-start" />}
-            triggerVariant="default"
-            triggerDisabled={selectedSubmitRevisionIds.length === 0}
-            title={`提交 ${selectedSubmitRevisionIds.length} 个内容版本审核？`}
-            description="所选内容版本将进入审核队列。若提交期间有内容状态变化，本次操作不会生效。"
-            itemsLabel="涉及内容"
-            items={lineConfirmItems(selectedSubmitRevisionIds)}
-            confirmLabel="确认提交审核"
-            confirmVariant="default"
-            loadingLabel="正在提交审核…"
-            action={submitWordRevisionsAction}
-            onSuccess={clearSelection}
-          >
-            {selectedSubmitRevisionIds.map((revisionId) => (
-              <input key={revisionId} type="hidden" name="revisionIds" value={revisionId} />
-            ))}
-            {selectedSubmitRevisionIds.length < chosenLineItems.length ? (
-              <p className="text-sm text-muted-foreground">
-                另有 {chosenLineItems.length - selectedSubmitRevisionIds.length}{' '}
-                份内容不是可送审的草稿，不会处理。
-              </p>
-            ) : null}
-            {scopeNote}
-          </BulkConfirmDialog>
-        ) : null}
-      </>
-    )
+        {scopeNote}
+      </BulkConfirmDialog>
+    ) : null
 
   function toggleAll(checked: boolean) {
     setSelection(
@@ -642,107 +635,130 @@ export function WordLibraryTable({
     <div className="flex flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-8 gap-y-5">
         {toolbar}
-        <ActionGroup
-          data-slot="word-library-actions"
-          className="ml-auto min-h-11 md:min-h-8 pointer-coarse:min-h-11"
-          secondary={
-            <>
-              {canManageWordbooks || canGenerateTts ? (
-                <BulkSelectionActions
-                  count={selectedIds.length}
-                  unit="个词条"
-                  onClear={clearSelection}
-                >
-                  {bulkActions}
-                </BulkSelectionActions>
-              ) : null}
-              {canGenerateTts ? (
-                <>
-                  <AudioFileMenu
-                    bulkExportScope={bulkExportScope}
-                    canImport={canDirectUploadTts}
-                    importUpload={importUpload}
-                  />
-                  <WordDetailSheet
-                    title="配音包记录"
-                    trigger={
-                      <Button variant="outline">
-                        <History aria-hidden="true" data-icon="inline-start" />
-                        配音包记录
-                      </Button>
-                    }
-                  >
-                    {canGenerateTts && ttsBulkExports.length > 0 ? (
-                      <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm text-muted-foreground">
-                        <span className="font-medium text-foreground">TTS 批量导出任务</span>
-                        {ttsBulkExports.map((item) => (
-                          <span key={item.jobId} className="flex flex-wrap items-center gap-2">
-                            <span>
-                              {item.status === 'succeeded'
-                                ? `已完成 · ${item.revisionCount} 个版本 / ${item.itemCount} 项`
-                                : item.status === 'failed'
-                                  ? `失败 · ${item.lastError ?? '导出包生成失败'}`
-                                  : item.status === 'cancelled'
-                                    ? '已取消'
-                                    : '处理中'}
-                            </span>
-                            {item.downloadPath ? (
-                              <Button
-                                variant="link"
-                                size="xs"
-                                render={<a href={item.downloadPath} />}
-                              >
-                                下载
-                              </Button>
-                            ) : null}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {canGenerateTts && (ttsImports.length > 0 || importUpload.uploading) ? (
-                      <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm text-muted-foreground">
-                        <span className="font-medium text-foreground">配音包导入</span>
-                        {importUpload.uploading ? (
-                          <span role="status">
-                            {importUpload.progress === null
-                              ? '准备上传…'
-                              : `上传中 · ${importUpload.progress}%`}
-                          </span>
-                        ) : null}
-                        {ttsImports
-                          .filter(({ jobId }) => jobId !== importUpload.activeJobId)
-                          .map((item) => (
-                            <span key={item.jobId} className="flex flex-wrap items-center gap-2">
-                              {item.status === 'cancelled'
-                                ? '已取消'
-                                : item.status === 'failed'
-                                  ? `失败 · ${item.lastError ?? '配音包校验失败'}`
-                                  : !item.uploadCompletedAt
-                                    ? `待续传 · ${Math.floor((item.receivedBytes / item.byteSize) * 100)}%`
-                                    : item.status === 'succeeded'
-                                      ? `已完成 · 成功 ${item.succeededCount}，拒绝 ${item.rejectedCount}，失败 ${item.failedCount}`
-                                      : item.itemCount
-                                        ? `导入中 · ${item.succeededCount + item.rejectedCount + item.failedCount} / ${item.itemCount}`
-                                        : '等待校验配音包'}
-                            </span>
-                          ))}
-                      </div>
-                    ) : null}
-
-                    {ttsBulkExports.length === 0 &&
-                    ttsImports.length === 0 &&
-                    !importUpload.uploading ? (
-                      <p className="text-sm text-muted-foreground">暂无导入或批量导出记录。</p>
-                    ) : null}
-                  </WordDetailSheet>
-                </>
-              ) : null}
-            </>
+        <WordLibraryActions
+          count={selectedIds.length}
+          clear={clearSelection}
+          join={joinWordbook}
+          audio={
+            audioItems.length ? (
+              <AudioFileMenu
+                items={audioItems}
+                importUpload={importUpload}
+                triggerRef={audioMenuTrigger}
+                onSelect={(action) => {
+                  if (action === 'replace') setReplaceKinds([])
+                  setAudioDialog(action)
+                }}
+              />
+            ) : null
           }
-          primary={toolbarActions}
+          review={submitReview}
+          idle={toolbarActions}
         />
       </div>
+      {fillAudio}
+      {replaceAudio}
+      {audioDialog === 'export' ? (
+        <AudioPackageExportDialog
+          scope={
+            selectedIds.length
+              ? {
+                  kind: 'selection',
+                  wordIds: selectedIds,
+                  revisionIds: selectedContentRevisions.map(({ revisionId }) => revisionId),
+                }
+              : bulkExportScope
+          }
+          finalFocus={audioMenuTrigger}
+          onClose={closeAudio}
+        />
+      ) : null}
+      {audioDialog === 'records' ? (
+        <WordDetailSheet
+          title="配音包记录"
+          open
+          onOpenChange={(open) => {
+            if (!open) closeAudio()
+          }}
+          finalFocus={audioMenuTrigger}
+        >
+          {canGenerateTts && ttsBulkExports.length > 0 ? (
+            <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">待配音文本导出</span>
+              {ttsBulkExports.map((item) => (
+                <span key={item.jobId} className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {item.status === 'succeeded'
+                      ? item.itemCount
+                        ? `已完成 · ${item.itemCount} 条`
+                        : '已无待配音的文本'
+                      : item.status === 'failed'
+                        ? `失败 · ${item.lastError ?? '导出包生成失败'}`
+                        : item.status === 'cancelled'
+                          ? '已取消'
+                          : '处理中'}
+                  </span>
+                  {item.packages.map((pack) => (
+                    <Button
+                      key={pack.number}
+                      variant="link"
+                      size="xs"
+                      render={<a href={pack.downloadPath} />}
+                    >
+                      下载第 {pack.number} 包（{pack.itemCount} 条）
+                    </Button>
+                  ))}
+                  {item.downloadPath ? (
+                    <Button variant="link" size="xs" render={<a href={item.downloadPath} />}>
+                      下载
+                    </Button>
+                  ) : null}
+                  {item.status === 'succeeded' &&
+                  item.itemCount > 0 &&
+                  !item.downloadPath &&
+                  !item.packages.length
+                    ? '配音包已过期'
+                    : null}
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          {canGenerateTts && (ttsImports.length > 0 || importUpload.uploading) ? (
+            <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">配音包导入</span>
+              {importUpload.uploading ? (
+                <span role="status">
+                  {importUpload.progress === null
+                    ? '准备上传…'
+                    : `上传中 · ${importUpload.progress}%`}
+                </span>
+              ) : null}
+              {ttsImports
+                .filter(({ jobId }) => jobId !== importUpload.activeJobId)
+                .map((item) => (
+                  <span key={item.jobId} className="flex flex-wrap items-center gap-2">
+                    {item.status === 'cancelled'
+                      ? '已取消'
+                      : item.status === 'failed'
+                        ? `失败 · ${item.lastError ?? '配音包校验失败'}`
+                        : !item.uploadCompletedAt
+                          ? `待续传 · ${Math.floor((item.receivedBytes / item.byteSize) * 100)}%`
+                          : item.status === 'succeeded'
+                            ? `已完成 · 成功 ${item.succeededCount}，拒绝 ${item.rejectedCount}，失败 ${item.failedCount}`
+                            : item.itemCount
+                              ? `导入中 · ${item.succeededCount + item.rejectedCount + item.failedCount} / ${item.itemCount}`
+                              : '等待校验配音包'}
+                  </span>
+                ))}
+            </div>
+          ) : null}
+
+          {ttsBulkExports.length === 0 && ttsImports.length === 0 && !importUpload.uploading ? (
+            <p className="text-sm text-muted-foreground">暂无配音包记录。</p>
+          ) : null}
+        </WordDetailSheet>
+      ) : null}
       {filterChips}
       <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
@@ -838,7 +854,7 @@ export function WordLibraryTable({
                         href={detailHref}
                         onClick={rememberList}
                         lang="en"
-                        className="ctxa-type-word text-base font-medium underline-offset-4 hover:underline"
+                        className="ctxa-type-word font-medium underline-offset-4 hover:underline"
                       >
                         {word.lemma}
                       </Link>

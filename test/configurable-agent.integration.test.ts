@@ -3366,6 +3366,9 @@ describe('configurable Agent persistence', () => {
           actor(),
           storage,
         )
+        await sql`update tts_bulk_export_jobs
+          set scope_snapshot = scope_snapshot || ${sql.json({ sourceId: null })}
+          where id = ${bulk.jobId}`
         await expect(
           exporter.processNextTtsBulkExportJob({
             now: new Date(Date.now() + 1000),
@@ -3398,6 +3401,9 @@ describe('configurable Agent persistence', () => {
         expect(bulkResult?.itemCount).toBeGreaterThan(1)
         expect(bulkResult?.objectKey).toMatch(/^tts\/bulk-exports\/.+\.zip$/u)
         expect(bulkResult?.sha256).toMatch(/^[a-f0-9]{64}$/u)
+        await expect(
+          exporter.getTtsBulkExportPackageDownload(bulk.jobId, actor(), storage),
+        ).resolves.toMatchObject({ kind: 'inline', bytes: expect.any(Uint8Array) })
 
         const mp3Frame = Buffer.alloc(417)
         mp3Frame.set([0xff, 0xfb, 0x90, 0x00], 0)

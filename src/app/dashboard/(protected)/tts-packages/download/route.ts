@@ -3,7 +3,7 @@ import { createRequestId } from '@/lib/request-id'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { getOptionalAdminSession } from '@/modules/auth/service'
 import { ContentServiceError } from '@/modules/content/service-contracts'
-import { buildSelectedTtsExportPackage } from '@/modules/content/tts/export-service'
+import { requestAudioPackageExport } from '@/modules/content/tts/export-service'
 
 export const runtime = 'nodejs'
 
@@ -16,11 +16,12 @@ export async function POST(request: Request) {
 
   try {
     const input: unknown = await request.json()
-    const result = await buildSelectedTtsExportPackage(input, {
+    const result = await requestAudioPackageExport(input, {
       adminUserId: session.user.id,
       role: session.user.role,
       requestId: createRequestId(),
     })
+    if (result.kind === 'background') return Response.json(result, { status: 202 })
     return new Response(Buffer.from(result.bytes), {
       headers: {
         'Content-Type': 'application/zip',
@@ -43,6 +44,6 @@ export async function POST(request: Request) {
               : 409
       return apiError(error.code, error.message, status)
     }
-    return apiError('TTS_EXPORT_UNAVAILABLE', 'TTS 导出包暂时不可用。', 503)
+    return apiError('TTS_EXPORT_UNAVAILABLE', '待配音文本暂时无法导出。', 503)
   }
 }

@@ -40,7 +40,7 @@ import {
   wordRevisions,
   words,
 } from '@/db/schema'
-import { appendAuditLog, type DbTransaction } from '@/modules/audit/service'
+import { appendAuditLog, type DbHandle, type DbTransaction } from '@/modules/audit/service'
 import { type AdminRole, hasAdminPermission } from '@/modules/auth/roles'
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import type { TtsAudioSlot } from '@/modules/content/generation/tts-capabilities'
@@ -661,29 +661,22 @@ function wordScopeCondition(input: ContentScopeFilter) {
   )
 }
 
-/** Content and current attempts are scoped by exact purpose/theme identities. */
-export async function listWords(
-  input: {
-    query?: string
-    themeId?: string
-    purposeId?: string
-    archived?: ArchivedFilter
-    contentStatus?: WordContentStatusFilter
-    qualityGrade?: WordQualityGradeFilter
-    /** Only Words with an open learner report in a scoped content line (ADR 0094). */
-    openReports?: boolean
-    /** Inclusive start and exclusive end of the creation time range. */
-    createdFrom?: Date
-    createdBefore?: Date
-    page?: number
-    pageSize?: number
-  },
-  actor: ContentActor,
-): Promise<Page<WordListItem>> {
-  assertContentPermission(actor.role, 'read', '查看词条')
-  const { page, pageSize, offset } = normalizePage(input)
+type WordListFilters = {
+  query?: string
+  themeId?: string
+  purposeId?: string
+  archived?: ArchivedFilter
+  contentStatus?: WordContentStatusFilter
+  qualityGrade?: WordQualityGradeFilter
+  /** Only Words with an open learner report in a scoped content line (ADR 0094). */
+  openReports?: boolean
+  /** Inclusive start and exclusive end of the creation time range. */
+  createdFrom?: Date
+  createdBefore?: Date
+}
 
-  const conditions = [
+function wordListCondition(input: WordListFilters) {
+  return and(
     wordSearchCondition(input.query),
     wordScopeCondition(input),
     archivedCondition(words.archivedAt, input.archived),
@@ -694,54 +687,132 @@ export async function listWords(
       : undefined,
     input.createdFrom ? gte(words.createdAt, input.createdFrom) : undefined,
     input.createdBefore ? lt(words.createdAt, input.createdBefore) : undefined,
-  ]
+  )
+}
+
+function listContentLineMatches(
+  input: WordListFilters,
+  content: {
+    hasContent: boolean
+    quality: ContentQualityBadge | null
+    openReports: ContentLineReportSummary
+  },
+) {
+  return (
+    (!input.qualityGrade || matchesQualityGrade(input.qualityGrade, content)) &&
+    (!input.openReports || content.openReports.openCount > 0)
+  )
+}
+
+function latestScopedRevisions(
+  input: ContentScopeFilter,
+  wordCondition: SQL | undefined,
+  handle: DbHandle,
+) {
+  return handle
+    .select({
+      id: wordRevisions.id,
+      wordId: wordRevisions.wordId,
+      purposeId: wordRevisions.purposeId,
+      purposeName: learningPurposes.name,
+      themeId: wordRevisions.themeId,
+      themeName: contentThemes.name,
+      revisionNumber: wordRevisions.revisionNumber,
+      revisionCreatedAt: wordRevisions.createdAt,
+      status: wordRevisions.status,
+      contentHash: wordRevisions.contentHash,
+      approvedGenerationSchemeId: wordRevisions.approvedGenerationSchemeId,
+      updatedAt: wordRevisions.updatedAt,
+    })
+    .from(wordRevisions)
+    .innerJoin(learningPurposes, eq(learningPurposes.id, wordRevisions.purposeId))
+    .innerJoin(contentThemes, eq(contentThemes.id, wordRevisions.themeId))
+    .where(and(wordCondition, revisionScopeCondition(input), latestInLine()))
+    .orderBy(desc(wordRevisions.revisionNumber))
+}
+
+/** The available rows across all pages, using the same filters and visible content lines. */
+export async function listWordAudioPackageScope(
+  input: WordListFilters,
+  handle: DbHandle,
+  selection?: { wordIds: string[]; revisionIds: string[] },
+) {
+  if (input.archived === 'archived') return { words: 0, revisions: [] }
+  const condition = and(
+    wordListCondition({ ...input, archived: 'active' }),
+    selection ? inArray(words.id, selection.wordIds) : undefined,
+  )
+  const selectedWords = handle.select({ id: words.id }).from(words).where(condition)
+  const [total, revisions] = await Promise.all([
+    handle.select({ total: count() }).from(words).where(condition),
+    latestScopedRevisions(
+      input,
+      and(
+        inArray(wordRevisions.wordId, selectedWords),
+        isNotNull(wordRevisions.contentHash),
+        selection ? inArray(wordRevisions.id, selection.revisionIds) : undefined,
+      ),
+      handle,
+    ),
+  ])
+  if (!input.openReports && !input.qualityGrade) return { words: total[0]?.total ?? 0, revisions }
+  const [quality, reports] = await Promise.all([
+    input.qualityGrade
+      ? loadRevisionQuality(
+          revisions.map(({ id }) => id),
+          handle,
+        )
+      : new Map(),
+    input.openReports
+      ? loadOpenReportSummaries([...new Set(revisions.map(({ wordId }) => wordId))], handle)
+      : new Map(),
+  ])
+  return {
+    words: total[0]?.total ?? 0,
+    revisions: revisions.filter((row) =>
+      listContentLineMatches(input, {
+        hasContent: Boolean(row.contentHash),
+        quality: toQualityBadge(quality.get(row.id)),
+        openReports: reports.get(`${row.wordId}:${row.purposeId}:${row.themeId}`) ?? {
+          openCount: 0,
+          latest: null,
+        },
+      }),
+    ),
+  }
+}
+
+/** Content and current attempts are scoped by exact purpose/theme identities. */
+export async function listWords(
+  input: WordListFilters & {
+    page?: number
+    pageSize?: number
+  },
+  actor: ContentActor,
+): Promise<Page<WordListItem>> {
+  assertContentPermission(actor.role, 'read', '查看词条')
+  const { page, pageSize, offset } = normalizePage(input)
+
+  const conditions = wordListCondition(input)
 
   const [rows, totalRow] = await Promise.all([
     db
       .select({ word: words })
       .from(words)
-      .where(and(...conditions))
+      .where(conditions)
       .orderBy(desc(words.createdAt), desc(words.id))
       .limit(pageSize)
       .offset(offset),
-    db
-      .select({ total: count() })
-      .from(words)
-      .where(and(...conditions)),
+    db.select({ total: count() }).from(words).where(conditions),
   ])
 
   const wordIds = rows.map((row) => row.word.id)
-  const revisionRows =
-    wordIds.length > 0
-      ? await db
-          .select({
-            id: wordRevisions.id,
-            wordId: wordRevisions.wordId,
-            purposeId: wordRevisions.purposeId,
-            purposeName: learningPurposes.name,
-            themeId: wordRevisions.themeId,
-            themeName: contentThemes.name,
-            revisionNumber: wordRevisions.revisionNumber,
-            revisionCreatedAt: wordRevisions.createdAt,
-            status: wordRevisions.status,
-            contentHash: wordRevisions.contentHash,
-            approvedGenerationSchemeId: wordRevisions.approvedGenerationSchemeId,
-            updatedAt: wordRevisions.updatedAt,
-          })
-          .from(wordRevisions)
-          .innerJoin(learningPurposes, eq(learningPurposes.id, wordRevisions.purposeId))
-          .innerJoin(contentThemes, eq(contentThemes.id, wordRevisions.themeId))
-          .where(and(inArray(wordRevisions.wordId, wordIds), revisionScopeCondition(input)))
-          .orderBy(desc(wordRevisions.revisionNumber))
-      : []
+  const revisionRows = wordIds.length
+    ? await latestScopedRevisions(input, inArray(wordRevisions.wordId, wordIds), db)
+    : []
   const purposeRevisionsByWord = new Map<string, typeof revisionRows>()
   const submittableRevisionIdsByWord = new Map<string, string[]>()
-  const countedPurposes = new Set<string>()
   for (const revision of revisionRows) {
-    // Rows are newest first, so the first row of a purpose is its latest revision.
-    const key = `${revision.wordId}:${revision.purposeId}:${revision.themeId}`
-    if (countedPurposes.has(key)) continue
-    countedPurposes.add(key)
     purposeRevisionsByWord.set(revision.wordId, [
       ...(purposeRevisionsByWord.get(revision.wordId) ?? []),
       revision,
@@ -875,11 +946,7 @@ export async function listWords(
               noOpenReports,
           }))
           // A grade or feedback filter narrows the content rows, not only the Words.
-          .filter(
-            (content) =>
-              (!input.qualityGrade || matchesQualityGrade(input.qualityGrade, content)) &&
-              (!input.openReports || content.openReports.openCount > 0),
-          )
+          .filter((content) => listContentLineMatches(input, content))
           .sort((left, right) => left.purposeName.localeCompare(right.purposeName, 'zh-CN')),
         submittableRevisionIds: submittableRevisionIdsByWord.get(row.word.id) ?? [],
         archivedAt: row.word.archivedAt,

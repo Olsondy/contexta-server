@@ -11,6 +11,7 @@ import {
   learningTrainingSessions,
   revisionAudioBindings,
   ttsBulkExportJobs,
+  ttsBulkExportPackages,
   ttsImportItems,
   ttsImportJobs,
   ttsJobItems,
@@ -117,6 +118,17 @@ async function cleanupTransferObjects(storage: ObjectStorageProvider | undefined
         sql`${ttsBulkExportJobs.status} in ('succeeded', 'failed', 'cancelled')`,
       ),
     )
+  const packages = await db
+    .select({ package: ttsBulkExportPackages })
+    .from(ttsBulkExportPackages)
+    .innerJoin(ttsBulkExportJobs, eq(ttsBulkExportJobs.id, ttsBulkExportPackages.jobId))
+    .where(
+      and(
+        isNull(ttsBulkExportPackages.objectPurgedAt),
+        lte(ttsBulkExportJobs.createdAt, cutoff),
+        sql`${ttsBulkExportJobs.status} in ('succeeded', 'failed', 'cancelled')`,
+      ),
+    )
   const expiredImport = and(
     isNull(ttsImportJobs.objectPurgedAt),
     lte(ttsImportJobs.createdAt, cutoff),
@@ -155,6 +167,42 @@ async function cleanupTransferObjects(storage: ObjectStorageProvider | undefined
       )
     })
     purged += 1
+  }
+  for (const { package: pack } of packages) {
+    await deleteKnownObject(storage ?? recordedStorage(pack.storageBackend), {
+      bucketRole: 'transfer',
+      objectKey: pack.objectKey,
+      expectedSha256: pack.sha256,
+    })
+    await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(ttsBulkExportPackages)
+        .set({ objectPurgedAt: new Date() })
+        .where(
+          and(
+            eq(ttsBulkExportPackages.jobId, pack.jobId),
+            eq(ttsBulkExportPackages.number, pack.number),
+            isNull(ttsBulkExportPackages.objectPurgedAt),
+          ),
+        )
+        .returning({ jobId: ttsBulkExportPackages.jobId })
+      if (!updated) return
+      await appendAuditLog(
+        systemAuditActor,
+        {
+          action: 'tts_transfer_object.purged',
+          targetType: 'tts_export_job',
+          targetId: pack.jobId,
+          metadata: {
+            packageNumber: pack.number,
+            sha256: pack.sha256,
+            retentionCutoff: cutoff.toISOString(),
+          },
+        },
+        tx,
+      )
+      purged++
+    })
   }
   for (const { id } of imports) {
     await db.transaction(async (tx) => {

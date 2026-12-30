@@ -2,7 +2,7 @@ import { type AnyColumn, and, desc, eq, inArray, type SQL, sql } from 'drizzle-o
 import { z } from 'zod'
 import { db } from '@/db/client'
 import { adminUsers, contentQuestionReports, wordRevisions } from '@/db/schema'
-import { appendAuditLog } from '@/modules/audit/service'
+import { appendAuditLog, type DbHandle } from '@/modules/audit/service'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import type { ContentActor } from '@/modules/content/service-contracts'
 import {
@@ -79,9 +79,10 @@ export async function listContentLineQuestionReports(
 /** Open-report counts per content line of the given Words, keyed `wordId:purposeId:themeId`. */
 export async function loadOpenReportSummaries(
   wordIds: readonly string[],
+  handle: DbHandle = db,
 ): Promise<Map<string, ContentLineReportSummary>> {
   if (wordIds.length === 0) return new Map()
-  const rows = await db
+  const rows = await handle
     .select({
       wordId: wordRevisions.wordId,
       purposeId: wordRevisions.purposeId,

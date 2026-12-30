@@ -69,7 +69,7 @@
 - 不通过批量禁用规则、扩散 `biome-ignore` 或放宽 strict 掩盖问题。
 - 默认 Server Components；首屏数据不在 Client Component `useEffect` 中拉取。Server Action 与 Route Handler 只做身份、协议和事务入口，业务规则在 module service。页面和组件不依赖数据库行结构，DTO 与领域模型通过明确 mapping 隔离；敏感模块使用 `server-only`。
 - 发布、回滚、权限和审核批准不得乐观更新（[server.md §6](docs/architecture/server.md#6-管理端状态分层)）。
-- 历史设计原型、`docs/comet/` 与 `.scratch/` 已归档到私有仓库 [contexta-resources](https://github.com/Olsondy/contexta-resources)，不作现行依据；新原型放在 `contexta-resources/assets/server/prototypes/`，不放回本仓库。
+- 历史设计原型、`docs/comet/` 与 `.scratch/` 已归档到私有仓库 [contexta-resources](https://github.com/Olsondy/contexta-resources)，不作现行依据；新原型放在 `contexta-resources/assets/server/prototypes/`，不放回本仓库。动手前先读该仓库根目录 `AGENTS.md` 的“管理端原型”：同步并核对正式版的令牌与组件，不以旧原型为样式依据。
 
 ### Data, API and Auth
 

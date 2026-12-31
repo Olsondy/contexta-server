@@ -10,7 +10,11 @@ const dataRowSelector = '[data-slot=table-row]:has(> td):not(:has(> td[colspan])
 
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
   return (
-    <div data-slot="table-container" className="relative isolate w-full overflow-x-auto">
+    // 只横向滚动：高亮按整数像素定位，末行会溢出不足 1px；不裁切纵向时，浏览器会补出一条竖向滚动条。
+    <div
+      data-slot="table-container"
+      className="relative isolate w-full overflow-x-auto overflow-y-hidden"
+    >
       <SlidingHighlight items={dataRowSelector} className="rounded-none" />
       <table
         data-slot="table"

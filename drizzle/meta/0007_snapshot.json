@@ -16421,6 +16421,126 @@
       },
       "isRLSEnabled": false
     },
+    "public.tts_bulk_export_packages": {
+      "name": "tts_bulk_export_packages",
+      "schema": "",
+      "columns": {
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_backend": {
+          "name": "storage_backend",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "byte_size": {
+          "name": "byte_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision_count": {
+          "name": "revision_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_count": {
+          "name": "item_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_purged_at": {
+          "name": "object_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tts_bulk_export_packages_storage_object_idx": {
+          "name": "tts_bulk_export_packages_storage_object_idx",
+          "columns": [
+            {
+              "expression": "storage_backend",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "object_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tts_bulk_export_packages_job_id_tts_bulk_export_jobs_id_fk": {
+          "name": "tts_bulk_export_packages_job_id_tts_bulk_export_jobs_id_fk",
+          "tableFrom": "tts_bulk_export_packages",
+          "tableTo": "tts_bulk_export_jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "tts_bulk_export_packages_job_id_number_pk": {
+          "name": "tts_bulk_export_packages_job_id_number_pk",
+          "columns": [
+            "job_id",
+            "number"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "tts_bulk_export_packages_sha256_shape": {
+          "name": "tts_bulk_export_packages_sha256_shape",
+          "value": "\"tts_bulk_export_packages\".\"sha256\" ~ '^[a-f0-9]{64}$'"
+        },
+        "tts_bulk_export_packages_counts": {
+          "name": "tts_bulk_export_packages_counts",
+          "value": "\"tts_bulk_export_packages\".\"number\" > 0 and \"tts_bulk_export_packages\".\"byte_size\" > 0 and \"tts_bulk_export_packages\".\"revision_count\" > 0 and \"tts_bulk_export_packages\".\"item_count\" between 1 and 10000"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.tts_import_items": {
       "name": "tts_import_items",
       "schema": "",
@@ -16697,7 +16817,26 @@
           "name": "sha256",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "upload_id": {
+          "name": "upload_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upload_fingerprint": {
+          "name": "upload_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_bytes": {
+          "name": "received_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "mime_type": {
           "name": "mime_type",
@@ -16865,6 +17004,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "tts_import_jobs_resume_idx": {
+          "name": "tts_import_jobs_resume_idx",
+          "columns": [
+            {
+              "expression": "requested_by_admin_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "upload_fingerprint",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "byte_size",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"tts_import_jobs\".\"status\" = 'pending' and \"tts_import_jobs\".\"upload_completed_at\" is null and \"tts_import_jobs\".\"object_purged_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -16894,13 +17061,21 @@
           "name": "tts_import_jobs_sha256_shape",
           "value": "\"tts_import_jobs\".\"sha256\" ~ '^[a-f0-9]{64}$'"
         },
+        "tts_import_jobs_multipart_facts": {
+          "name": "tts_import_jobs_multipart_facts",
+          "value": "(\"tts_import_jobs\".\"upload_id\" is null and \"tts_import_jobs\".\"upload_fingerprint\" is null and \"tts_import_jobs\".\"sha256\" is not null) or (\"tts_import_jobs\".\"upload_id\" is not null and coalesce(\"tts_import_jobs\".\"upload_fingerprint\" ~ '^[a-f0-9]{64}$', false))"
+        },
+        "tts_import_jobs_received_bytes": {
+          "name": "tts_import_jobs_received_bytes",
+          "value": "\"tts_import_jobs\".\"received_bytes\" between 0 and \"tts_import_jobs\".\"byte_size\""
+        },
         "tts_import_jobs_mime_type": {
           "name": "tts_import_jobs_mime_type",
           "value": "\"tts_import_jobs\".\"mime_type\" = 'application/zip'"
         },
         "tts_import_jobs_byte_size": {
           "name": "tts_import_jobs_byte_size",
-          "value": "\"tts_import_jobs\".\"byte_size\" between 1 and 67108864"
+          "value": "\"tts_import_jobs\".\"byte_size\" between 1 and 2000000000"
         },
         "tts_import_jobs_attempts_nonnegative": {
           "name": "tts_import_jobs_attempts_nonnegative",

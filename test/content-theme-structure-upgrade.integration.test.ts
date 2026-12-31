@@ -29,14 +29,6 @@ it('upgrades existing content structure without classifying history and enforces
     const finalCatalog = await captureCatalog(sql, namespace)
     // The cutover targets the seven domain baselines; undo later migrations to recreate that state.
     await sql.unsafe(`
-      DROP TABLE tts_bulk_export_packages;
-      DROP INDEX tts_import_jobs_resume_idx;
-      ALTER TABLE tts_import_jobs DROP CONSTRAINT tts_import_jobs_multipart_facts,
-        DROP CONSTRAINT tts_import_jobs_received_bytes,
-        DROP CONSTRAINT tts_import_jobs_byte_size;
-      ALTER TABLE tts_import_jobs DROP COLUMN upload_id, DROP COLUMN upload_fingerprint,
-        DROP COLUMN received_bytes, ALTER COLUMN sha256 SET NOT NULL,
-        ADD CONSTRAINT tts_import_jobs_byte_size CHECK (byte_size between 1 and 67108864);
       DROP TABLE content_transfer_pushes, content_transfer_push_nonces, content_transfer_targets,
         content_transfer_sender_keys;
       DROP TABLE content_transfer_import_details;

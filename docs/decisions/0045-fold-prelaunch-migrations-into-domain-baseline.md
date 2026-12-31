@@ -428,3 +428,48 @@ COMMIT;
 验证：`pnpm db:generate` 报告无 Schema 变化，`pnpm db:check` 通过。在 `contexta_test` 的隔离 schema 中，旧结构加升级脚本得到与新基线相同的目录定义，迁移账本逐条一致。测试还核对了回填前后的绑定历史，以及 SQL 和应用对示例音标生成的读音键。
 
 Windows 开发库已于 2026-12-30 执行：4,228 条当前绑定和 208 条历史绑定全部回填读音，资产数量不变。Mac 开发库同日改用从该库导出的完整副本，不再单独执行。staging 和 production 尚未执行。
+
+## 补充：2027-01-01 合入内容迁移与音频大包结构
+
+系统仍未上线。内容迁移（[ADR 0126](0126-transfer-wordbook-content-from-the-dashboard.md)）随各 PR 陆续产生的 `0017`–`0020` 合成一份领域脚本 `0017_content_transfer.sql`，由 Drizzle Kit 重新生成，每张表一次性定义完整。音频大包（[ADR 0127](0127-let-operators-choose-and-exchange-large-audio-packages.md)）的 `0021_audio_package_scale` 并入 `0005_tts.sql`，`0005`–`0016` 快照中 `tts_import_jobs` 与 `tts_bulk_export_packages` 的定义取自原 `0021` 快照。原 `0018`–`0021` 的 SQL、快照与日志条目删除，迁移链结束于 `0017_content_transfer`，共 18 条。
+
+新 `0017` 在日志中沿用原 `0017` 的时间戳 `1798647602727`。Drizzle 只执行时间戳晚于账本最新记录的迁移，因此已执行原 `0017`–`0021` 的库不会重跑，停在 `0016` 的库会正常执行。
+
+### 停在 `0016` 的库
+
+先完成 [ADR 0124](0124-share-word-audio-per-reading.md) 的发音升级，再由该环境的 migrator 在业务 schema 中执行一次 [`upgrade-audio-package-scale.sql`](../../scripts/db/upgrade-audio-package-scale.sql)，然后正常部署，由 `db:migrate` 执行新的 `0017`。必须部署包含本次合并的版本：v0.1.29–v0.1.32 的镜像仍带旧迁移链，会与补齐脚本重复建表而失败。
+
+### 已执行原 `0017`–`0021` 的库
+
+结构已是最新，只整理账本。先备份，在包含本次合并的版本部署之后，以 migrator 身份执行下面的语句。行数不符时整体回滚。整理后不要再用旧迁移链的版本执行 migration，否则会重跑 `0018`–`0021` 并失败。
+
+```sql
+BEGIN;
+DO $$
+DECLARE
+  affected integer;
+BEGIN
+  DELETE FROM "drizzle"."__drizzle_migrations"
+  WHERE ("created_at", "hash") IN (
+    (1798654115504, '4604990c831137755e991bbbb454f82687adf0374da4946e8b57077d32bed358'),
+    (1798654462259, 'f82e3d241357ec7acd93150e75d381f6b62bea9cdc7a773a2313505bedf018bc'),
+    (1798656459401, 'a9f9d98b5676422c90b7bad4f911db63a3469671eb90116d802380d56aed02a0'),
+    (1798663520096, '095e16020c34bbb7248ded322bc7e4fb0efab901345d87cfd7a91745a92118c7')
+  );
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 4 THEN RAISE EXCEPTION 'Expected 4 folded rows, found %', affected; END IF;
+  UPDATE "drizzle"."__drizzle_migrations"
+  SET "hash" = 'bd4919b060d2cec4539f47f565a20d7b5dfa1bccf106d97985919ad2a434a638'
+  WHERE "created_at" = 1798647602727
+    AND "hash" = '24ae646445c8f51d621d1facfd80084c2761a10b3cc0ab70d10b05cbc73cbbe5';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 1 THEN RAISE EXCEPTION 'Expected 1 original 0017 row, found %', affected; END IF;
+END $$;
+COMMIT;
+```
+
+只执行了其中一部分的库，先用旧迁移链补齐到 `0021`，再走本路径。
+
+验证：`pnpm db:generate` 报告无 Schema 变化，`pnpm db:check` 通过。在 `contexta_test` 的隔离 schema 中用 `captureCatalog` 比对，原 22 条链、新 18 条链，以及停在 `0016` 后执行补齐脚本和新 `0017` 的库，三者一致。已执行旧链的账本在整理前后运行新链均无待执行迁移；整理后为 18 条，前 17 条逐行不变。
+
+开发库、staging 与 production 均尚未执行上述操作。

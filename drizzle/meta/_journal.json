@@ -127,34 +127,6 @@
       "when": 1798647602727,
       "tag": "0017_content_transfer",
       "breakpoints": true
-    },
-    {
-      "idx": 18,
-      "version": "7",
-      "when": 1798654115504,
-      "tag": "0018_content_transfer_uploads",
-      "breakpoints": true
-    },
-    {
-      "idx": 19,
-      "version": "7",
-      "when": 1798654462259,
-      "tag": "0019_content_transfer_import_runs",
-      "breakpoints": true
-    },
-    {
-      "idx": 20,
-      "version": "7",
-      "when": 1798656459401,
-      "tag": "0020_content_transfer_push",
-      "breakpoints": true
-    },
-    {
-      "idx": 21,
-      "version": "7",
-      "when": 1798663520096,
-      "tag": "0021_audio_package_scale",
-      "breakpoints": true
     }
   ]
 }

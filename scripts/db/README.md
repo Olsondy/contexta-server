@@ -136,7 +136,7 @@ pnpm test:integration
 - TTS 交换包 v2 的批量导出字段（`tts_bulk_export_items.revision_number`、`accent`、新的音频路径约束，以及 `tts_bulk_export_jobs.schema_version` 的取值）直接定义在 `0005_tts.sql` 的建表语句中，不保留增量迁移。
 - 语音服务全表最多一个启用版本的唯一索引、音色的单一口音列 `tts_voice_versions.accent`、按 `(provider_code, accent)` 记录的默认音色，以及任务执行和恢复字段均直接定义在 `0005_tts.sql` 中。
 - 业务日历状态与 JSONB 系统参数表归入 `0000`；模型调用诊断表归入 `0003`；学员目标引导、头像存储后端与学习事件日期索引归入 `0004`；勋章目录、三项目标与练习心跳表归入 `0006`。
-- 当前迁移链为 `0000`–`0006`，共七份领域基线。2026-11-06 将原 `0007`–`0021` 折回对应领域，列、默认值、CHECK、主键和外键删除行为采用最终定义；旧勋章标记和批次状态重算仅服务已有数据，不进入空库基线。
+- `0000`–`0006` 共七份领域基线，之后的迁移由 `0007` 起追加。2026-11-06 将原 `0007`–`0021` 折回对应领域，列、默认值、CHECK、主键和外键删除行为采用最终定义；旧勋章标记和批次状态重算仅服务已有数据，不进入空库基线。
 
 这些基线只面向空数据库，不能在已应用旧基线或旧增量脚本的数据库中重跑。决策与验证边界见 [ADR 0041](../../docs/decisions/0041-rebase-pre-release-database-migrations.md)、[ADR 0045](../../docs/decisions/0045-fold-prelaunch-migrations-into-domain-baseline.md) 和 [ADR 0046](../../docs/decisions/0046-own-agent-structure-in-code-and-open-copy-editing-to-operators.md)。
 

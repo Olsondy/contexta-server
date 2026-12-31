@@ -745,14 +745,14 @@ API 域名的 Nginx 允许 `/badge-assets/`，以及随应用部署的 `/wordboo
 
 staging 和 production 的管理员可从「词本管理 → 导入」上传本地导出的单个 `.ctxa`。浏览器把 16 MiB 分块 PUT 到本环境的私有 `transfer` Bucket。打开历史记录中的待续传包并重新选择同一文件，服务端列出已收到的分块。上传完成后，检查进程通过内网地址下载并校验归档，使用脚本 dry run 生成词本计划，回滚模拟写入。试听从现有媒体或已校验的归档范围读取。包在接收后保留七天，未完成上传自创建起保留七天。现有 `storage-ops` 会取消过期分块上传并删除到期归档，保留历史摘要。
 
-1. 确认目标数据库已完成 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md) 的发音升级。安装本版本的主机脚本和 Compose，运行正常部署流程以应用 0018 和发布包含检查进程的 Web 镜像。
+1. 确认目标数据库已完成 [ADR 0124](../decisions/0124-share-word-audio-per-reading.md) 的发音升级，并按 [ADR 0045](../decisions/0045-fold-prelaunch-migrations-into-domain-baseline.md#补充2027-01-01-合入内容迁移与音频大包结构) 补齐音频大包结构。安装本版本的主机脚本和 Compose，运行正常部署流程以应用 `0017_content_transfer` 和发布包含检查进程的 Web 镜像。
 2. 已有主机先用 `contexta` 账号准备 `/srv/contexta/<env>/content-migration`，例如 `podman unshare install -d -m 755 -o 1000 -g 1000 /srv/contexta/staging/content-migration`。新主机由 `initialize-host.sh` 创建。确保有容纳最大归档和预览暂存所需的磁盘空间。Web 和存储清理容器把该目录挂载到 `/migration-output`。
 3. 确认环境的 `OBJECT_STORAGE_TRANSFER_*` 指向当前环境私有 Bucket 的读写凭据，并配置 `OBJECT_STORAGE_INTERNAL_ENDPOINT`。按 7.1 安装新版 nginx 配置，执行 `nginx -t` 后重载。签名 PUT 走公网 `objects` 域，保留原始 Host、路径和查询参数。公网以 nginx 统一响应允许的 Admin Origin 的 CORS 预检，Garage Bucket 保持私有，无需另配 Bucket CORS。若改用直接提供 CORS 的 S3 域名，在对应 transfer Bucket 只允许该环境的 Admin Origin 和 PUT，允许 `Content-Type`，保持私有，避免代理重复返回 CORS 响应。无需向浏览器暴露 ETag，也无需在公网开放 S3 POST。
 4. 部署后在 staging 验收浏览器上传、续传和试听，并确认存储清理按计划运行。单个公网 PUT 上限仍为 256 MiB。Web 容器上限为 1280 MiB，容器内同时最多运行一个检查、确认计算或导入进程。以三个词本、720 条内容版本、1,794 个音频的 780 MiB 归档测量，检查进程峰值 RSS 约 794 MiB；上限同时留出 Web 进程余量。
 
 ### 管理端导入与恢复
 
-部署包含 0019 和独立导入进程的版本后，管理员在预览选择词本，可点名跳过的词条。打开确认弹窗时，只对已选范围执行脚本 dry run 并回滚，给出预计送审、跳过和音频替换数量。升级前已检查的包需要重新对比，生成逐词本的目标状态摘要。
+部署包含独立导入进程的版本后，管理员在预览选择词本，可点名跳过的词条。打开确认弹窗时，只对已选范围执行脚本 dry run 并回滚，给出预计送审、跳过和音频替换数量。升级前已检查的包需要重新对比，生成逐词本的目标状态摘要。
 
 执行时重新验证管理员、保留期和归档 SHA-256。每个词本在一个事务中对比目标状态、写入内容和审计，并保存可恢复的完成记录。事务只更新在本词本写入前仍匹配的后续摘要。外部变更触发重新对比；只有共用单词发音变化且导入不超出预览时，确认弹窗直接按最新状态计算。新版本须通过送审检查才可写入，否则所在词本不写入。只导入了部分词本的内容包，在保留期内可从结果页重新对比并导入其余词本。已激活的 Release 保持原样。
 
@@ -760,7 +760,7 @@ staging 和 production 的管理员可从「词本管理 → 导入」上传本�
 
 ### 管理端签名推送
 
-1. 在源和目标环境执行常规部署流程，先应用 `0020_content_transfer_push`，再启用新版 Web 和 Operations。目标的 `BETTER_AUTH_URL` 须对应管理端 HTTPS 域名。两台服务器须同步时间。
+1. 在源和目标环境执行常规部署流程，先应用 `0017_content_transfer`，再启用新版 Web 和 Operations。目标的 `BETTER_AUTH_URL` 须对应管理端 HTTPS 域名。两台服务器须同步时间。
 2. 按 7.1 安装新版 nginx 配置，执行 `nginx -t` 后重载。`/api/content-transfer/` 只开放在两个管理端域名，staging 路径由 Ed25519 签名鉴权。继续使用上面的 transfer Bucket 和公网 PUT 路由。存储清理定时任务同时删除过期签名随机数。
 3. 本地配置 `PROVIDER_SECRET_ENCRYPTION_KEY`，在「内容导出 → 推送设置」生成密钥，将公钥登记到目标「内容导入 → 接收密钥」。在本地添加目标管理端 HTTPS 地址并测试。更换密钥后重新登记新公钥，并撤销旧公钥。
 4. 在 staging 验收打包后自动推送、传输中断后继续、从目标预览打开内容包。失败时可以从源端下载已打好的包，或者在目标修复问题后继续推送。

@@ -11,6 +11,7 @@ import {
   learningTrainingSessions,
   revisionAudioBindings,
   ttsBulkExportJobs,
+  ttsBulkExportPackages,
   ttsImportItems,
   ttsImportJobs,
   ttsJobItems,
@@ -19,6 +20,7 @@ import {
   wordPronunciationBindings,
 } from '@/db/schema'
 import { appendAuditLog, systemAuditActor } from '@/modules/audit/service'
+import { abortImportTransfer, importTransferStorage } from '@/modules/content/tts/import-archive'
 import { cleanupContentUploads } from '@/modules/content-transfer/import-cleanup'
 import { createDrizzleLearnerAvatarRepository } from '@/modules/learner-identity/avatar-repository'
 import { purgeSupersededLearnerAvatars } from '@/modules/learner-identity/avatar-service'
@@ -116,25 +118,26 @@ async function cleanupTransferObjects(storage: ObjectStorageProvider | undefined
         sql`${ttsBulkExportJobs.status} in ('succeeded', 'failed', 'cancelled')`,
       ),
     )
-  const imports = await db
-    .select({
-      id: ttsImportJobs.id,
-      storageBackend: ttsImportJobs.storageBackend,
-      status: ttsImportJobs.status,
-      objectKey: ttsImportJobs.objectKey,
-      sha256: ttsImportJobs.sha256,
-    })
-    .from(ttsImportJobs)
+  const packages = await db
+    .select({ package: ttsBulkExportPackages })
+    .from(ttsBulkExportPackages)
+    .innerJoin(ttsBulkExportJobs, eq(ttsBulkExportJobs.id, ttsBulkExportPackages.jobId))
     .where(
       and(
-        isNull(ttsImportJobs.objectPurgedAt),
-        lte(ttsImportJobs.createdAt, cutoff),
-        or(
-          sql`${ttsImportJobs.status} in ('succeeded', 'failed', 'cancelled')`,
-          and(eq(ttsImportJobs.status, 'pending'), isNull(ttsImportJobs.uploadCompletedAt)),
-        ),
+        isNull(ttsBulkExportPackages.objectPurgedAt),
+        lte(ttsBulkExportJobs.createdAt, cutoff),
+        sql`${ttsBulkExportJobs.status} in ('succeeded', 'failed', 'cancelled')`,
       ),
     )
+  const expiredImport = and(
+    isNull(ttsImportJobs.objectPurgedAt),
+    lte(ttsImportJobs.createdAt, cutoff),
+    or(
+      sql`${ttsImportJobs.status} in ('succeeded', 'failed', 'cancelled')`,
+      and(eq(ttsImportJobs.status, 'pending'), isNull(ttsImportJobs.uploadCompletedAt)),
+    ),
+  )
+  const imports = await db.select({ id: ttsImportJobs.id }).from(ttsImportJobs).where(expiredImport)
 
   let purged = 0
   for (const candidate of exports) {
@@ -165,13 +168,64 @@ async function cleanupTransferObjects(storage: ObjectStorageProvider | undefined
     })
     purged += 1
   }
-  for (const candidate of imports) {
-    await deleteKnownObject(storage ?? recordedStorage(candidate.storageBackend), {
+  for (const { package: pack } of packages) {
+    await deleteKnownObject(storage ?? recordedStorage(pack.storageBackend), {
       bucketRole: 'transfer',
-      objectKey: candidate.objectKey,
-      expectedSha256: candidate.sha256,
+      objectKey: pack.objectKey,
+      expectedSha256: pack.sha256,
     })
     await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(ttsBulkExportPackages)
+        .set({ objectPurgedAt: new Date() })
+        .where(
+          and(
+            eq(ttsBulkExportPackages.jobId, pack.jobId),
+            eq(ttsBulkExportPackages.number, pack.number),
+            isNull(ttsBulkExportPackages.objectPurgedAt),
+          ),
+        )
+        .returning({ jobId: ttsBulkExportPackages.jobId })
+      if (!updated) return
+      await appendAuditLog(
+        systemAuditActor,
+        {
+          action: 'tts_transfer_object.purged',
+          targetType: 'tts_export_job',
+          targetId: pack.jobId,
+          metadata: {
+            packageNumber: pack.number,
+            sha256: pack.sha256,
+            retentionCutoff: cutoff.toISOString(),
+          },
+        },
+        tx,
+      )
+      purged++
+    })
+  }
+  for (const { id } of imports) {
+    await db.transaction(async (tx) => {
+      const [candidate] = await tx
+        .select()
+        .from(ttsImportJobs)
+        .where(and(eq(ttsImportJobs.id, id), expiredImport))
+        .for('update')
+      if (!candidate) return
+      const provider = storage ?? recordedStorage(candidate.storageBackend)
+      if (candidate.uploadId) {
+        await abortImportTransfer(provider, {
+          objectKey: candidate.objectKey,
+          uploadId: candidate.uploadId,
+        })
+        await importTransferStorage(provider).delete(candidate.objectKey)
+      } else if (candidate.sha256) {
+        await deleteKnownObject(provider, {
+          bucketRole: 'transfer',
+          objectKey: candidate.objectKey,
+          expectedSha256: candidate.sha256,
+        })
+      }
       await tx
         .update(ttsImportJobs)
         .set({
@@ -193,8 +247,8 @@ async function cleanupTransferObjects(storage: ObjectStorageProvider | undefined
         },
         tx,
       )
+      purged += 1
     })
-    purged += 1
   }
   return purged
 }

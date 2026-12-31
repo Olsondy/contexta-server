@@ -341,6 +341,7 @@ export async function loadTtsDeliveryOverview(
   handle: DbHandle,
   storage?: ObjectStorageProvider,
   forRelease = false,
+  allKinds = false,
 ): Promise<Map<string, TtsDeliveryReadiness>> {
   const uniqueRevisionIds = [...new Set(revisionIds)]
   if (uniqueRevisionIds.length === 0) return new Map()
@@ -360,8 +361,8 @@ export async function loadTtsDeliveryOverview(
       .from(wordRevisions)
       .innerJoin(words, eq(words.id, wordRevisions.wordId))
       .where(inArray(wordRevisions.id, uniqueRevisionIds)),
-    britishPronunciationExpected(handle),
-    loadQuestionContextRevisions(uniqueRevisionIds, handle),
+    allKinds || britishPronunciationExpected(handle),
+    allKinds ? new Set<string>() : loadQuestionContextRevisions(uniqueRevisionIds, handle),
     handle.execute<{
       revision_id: string
       reading: { contextId: string; title: string; paragraphs: string[] } | null
@@ -408,7 +409,7 @@ export async function loadTtsDeliveryOverview(
         ? ttsSourceInputsFromTexts(
             expectedTtsCapability({
               british: includeBritish || (forRelease && boundBritish.has(revision.id)),
-              questionContext: questionContexts.has(revision.id),
+              questionContext: allKinds || questionContexts.has(revision.id),
             }),
             {
               lemma: revision.lemma,

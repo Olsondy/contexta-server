@@ -11,22 +11,16 @@ import {
   replaceWordbookAudio,
   type TtsBatchResult,
 } from '@/modules/content/tts/batch-service'
-import { createTtsBulkExportJob } from '@/modules/content/tts/export-service'
+import { summarizeAudioPackageExport } from '@/modules/content/tts/export-service'
 import {
   completeTtsImportUpload,
   prepareTtsImportUpload,
+  signTtsImportPart,
 } from '@/modules/content/tts/import-service'
 import { createManualTtsJob, retryFailedTtsJobs } from '@/modules/content/tts/service'
 
-export type TtsBulkExportActionState = ContentActionState
-
 function formStringArray(formData: FormData, key: string): string[] {
   return formData.getAll(key).filter((value): value is string => typeof value === 'string')
-}
-
-function optionalFormString(formData: FormData, key: string): string | undefined {
-  const value = formData.get(key)
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
 // An unset accent does not create audio items.
@@ -178,28 +172,11 @@ export async function retryFailedTtsJobsAction(
   }
 }
 
-export async function createTtsBulkExportJobAction(
-  _previousState: TtsBulkExportActionState,
-  formData: FormData,
-): Promise<TtsBulkExportActionState> {
+export async function summarizeAudioPackageExportAction(scope: unknown) {
   try {
-    const result = await createTtsBulkExportJob(
-      {
-        kind: 'word_filter',
-        query: optionalFormString(formData, 'bulkExportQuery'),
-        purposeId: optionalFormString(formData, 'bulkExportPurposeId'),
-        themeId: optionalFormString(formData, 'bulkExportThemeId'),
-        archived: optionalFormString(formData, 'bulkExportArchived') ?? 'active',
-      },
-      await actor(),
-    )
-    revalidatePath('/dashboard/words')
-    return {
-      success: '已提交当前筛选结果的 TTS 批量导出任务',
-      jobId: result.jobId,
-    }
+    return { ok: true as const, overview: await summarizeAudioPackageExport(scope, await actor()) }
   } catch (error) {
-    return actionError(error)
+    return { ok: false as const, error: actionError(error).error ?? '无法统计待配音文本。' }
   }
 }
 
@@ -207,22 +184,29 @@ export type TtsImportUploadActionResult =
   | {
       ok: true
       importJobId: string
-      uploadUrl: string
-      expiresAt: string
-      headers: Record<string, string>
+      uploaded: number[] | null
     }
   | { ok: false; error: string }
 
 export async function prepareTtsImportUploadAction(input: {
   fileName: string
   byteSize: number
-  sha256: string
+  fingerprint: string
 }): Promise<TtsImportUploadActionResult> {
   try {
     const prepared = await prepareTtsImportUpload(input, await actor())
-    return { ok: true, ...prepared, expiresAt: prepared.expiresAt.toISOString() }
+    return { ok: true, ...prepared }
   } catch (error) {
     return { ok: false, error: actionError(error).error ?? '无法准备音频导入' }
+  }
+}
+
+export async function signTtsImportPartAction(importJobId: string, part: number) {
+  try {
+    const access = await signTtsImportPart(importJobId, part, await actor())
+    return { ok: true as const, url: access.url }
+  } catch (error) {
+    return { ok: false as const, error: actionError(error).error ?? '无法上传分块' }
   }
 }
 

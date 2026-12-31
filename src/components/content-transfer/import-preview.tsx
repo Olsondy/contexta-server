@@ -267,7 +267,9 @@ export function ImportPreview({
                 <TableBody>
                   {words.slice((page - 1) * 30, page * 30).map((word) => (
                     <TableRow key={word.id}>
-                      <TableCell className="font-medium">{word.lemma}</TableCell>
+                      <TableCell className="ctxa-type-word font-medium" lang="en">
+                        {word.lemma}
+                      </TableCell>
                       <TableCell className="whitespace-normal">
                         {[
                           word.outcome && outcomes[word.outcome],

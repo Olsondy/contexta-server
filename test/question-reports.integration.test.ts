@@ -459,7 +459,8 @@ describe('admin report service, content filters and overview counts', () => {
   })
 
   it('counts open reports per line and filters content management by reports and grade', async () => {
-    const { listWords } = await import('@/modules/content/service')
+    const { listWordAudioPackageScope, listWords } = await import('@/modules/content/service')
+    const { db } = await import('@/db/client')
     const openTotal = await sql`
       select count(*)::int as total from content_question_reports where status = 'open'
     `
@@ -475,6 +476,25 @@ describe('admin report service, content filters and overview counts', () => {
     expect(await ids('A')).toEqual([lineWords.stale])
     // The report fixture's Revision has no quality report either.
     expect((await ids('unrated')).sort()).toEqual([lineWords.unrated, fixture.wordId].sort())
+
+    for (const filters of [
+      { openReports: true },
+      { qualityGrade: 'low' as const },
+      { qualityGrade: 'A' as const },
+      { qualityGrade: 'unrated' as const },
+      { openReports: true, qualityGrade: 'unrated' as const },
+    ]) {
+      const list = await listWords(filters, admin())
+      const exportScope = await listWordAudioPackageScope(filters, db)
+      expect(exportScope.words).toBe(list.total)
+      expect(new Set(exportScope.revisions.map(({ id }) => id))).toEqual(
+        new Set(
+          list.items.flatMap(({ purposes }) =>
+            purposes.filter(({ hasContent }) => hasContent).map(({ revisionId }) => revisionId),
+          ),
+        ),
+      )
+    }
     await sql`update words set archived_at = now() where id = ${lineWords.low}`
     expect(await ids('low')).toEqual([])
     await sql`update words set archived_at = null where id = ${lineWords.low}`

@@ -16,7 +16,7 @@ import { processNextTtsImportJob } from '@/modules/content/tts/import-processor'
 import { processNextTtsJob } from '@/modules/content/tts/processor'
 import { processNextTtsVoicePreparation } from '@/modules/content/tts/voice-preparation'
 import { getPurchaseService } from '@/modules/purchases/production'
-import { runWorkerLoop } from '@/worker/run-loop'
+import { createWorkerProcessorCycle, runWorkerLoop } from '@/worker/run-loop'
 import { createWorkerShutdown, workerShutdownReason } from '@/worker/shutdown'
 
 const serverEnv = getServerEnvironment()
@@ -55,118 +55,114 @@ async function runWorker() {
     Array.from({ length: workerEnv.WORKER_CONCURRENCY }, (_, index) =>
       (() => {
         const workerId = `${workerEnv.WORKER_ID}:${instanceId}:${index + 1}`
-        let nextProcessor = index % 7
+        const importSignal = AbortSignal.any([shutdown.intakeSignal, shutdown.executionSignal])
+        const processors = [
+          async () => {
+            const result = await processNextContentGenerationJob({
+              workerId,
+              provider,
+              shutdownSignal: shutdown.executionSignal,
+              // A claimed Run turns its queued Batch into an executing one.
+              onClaimed: async (runId) => {
+                activeRuns.add(runId)
+                await refreshGenerationBatchForRun(runId).catch((error: unknown) =>
+                  workerLogger.warn(
+                    { workerId, runId, err: error },
+                    'Generation batch refresh failed',
+                  ),
+                )
+              },
+            })
+            if (result.status !== 'idle') {
+              activeRuns.delete(result.runId)
+              await refreshGenerationBatchForRun(result.runId)
+            }
+            if (result.status === 'succeeded') {
+              // A failed checkpoint leaves the run as it is; the group's next one checks again.
+              await runRepetitionCheckpoint(result.runId)
+                .then((outcome) => {
+                  if (outcome.status === 'stopped') {
+                    workerLogger.warn(
+                      {
+                        workerId,
+                        runId: result.runId,
+                        checkpoint: outcome.checkpoint,
+                        repetition: outcome.stop,
+                        cancelledRunCount: outcome.cancelledRunIds.length,
+                      },
+                      'Repetition checkpoint stopped queued runs',
+                    )
+                  }
+                })
+                .catch((error: unknown) =>
+                  workerLogger.warn(
+                    { workerId, runId: result.runId, err: error },
+                    'Repetition checkpoint failed',
+                  ),
+                )
+            }
+            if (result.status === 'succeeded' || result.status === 'failed') {
+              await runOutputCheckpoint(result.runId)
+                .then((outcome) => {
+                  if (outcome.status === 'stopped') {
+                    workerLogger.warn(
+                      {
+                        workerId,
+                        runId: result.runId,
+                        output: outcome.stop,
+                        cancelledRunCount: outcome.cancelledRunIds.length,
+                      },
+                      'Output checkpoint stopped queued runs',
+                    )
+                  }
+                })
+                .catch((error: unknown) =>
+                  workerLogger.warn(
+                    { workerId, runId: result.runId, err: error },
+                    'Output checkpoint failed',
+                  ),
+                )
+            }
+            return result
+          },
+          () => processNextTtsJob({ workerId, signal: shutdown.executionSignal }),
+          () => processNextTtsBulkExportJob({ workerId }),
+          () => processNextTtsImportJob({ workerId, signal: importSignal }),
+          () => processNextTtsVoicePreparation({ signal: shutdown.executionSignal }),
+          () => backfillContentQuality(),
+          () => getPurchaseService().processNext(workerId, shutdown.executionSignal),
+        ]
+        const processorNames = [
+          'content-generation',
+          'tts',
+          'tts-bulk-export',
+          'tts-import',
+          'tts-voice-preparation',
+          'content-quality-backfill',
+          'virtual-payment-reconciliation',
+        ]
+        const processOnce = createWorkerProcessorCycle(
+          processors,
+          shutdown.intakeSignal,
+          index,
+          (processorIndex, result) => {
+            const processor = processorNames[processorIndex]
+            // These two log their own outcome, with the reason when a job fails or retries.
+            if (processor !== 'content-generation' && processor !== 'tts') {
+              const level =
+                result.status === 'failed'
+                  ? 'error'
+                  : result.status === 'rescheduled'
+                    ? 'warn'
+                    : 'info'
+              workerLogger[level]({ workerId, processor, ...result }, 'Worker job processed')
+            }
+          },
+        )
         return runWorkerLoop({
           pollIntervalMs: workerEnv.WORKER_POLL_INTERVAL_MS,
           signal: shutdown.intakeSignal,
-          processOnce: async () => {
-            const processors = [
-              async () => {
-                const result = await processNextContentGenerationJob({
-                  workerId,
-                  provider,
-                  shutdownSignal: shutdown.executionSignal,
-                  // A claimed Run turns its queued Batch into an executing one.
-                  onClaimed: async (runId) => {
-                    activeRuns.add(runId)
-                    await refreshGenerationBatchForRun(runId).catch((error: unknown) =>
-                      workerLogger.warn(
-                        { workerId, runId, err: error },
-                        'Generation batch refresh failed',
-                      ),
-                    )
-                  },
-                })
-                if (result.status !== 'idle') {
-                  activeRuns.delete(result.runId)
-                  await refreshGenerationBatchForRun(result.runId)
-                }
-                if (result.status === 'succeeded') {
-                  // A failed checkpoint leaves the run as it is; the group's next one checks again.
-                  await runRepetitionCheckpoint(result.runId)
-                    .then((outcome) => {
-                      if (outcome.status === 'stopped') {
-                        workerLogger.warn(
-                          {
-                            workerId,
-                            runId: result.runId,
-                            checkpoint: outcome.checkpoint,
-                            repetition: outcome.stop,
-                            cancelledRunCount: outcome.cancelledRunIds.length,
-                          },
-                          'Repetition checkpoint stopped queued runs',
-                        )
-                      }
-                    })
-                    .catch((error: unknown) =>
-                      workerLogger.warn(
-                        { workerId, runId: result.runId, err: error },
-                        'Repetition checkpoint failed',
-                      ),
-                    )
-                }
-                if (result.status === 'succeeded' || result.status === 'failed') {
-                  await runOutputCheckpoint(result.runId)
-                    .then((outcome) => {
-                      if (outcome.status === 'stopped') {
-                        workerLogger.warn(
-                          {
-                            workerId,
-                            runId: result.runId,
-                            output: outcome.stop,
-                            cancelledRunCount: outcome.cancelledRunIds.length,
-                          },
-                          'Output checkpoint stopped queued runs',
-                        )
-                      }
-                    })
-                    .catch((error: unknown) =>
-                      workerLogger.warn(
-                        { workerId, runId: result.runId, err: error },
-                        'Output checkpoint failed',
-                      ),
-                    )
-                }
-                return result
-              },
-              () => processNextTtsJob({ workerId, signal: shutdown.executionSignal }),
-              () => processNextTtsBulkExportJob({ workerId }),
-              () => processNextTtsImportJob({ workerId }),
-              () => processNextTtsVoicePreparation({ signal: shutdown.executionSignal }),
-              () => backfillContentQuality(),
-              () => getPurchaseService().processNext(workerId, shutdown.executionSignal),
-            ]
-            const processorNames = [
-              'content-generation',
-              'tts',
-              'tts-bulk-export',
-              'tts-import',
-              'tts-voice-preparation',
-              'content-quality-backfill',
-              'virtual-payment-reconciliation',
-            ]
-            for (let offset = 0; offset < processors.length; offset += 1) {
-              if (shutdown.intakeSignal.aborted) return { status: 'idle' }
-              const processorIndex = (nextProcessor + offset) % processors.length
-              const result = await processors[processorIndex]?.()
-              if (result && result.status !== 'idle') {
-                const processor = processorNames[processorIndex] ?? ''
-                // These two log their own outcome, with the reason when a job fails or retries.
-                if (processor !== 'content-generation' && processor !== 'tts') {
-                  const level =
-                    result.status === 'failed'
-                      ? 'error'
-                      : result.status === 'rescheduled'
-                        ? 'warn'
-                        : 'info'
-                  workerLogger[level]({ workerId, processor, ...result }, 'Worker job processed')
-                }
-                nextProcessor = (processorIndex + 1) % processors.length
-                return result
-              }
-            }
-            return { status: 'idle' }
-          },
+          processOnce,
         }).catch((error: unknown) => {
           shutdown.request('Worker loop failed')
           throw error

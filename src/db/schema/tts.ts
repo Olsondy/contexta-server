@@ -14,6 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import type { RecipeTtsCapability } from '@/modules/content/generation/tts-capabilities'
+import type { AudioPackageScopeSnapshot } from '@/modules/content/tts/audio-package-scope'
 import type { TtsExecutionSnapshot } from '@/modules/content/tts/contracts'
 import type { TtsBulkExportScope } from '@/modules/content/tts/export-contracts'
 import { adminUsers } from './auth'
@@ -255,7 +256,9 @@ export const ttsBulkExportJobs = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
     schemaVersion: text('schema_version').notNull().default('tts-export-package.v4'),
     status: jobStatus('status').notNull().default('pending'),
-    scopeSnapshot: jsonb('scope_snapshot').$type<TtsBulkExportScope>().notNull(),
+    scopeSnapshot: jsonb('scope_snapshot')
+      .$type<TtsBulkExportScope | AudioPackageScopeSnapshot>()
+      .notNull(),
     revisionCount: integer('revision_count').notNull().default(0),
     itemCount: integer('item_count').notNull().default(0),
     requestedByAdminUserId: text('requested_by_admin_user_id')
@@ -294,6 +297,35 @@ export const ttsBulkExportJobs = pgTable(
     check(
       'tts_bulk_export_jobs_storage_facts_complete',
       sql`(${table.storageBackend} is null and ${table.bucketRole} is null and ${table.objectKey} is null and ${table.sha256} is null and ${table.mimeType} is null and ${table.byteSize} is null) or (${table.storageBackend} is not null and ${table.bucketRole} = 'transfer' and ${table.objectKey} is not null and ${table.sha256} ~ '^[a-f0-9]{64}$' and ${table.mimeType} = 'application/zip' and ${table.byteSize} > 0)`,
+    ),
+  ],
+)
+
+export const ttsBulkExportPackages = pgTable(
+  'tts_bulk_export_packages',
+  {
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => ttsBulkExportJobs.id),
+    number: integer('number').notNull(),
+    storageBackend: text('storage_backend').notNull(),
+    objectKey: text('object_key').notNull(),
+    sha256: text('sha256').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    revisionCount: integer('revision_count').notNull(),
+    itemCount: integer('item_count').notNull(),
+    objectPurgedAt: timestamp('object_purged_at', { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.jobId, table.number] }),
+    uniqueIndex('tts_bulk_export_packages_storage_object_idx').on(
+      table.storageBackend,
+      table.objectKey,
+    ),
+    check('tts_bulk_export_packages_sha256_shape', sql`${table.sha256} ~ '^[a-f0-9]{64}$'`),
+    check(
+      'tts_bulk_export_packages_counts',
+      sql`${table.number} > 0 and ${table.byteSize} > 0 and ${table.revisionCount} > 0 and ${table.itemCount} between 1 and 10000`,
     ),
   ],
 )
@@ -362,7 +394,10 @@ export const ttsImportJobs = pgTable(
     storageBackend: text('storage_backend').notNull(),
     bucketRole: text('bucket_role').notNull().default('transfer'),
     objectKey: text('object_key').notNull(),
-    sha256: text('sha256').notNull(),
+    sha256: text('sha256'),
+    uploadId: text('upload_id'),
+    uploadFingerprint: text('upload_fingerprint'),
+    receivedBytes: integer('received_bytes').notNull().default(0),
     mimeType: text('mime_type').notNull().default('application/zip'),
     byteSize: integer('byte_size').notNull(),
     requestedByAdminUserId: text('requested_by_admin_user_id')
@@ -390,8 +425,21 @@ export const ttsImportJobs = pgTable(
     index('tts_import_jobs_claim_idx').on(table.status, table.availableAt),
     check('tts_import_jobs_bucket_role', sql`${table.bucketRole} = 'transfer'`),
     check('tts_import_jobs_sha256_shape', sql`${table.sha256} ~ '^[a-f0-9]{64}$'`),
+    index('tts_import_jobs_resume_idx')
+      .on(table.requestedByAdminUserId, table.uploadFingerprint, table.byteSize)
+      .where(
+        sql`${table.status} = 'pending' and ${table.uploadCompletedAt} is null and ${table.objectPurgedAt} is null`,
+      ),
+    check(
+      'tts_import_jobs_multipart_facts',
+      sql`(${table.uploadId} is null and ${table.uploadFingerprint} is null and ${table.sha256} is not null) or (${table.uploadId} is not null and coalesce(${table.uploadFingerprint} ~ '^[a-f0-9]{64}$', false))`,
+    ),
+    check(
+      'tts_import_jobs_received_bytes',
+      sql`${table.receivedBytes} between 0 and ${table.byteSize}`,
+    ),
     check('tts_import_jobs_mime_type', sql`${table.mimeType} = 'application/zip'`),
-    check('tts_import_jobs_byte_size', sql`${table.byteSize} between 1 and 67108864`),
+    check('tts_import_jobs_byte_size', sql`${table.byteSize} between 1 and 2000000000`),
     check('tts_import_jobs_attempts_nonnegative', sql`${table.attempts} >= 0`),
     check('tts_import_jobs_max_attempts_positive', sql`${table.maxAttempts} > 0`),
     check(

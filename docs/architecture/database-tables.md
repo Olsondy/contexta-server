@@ -138,7 +138,7 @@ Schema：[generation-governance.ts](../../src/db/schema/generation-governance.ts
 | `generation_provider_versions` | LLM 供应商连接、加密凭证与能力版本 | 被模型版本、价格、连接检查与调用记录引用 |
 | `generation_routing_policy_versions` | 保留的模型路由策略版本；当前会话与 Run 显式冻结模型选择 | → `generation_model_versions`、`generation_prompt_bundle_versions`、`generation_provider_versions` |
 
-## 语音服务与音频（16 张）
+## 语音服务与音频（17 张）
 
 Schema：[tts.ts](../../src/db/schema/tts.ts)、[tts-governance.ts](../../src/db/schema/tts-governance.ts)。
 
@@ -149,11 +149,12 @@ Schema：[tts.ts](../../src/db/schema/tts.ts)、[tts-governance.ts](../../src/db
 | `word_pronunciation_bindings` | 基础词条每个口音、每种读音的当前发音与历次绑定，记录音标、读音键、源 lemma 哈希和唯一来源 | → `words`、`audio_assets`、`tts_job_items`、`tts_import_items` 或 `revision_audio_bindings` |
 | `revision_audio_bindings` | 词卡阅读、题目语境的版本绑定及历史，也保留历史版本发音绑定 | → `audio_assets`、`tts_import_items`、`tts_job_items`、`word_revisions` |
 | `tts_bulk_export_items` | 批量导出包内的文本、发音音标、音频槽位与文件清单 | → `tts_bulk_export_jobs`、`word_revisions` |
-| `tts_bulk_export_jobs` | 按筛选范围后台生成音频交换包的任务 | 被 `tts_bulk_export_items` 引用 |
+| `tts_bulk_export_packages` | 批量导出分包的私有对象、SHA-256、条目数量及清理状态 | → `tts_bulk_export_jobs` |
+| `tts_bulk_export_jobs` | 冻结所选范围和音频种类，跟踪后台生成待配音文本的任务。旧任务的单包文件仍可下载 | 被 `tts_bulk_export_items`、`tts_bulk_export_packages` 引用 |
 | `tts_connection_checks` | 语音供应商连接检查结果 | → `tts_provider_versions` |
 | `tts_default_voices` | 历史默认音色，供 ADR 0118 参数迁移使用 | 按 Code 指向 `tts_provider_versions`、`tts_voice_versions`（无外键） |
 | `tts_import_items` | 导入包中每个音频文件的处理结果，发音条目记录目标音标和读音键 | → `audio_assets`、`tts_import_jobs`、`words`、`word_revisions` |
-| `tts_import_jobs` | 外部音频包的导入任务及文件信息 | 被 `tts_import_items` 引用 |
+| `tts_import_jobs` | 配音包上传和导入进度，整包 SHA-256 由 Worker 核验后保存。词本迁移也用此表记录音频绑定来源 | 被 `tts_import_items` 引用 |
 | `tts_job_items` | 音频任务的执行明细，发音指向词条、口音和读音键并冻结音标，阅读和语境指向内容版本，新任务冻结到音色版本 | → `audio_assets`、`tts_jobs`、`words`、`word_revisions`、`tts_voice_versions` |
 | `tts_job_batches` | 一次批量音频操作（词本整本替换、成员或词条批量补全／替换）的来源、模式与音频种类；拆分出的任务及其重试都归属该批次 | → `admin_users`、`wordbooks`；被 `tts_jobs` 引用 |
 | `tts_jobs` | 可执行音频任务的当次服务快照，或内容已成功但音频条件不满足的失败；保留来源内容版本、所属批量操作、执行及人工重试关系，旧无版本记录仅作兼容 | → `generation_runs`、`tts_job_batches`、`word_revisions`、自身 |

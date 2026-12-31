@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, RefObject } from 'react'
 import { SheetActions } from '@/components/sheet-layout'
 import {
   Sheet,
@@ -16,21 +16,30 @@ export function WordDetailSheet({
   title,
   description,
   trigger,
+  open,
+  onOpenChange,
+  finalFocus,
   children,
   scrollBody = true,
   footer,
 }: {
   title: string
   description?: string
-  trigger: ReactElement
+  trigger?: ReactElement
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  finalFocus?: RefObject<HTMLButtonElement | null>
   children: ReactNode
   scrollBody?: boolean
   footer?: ReactNode
 }) {
   return (
-    <Sheet>
-      <SheetTrigger render={trigger} />
-      <SheetContent className="min-h-0 overflow-hidden data-[side=right]:w-full sm:max-w-2xl">
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      {trigger ? <SheetTrigger render={trigger} /> : null}
+      <SheetContent
+        finalFocus={finalFocus}
+        className="min-h-0 overflow-hidden data-[side=right]:w-full sm:max-w-2xl"
+      >
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
           {description ? <SheetDescription>{description}</SheetDescription> : null}

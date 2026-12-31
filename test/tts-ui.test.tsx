@@ -6,7 +6,7 @@ import { GenerationTaskCenter } from '@/components/agent/generation-task-center'
 import { RevisionTtsPanel } from '@/components/revision-tts-panel'
 import { TtsTaskAttempts } from '@/components/tts-execution-history'
 import { TtsJobItemList, TtsJobList } from '@/components/tts-job-list'
-import { WordLibraryTable } from '@/components/word-library-table'
+import { WordLibraryActions, WordLibraryTable } from '@/components/word-library-table'
 import { taskCenterQuerySchema } from '@/modules/content/generation/task-center-presentation'
 import type {
   RevisionTtsState,
@@ -35,7 +35,7 @@ vi.mock('@/app/dashboard/actions/tts', () => ({
   createManualTtsForRevisionAction: vi.fn(),
   createManualTtsJobAction: vi.fn(),
   createBulkTtsJobsAction: vi.fn(),
-  createTtsBulkExportJobAction: vi.fn(),
+  summarizeAudioPackageExportAction: vi.fn(),
   prepareTtsImportUploadAction: vi.fn(),
 }))
 
@@ -616,11 +616,13 @@ describe('TTS content workflow UI', () => {
         failedCount: 0,
         lastError: null,
         uploadCompletedAt: new Date('2026-09-15T00:00:00.000Z'),
+        byteSize: 73,
+        receivedBytes: 73,
         createdAt: new Date('2026-09-15T00:00:00.000Z'),
       },
     ],
     bulkExportScope: { kind: 'word_filter', archived: 'active' },
-    selectedExportLimit: 100,
+    filteredHasContent: true,
     canDirectUploadTts: true,
     toolbar: createElement('form', { 'aria-label': '筛选词条' }),
     toolbarActions: createElement('button', { type: 'button' }, '新建词条'),
@@ -639,23 +641,48 @@ describe('TTS content workflow UI', () => {
     const html = renderToStaticMarkup(createElement(WordLibraryTable, wordLibraryProps(true)))
     expect(html).toContain('生成概况')
     expect(html).toContain('需处理')
-    expect(html).toContain('音频文件')
-    expect(html).toContain('记录')
+    expect(html).toContain('音频')
     const actions = html.indexOf('data-slot="word-library-actions"')
     const conditions = html.indexOf('data-test="applied-word-conditions"')
     expect(actions).toBeGreaterThan(html.indexOf('aria-label="筛选词条"'))
-    for (const label of ['新建词条', '音频文件', '导入导出记录']) {
+    for (const label of ['新建词条', '音频']) {
       expect(html.indexOf(label)).toBeGreaterThan(actions)
       expect(html.indexOf(label)).toBeLessThan(conditions)
     }
-    expect(html.indexOf('音频文件')).toBeLessThan(html.indexOf('导入导出记录'))
-    expect(html.indexOf('导入导出记录')).toBeLessThan(html.indexOf('新建词条'))
+    expect(html.indexOf('音频')).toBeLessThan(html.indexOf('新建词条'))
     expect(html).not.toContain('选择 TTS Provider')
     expect(html).not.toContain('生成音频（0）')
     expect(html).not.toContain('导出已选（0）')
     expect(html).not.toContain('已选 0 个词条')
     expect(html).toContain('/dashboard/words/word-id')
     expect(html).not.toContain('>查看内容<')
+  })
+
+  it('puts the audio menu between joining a wordbook and the primary review action', () => {
+    const html = renderToStaticMarkup(
+      createElement(WordLibraryActions, {
+        count: 12,
+        clear: () => {},
+        join: createElement('button', { type: 'button' }, '加入词本（12）'),
+        audio: createElement('button', { type: 'button' }, '音频'),
+        review: createElement('button', { type: 'button' }, '提交审核（8）'),
+        idle: createElement('button', { type: 'button' }, '新建词条'),
+      }),
+    )
+    const order = ['已选 12 个词条', '清空选择', '加入词本（12）', '>音频<', '提交审核（8）'].map(
+      (label) => html.indexOf(label),
+    )
+    expect(order.every((position) => position >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(html).not.toContain('新建词条')
+  })
+
+  it('omits the audio menu when the operator lacks permission', () => {
+    const html = renderToStaticMarkup(
+      createElement(WordLibraryTable, { ...wordLibraryProps(true), canGenerateTts: false }),
+    )
+    expect(html).not.toContain('aria-label="音频"')
+    expect(html).not.toContain('选择 ZIP 配音包')
   })
 })
 

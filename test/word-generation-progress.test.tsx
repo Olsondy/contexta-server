@@ -27,7 +27,7 @@ vi.mock('@/app/dashboard/actions/content', () => ({
 vi.mock('@/app/dashboard/actions/tts', () => ({
   createManualTtsJobAction: vi.fn(),
   createBulkTtsJobsAction: vi.fn(),
-  createTtsBulkExportJobAction: vi.fn(),
+  summarizeAudioPackageExportAction: vi.fn(),
   completeTtsImportUploadAction: vi.fn(),
   prepareTtsImportUploadAction: vi.fn(),
 }))
@@ -67,7 +67,7 @@ function props(purposeSelected: boolean): ComponentProps<typeof WordLibraryTable
     ttsBulkExports: [],
     ttsImports: [],
     bulkExportScope: { kind: 'word_filter', archived: 'active' },
-    selectedExportLimit: 100,
+    filteredHasContent: true,
     canDirectUploadTts: false,
     purposeSelected,
     canSubmitReview: false,

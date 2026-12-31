@@ -1,6 +1,7 @@
 import { getServerEnvironment } from '@/config/env'
 import {
   getObjectStorageProvider,
+  isLocalTransferPart,
   isObjectStorageMimeType,
   type LocalObjectStorageAccess,
   type ObjectStorageBucketRole,
@@ -45,11 +46,22 @@ async function accessFromRequest(
   const signature = url.searchParams.get('signature') ?? ''
   const selectedMimeType = mimeType(url.searchParams.get('mimeType'))
   const sha256 = url.searchParams.get('sha256') ?? undefined
+  const uploadId = url.searchParams.get('uploadId')
+  const multipart =
+    uploadId === null
+      ? undefined
+      : {
+          uploadId,
+          part: Number(url.searchParams.get('part')),
+          size: Number(url.searchParams.get('size')),
+        }
   if (
     !role ||
     objectKey.length === 0 ||
     !Number.isSafeInteger(expiresAtSeconds) ||
-    (operation === 'PUT' && (!selectedMimeType || !sha256))
+    (multipart
+      ? operation !== 'PUT' || role !== 'transfer' || !isLocalTransferPart(multipart)
+      : operation === 'PUT' && (!selectedMimeType || !sha256))
   ) {
     return null
   }
@@ -60,6 +72,7 @@ async function accessFromRequest(
     expiresAtSeconds,
     ...(selectedMimeType ? { mimeType: selectedMimeType } : {}),
     ...(sha256 ? { sha256 } : {}),
+    ...(multipart ? { multipart } : {}),
   }
   return verifyLocalObjectStorageAccess({
     access,
@@ -134,6 +147,23 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
 
 export async function PUT(request: Request, context: RouteContext): Promise<Response> {
   const access = await accessFromRequest(request, context, 'PUT')
+  if (access?.multipart) {
+    const { uploadId, part, size } = access.multipart
+    if (!request.body) return errorResponse(400, '没有收到上传分块。')
+    try {
+      const storage = getObjectStorageProvider('local')
+      const putPart = storage.multipartTransfer?.putPart
+      if (!putPart) return errorResponse(503, '本地存储暂时无法接收分块。')
+      await putPart({ objectKey: access.objectKey, uploadId }, part, size, request.body)
+      return new Response(null, { status: 204 })
+    } catch (error) {
+      if (error instanceof ObjectStorageError) {
+        if (error.category === 'invalid_request') return errorResponse(400, '上传分块大小不符。')
+        if (error.category === 'not_found') return errorResponse(404, '上传已结束或过期。')
+      }
+      return errorResponse(503, '本地分块写入失败。')
+    }
+  }
   if (!access?.mimeType || !access.sha256) {
     return errorResponse(403, '本地对象上传凭证无效或已过期。')
   }

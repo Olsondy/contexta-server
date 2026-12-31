@@ -16,10 +16,9 @@ export type TtsExportManifestVersion =
   | typeof ttsExportPackageSchemaVersion
   | typeof ttsWordExportPackageSchemaVersion
   | typeof legacyTtsExportPackageSchemaVersion
-export const TTS_SYNC_EXPORT_MAX_REVISIONS = 100
 export const TTS_BULK_EXPORT_MAX_REVISIONS = 10_000
 export const TTS_EXPORT_MANIFEST_MAX_ITEMS = 100_000
-export const TTS_EXPORT_MANIFEST_MAX_BYTES = 5 * 1_024 * 1_024
+export const TTS_EXPORT_MANIFEST_MAX_BYTES = 16 * 1_024 * 1_024
 
 export const ttsBulkExportScopeSchema = z.strictObject({
   kind: z.literal('word_filter'),
@@ -268,6 +267,8 @@ export function parseTtsExportManifestJson(json: string): TtsExportManifestRow[]
 
 const fixedZipTimestamp = new Date('2000-01-01T00:00:00.000Z')
 
+export class TtsExportManifestLimitError extends Error {}
+
 export function buildTtsExportZip(
   rows: readonly TtsExportManifestRow[],
   secret: string,
@@ -276,7 +277,7 @@ export function buildTtsExportZip(
   const manifest = buildTtsExportManifestJson(rows, version)
   const manifestBytes = strToU8(manifest)
   if (manifestBytes.byteLength > TTS_EXPORT_MANIFEST_MAX_BYTES) {
-    throw new Error('TTS export manifest exceeds the package size limit')
+    throw new TtsExportManifestLimitError('待配音文本的清单超过大小上限')
   }
   return zipSync(
     {

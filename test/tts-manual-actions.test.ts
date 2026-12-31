@@ -20,7 +20,7 @@ vi.mock('@/modules/content/tts/batch-service', () => ({
   replaceWordbookAudio: vi.fn(),
 }))
 vi.mock('@/modules/content/tts/export-service', () => ({
-  createTtsBulkExportJob: mocks.bulkExport,
+  summarizeAudioPackageExport: mocks.bulkExport,
 }))
 vi.mock('@/modules/content/tts/import-service', () => ({
   prepareTtsImportUpload: vi.fn(),
@@ -31,9 +31,9 @@ import {
   createBulkTtsJobsAction,
   createManualTtsForRevisionAction,
   createManualTtsJobAction,
-  createTtsBulkExportJobAction,
   replaceTtsAudioAction,
   retryFailedTtsJobsAction,
+  summarizeAudioPackageExportAction,
 } from '@/app/dashboard/actions/tts'
 
 const revisionId = '11111111-1111-4111-8111-111111111111'
@@ -207,36 +207,21 @@ describe('bulk audio actions', () => {
   })
 })
 
-describe('bulk audio export action', () => {
-  const purposeId = '33333333-3333-4333-8333-333333333333'
-  const themeId = '44444444-4444-4444-8444-444444444444'
-
-  it('exports only the filtered purpose and theme', async () => {
-    mocks.bulkExport.mockResolvedValue({ jobId: 'export-job' })
-    const form = new FormData()
-    form.append('bulkExportQuery', 'data')
-    form.append('bulkExportArchived', 'active')
-    form.append('bulkExportPurposeId', purposeId)
-    form.append('bulkExportThemeId', themeId)
-    await createTtsBulkExportJobAction({}, form)
-    expect(mocks.bulkExport).toHaveBeenCalledWith(
-      { kind: 'word_filter', query: 'data', purposeId, themeId, archived: 'active' },
-      expect.objectContaining({ adminUserId: 'operator' }),
-    )
-  })
-
-  it('leaves purpose and theme open when the list is not filtered by them', async () => {
-    mocks.bulkExport.mockResolvedValue({ jobId: 'export-job' })
-    await createTtsBulkExportJobAction({}, new FormData())
-    expect(mocks.bulkExport).toHaveBeenCalledWith(
-      {
-        kind: 'word_filter',
-        query: undefined,
-        purposeId: undefined,
-        themeId: undefined,
-        archived: 'active',
-      },
-      expect.objectContaining({ adminUserId: 'operator' }),
-    )
-  })
+it('passes every filter to the authorized package overview without dropping fields', async () => {
+  const scope = {
+    kind: 'word_filter',
+    query: 'alpha, beta',
+    archived: 'all',
+    qualityGrade: 'A',
+    openReports: true,
+    createdFrom: '2026-09-15',
+  }
+  mocks.bulkExport.mockResolvedValue({ counts: {}, words: 2 })
+  await expect(summarizeAudioPackageExportAction(scope)).resolves.toMatchObject({ ok: true })
+  expect(mocks.authorize).toHaveBeenCalledWith({ content: ['update'] })
+  expect(mocks.bulkExport).toHaveBeenCalledWith(
+    scope,
+    expect.objectContaining({ adminUserId: 'operator' }),
+  )
+  expect(mocks.refresh).not.toHaveBeenCalled()
 })

@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import { db } from '@/db/client'
 import {
   audioAssets,
+  auditLogs,
   revisionAudioBindings,
   ttsImportItems,
   ttsImportJobs,
@@ -13,7 +15,7 @@ import {
   startJobLockRenewal,
   WORKER_LOST_EXHAUSTED_MESSAGE,
 } from '@/lib/job-lock-renewal'
-import { appendAuditLog, type DbTransaction } from '@/modules/audit/service'
+import { appendAuditLog, type DbTransaction, systemAuditActor } from '@/modules/audit/service'
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import type { RecipeTtsCapability } from '@/modules/content/generation/tts-capabilities'
 import { loadRevisionContentPackage } from '@/modules/content/revision-content-service'
@@ -25,7 +27,9 @@ import {
   sha256Bytes,
 } from '@/modules/object-storage'
 import { AudioMediaValidationError, validateAudioMedia } from './audio-validation'
+import { importTransferStorage, TtsImportChecksum, ttsImportArchive } from './import-archive'
 import { parseTtsImportPackage, TtsImportPackageError } from './import-contracts'
+import { audioPackageObjectFilter } from './import-service'
 import { extractTtsSourceInputs } from './source-inputs'
 import {
   appendWordPronunciation,
@@ -37,16 +41,26 @@ import {
   readingFacts,
 } from './word-pronunciation'
 
+const importSliceMs = 30_000
+const archiveVerifiedAction = 'tts_import.archive_verified'
+// A Worker slot keeps only its current checksum between slices. Completed verification is durable.
+const pausedChecksums = new Map<string, { jobId: string; checksum: TtsImportChecksum }>()
+
 type ClaimedImportJob = {
   id: string
   workerId: string
+  lockOwner: string
   attempt: number
   maxAttempts: number
   requestedByAdminUserId: string
   storageBackend: string
   objectKey: string
-  sha256: string
+  sha256: string | null
+  uploadId: string | null
+  uploadFingerprint: string | null
   byteSize: number
+  itemCount: number
+  archiveVerified: boolean
 }
 
 /** Settles abandoned jobs without attempts left: no claim can recover them. */
@@ -63,6 +77,7 @@ async function failExhaustedStaleImportJobs(tx: DbTransaction, now: Date) {
     })
     .where(
       and(
+        audioPackageObjectFilter,
         eq(ttsImportJobs.status, 'running'),
         lte(ttsImportJobs.lockedAt, new Date(now.getTime() - JOB_LOCK_STALE_MS)),
         sql`${ttsImportJobs.attempts} >= ${ttsImportJobs.maxAttempts}`,
@@ -90,7 +105,11 @@ async function failExhaustedStaleImportJobs(tx: DbTransaction, now: Date) {
     )
 }
 
-async function claimNextImportJob(workerId: string, now: Date): Promise<ClaimedImportJob | null> {
+async function claimNextImportJob(
+  workerId: string,
+  now: Date,
+  verifyingJobId?: string,
+): Promise<ClaimedImportJob | null> {
   return db.transaction(async (tx) => {
     await failExhaustedStaleImportJobs(tx, now)
     const [job] = await tx
@@ -98,6 +117,7 @@ async function claimNextImportJob(workerId: string, now: Date): Promise<ClaimedI
       .from(ttsImportJobs)
       .where(
         and(
+          audioPackageObjectFilter,
           sql`${ttsImportJobs.uploadCompletedAt} is not null`,
           or(
             and(eq(ttsImportJobs.status, 'pending'), lte(ttsImportJobs.availableAt, now)),
@@ -109,33 +129,57 @@ async function claimNextImportJob(workerId: string, now: Date): Promise<ClaimedI
           sql`${ttsImportJobs.attempts} < ${ttsImportJobs.maxAttempts}`,
         ),
       )
-      .orderBy(asc(ttsImportJobs.availableAt), asc(ttsImportJobs.createdAt))
+      .orderBy(
+        ...(verifyingJobId ? [sql`${ttsImportJobs.id} = ${verifyingJobId} desc`] : []),
+        asc(ttsImportJobs.availableAt),
+        asc(ttsImportJobs.createdAt),
+      )
       .limit(1)
       .for('update', { skipLocked: true })
     if (!job) return null
     const attempt = job.attempts + 1
+    const lockOwner = randomUUID()
+    const [verification] = job.sha256
+      ? await tx
+          .select({ id: auditLogs.id })
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.targetType, 'tts_import_job'),
+              eq(auditLogs.targetId, job.id),
+              eq(auditLogs.action, archiveVerifiedAction),
+              sql`${auditLogs.metadata}->>'sha256' = ${job.sha256}`,
+            ),
+          )
+          .limit(1)
+      : []
+
     await tx
       .update(ttsImportJobs)
       .set({
         status: 'running',
         attempts: attempt,
-        lockedBy: workerId,
+        lockedBy: lockOwner,
         lockedAt: now,
         startedAt: job.startedAt ?? now,
-        lastError: null,
         updatedAt: now,
       })
       .where(eq(ttsImportJobs.id, job.id))
     return {
       id: job.id,
       workerId,
+      lockOwner,
       attempt,
       maxAttempts: job.maxAttempts,
       requestedByAdminUserId: job.requestedByAdminUserId,
       storageBackend: job.storageBackend,
       objectKey: job.objectKey,
       sha256: job.sha256,
+      uploadId: job.uploadId,
+      uploadFingerprint: job.uploadFingerprint,
       byteSize: job.byteSize,
+      itemCount: job.itemCount,
+      archiveVerified: Boolean(verification),
     }
   })
 }
@@ -145,19 +189,32 @@ async function renewImportLock(claim: ClaimedImportJob): Promise<boolean> {
   const renewed = await db
     .update(ttsImportJobs)
     .set({ lockedAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(ttsImportJobs.id, claim.id),
-        eq(ttsImportJobs.status, 'running'),
-        eq(ttsImportJobs.lockedBy, claim.workerId),
-        eq(ttsImportJobs.attempts, claim.attempt),
-      ),
-    )
+    .where(claimFilter(claim))
     .returning({ id: ttsImportJobs.id })
   return renewed.length === 1
 }
 
-type ManifestRow = ReturnType<typeof parseTtsImportPackage>['manifestRows'][number]
+function claimFilter(claim: ClaimedImportJob) {
+  return and(
+    eq(ttsImportJobs.id, claim.id),
+    eq(ttsImportJobs.status, 'running'),
+    eq(ttsImportJobs.lockedBy, claim.lockOwner),
+    eq(ttsImportJobs.attempts, claim.attempt),
+  )
+}
+
+class ImportClaimLost extends Error {}
+
+async function lockClaim(tx: DbTransaction, claim: ClaimedImportJob) {
+  const [owned] = await tx
+    .select({ id: ttsImportJobs.id })
+    .from(ttsImportJobs)
+    .where(claimFilter(claim))
+    .for('update')
+  if (!owned) throw new ImportClaimLost('配音包导入任务租约已失效')
+}
+
+type ManifestRow = Awaited<ReturnType<typeof parseTtsImportPackage>>['audioRows'][number]
 
 async function loadCandidate(
   tx: DbTransaction,
@@ -266,9 +323,9 @@ function itemFailure(error: unknown): {
   return { outcome: 'failed', code: 'ITEM_PROCESSING_FAILED', message: '音频项目处理失败' }
 }
 
-async function markItemFailed(itemId: string, error: unknown): Promise<void> {
+async function markItemFailed(tx: DbTransaction, itemId: string, error: unknown): Promise<void> {
   const failure = itemFailure(error)
-  await db
+  await tx
     .update(ttsImportItems)
     .set({
       status: 'failed',
@@ -289,19 +346,7 @@ async function bindImportedAudio(input: {
   durationMs: number
 }): Promise<{ audioAssetId: string; storedObjectReferenced: boolean }> {
   return db.transaction(async (tx) => {
-    const [owned] = await tx
-      .select({ id: ttsImportJobs.id })
-      .from(ttsImportJobs)
-      .where(
-        and(
-          eq(ttsImportJobs.id, input.claim.id),
-          eq(ttsImportJobs.status, 'running'),
-          eq(ttsImportJobs.lockedBy, input.claim.workerId),
-          eq(ttsImportJobs.attempts, input.claim.attempt),
-        ),
-      )
-      .for('update')
-    if (!owned) throw new Error('TTS 导入任务租约已经失效')
+    await lockClaim(tx, input.claim)
     const candidate = await loadCandidate(tx, input.row, input.frozenReading, true)
     const wordBinding = candidate.wordId
       ? (await loadCurrentPronunciations([candidate.wordId], tx)).find(
@@ -465,21 +510,59 @@ async function finishPackageFailure(input: {
       lockedBy: null,
       updatedAt: now,
     })
-    .where(
-      and(
-        eq(ttsImportJobs.id, input.claim.id),
-        eq(ttsImportJobs.lockedBy, input.claim.workerId),
-        eq(ttsImportJobs.attempts, input.claim.attempt),
-      ),
-    )
+    .where(claimFilter(input.claim))
   return retry ? 'pending' : 'failed'
+}
+
+async function yieldImportJob(claim: ClaimedImportJob) {
+  const now = new Date()
+  // Acquiring a lease reserves an attempt for crash recovery. A planned yield refunds it.
+  const [released] = await db
+    .update(ttsImportJobs)
+    .set({
+      status: 'pending',
+      attempts: claim.attempt - 1,
+      availableAt: now,
+      lockedAt: null,
+      lockedBy: null,
+      updatedAt: now,
+    })
+    .where(claimFilter(claim))
+    .returning({ id: ttsImportJobs.id })
+  if (!released) throw new ImportClaimLost('配音包导入任务租约已失效')
+  return { status: 'yielded' as const, ttsImportJobId: claim.id }
+}
+
+async function recordArchiveVerification(claim: ClaimedImportJob, sha256: string) {
+  await db.transaction(async (tx) => {
+    await lockClaim(tx, claim)
+    await tx.update(ttsImportJobs).set({ sha256, updatedAt: new Date() }).where(claimFilter(claim))
+    // Old uploads register a SHA-256 on receipt. The verification event proves it was checked.
+    await appendAuditLog(
+      systemAuditActor,
+      {
+        action: archiveVerifiedAction,
+        targetType: 'tts_import_job',
+        targetId: claim.id,
+        metadata: { sha256 },
+      },
+      tx,
+    )
+  })
 }
 
 export async function processNextTtsImportJob(input: {
   workerId: string
   storage?: ObjectStorageProvider
   now?: Date
-}): Promise<{ status: 'idle' | 'retrying' | 'succeeded' | 'failed'; ttsImportJobId?: string }> {
+  signal?: AbortSignal
+  sliceBudgetMs?: number
+  monotonicNow?: () => number
+}): Promise<{
+  status: 'idle' | 'yielded' | 'retrying' | 'succeeded' | 'failed'
+  ttsImportJobId?: string
+}> {
+  if (input.signal?.aborted) return { status: 'idle' }
   if (input.storage) {
     try {
       await assertObjectStorageWritable(input.storage)
@@ -487,13 +570,20 @@ export async function processNextTtsImportJob(input: {
       return { status: 'idle' }
     }
   }
-  const claim = await claimNextImportJob(input.workerId, input.now ?? new Date())
+  const paused = pausedChecksums.get(input.workerId)
+  const claim = await claimNextImportJob(input.workerId, input.now ?? new Date(), paused?.jobId)
   if (!claim) return { status: 'idle' }
+  pausedChecksums.delete(input.workerId)
+  const clock = input.monotonicNow ?? (() => performance.now())
+  const deadline = clock() + (input.sliceBudgetMs ?? importSliceMs)
+  const shouldYield = () => input.signal?.aborted || clock() >= deadline
   const stopLockRenewal = startJobLockRenewal({
     renew: () => renewImportLock(claim),
     context: { ttsImportJobId: claim.id, workerId: claim.workerId },
   })
+  let archive: Awaited<ReturnType<typeof ttsImportArchive>> | undefined
   try {
+    if (input.signal?.aborted) return await yieldImportJob(claim)
     const storage = input.storage ?? getObjectStorageProvider(claim.storageBackend)
     if (storage.adapterKey !== claim.storageBackend) {
       throw new ObjectStorageError({
@@ -503,37 +593,57 @@ export async function processNextTtsImportJob(input: {
       })
     }
     await assertObjectStorageWritable(storage)
-    const archive = await storage.getObject({
-      bucketRole: 'transfer',
-      objectKey: claim.objectKey,
-      expectedSha256: claim.sha256,
-    })
-    if (archive.mimeType !== 'application/zip' || archive.bytes.byteLength !== claim.byteSize) {
-      throw new TtsImportPackageError('上传包的类型或大小与登记事实不匹配', 'PACKAGE_MISMATCH')
+    archive = await ttsImportArchive(storage, claim)
+    if (!claim.archiveVerified) {
+      const checksum = paused?.jobId === claim.id ? paused.checksum : new TtsImportChecksum()
+      const verified = await archive
+        .verify(checksum, shouldYield, input.signal)
+        .catch((error: unknown) => {
+          if (input.signal?.aborted && error === input.signal.reason) return null
+          throw error
+        })
+      if (!verified) {
+        if (checksum.offset < claim.byteSize)
+          pausedChecksums.set(input.workerId, { jobId: claim.id, checksum })
+        return await yieldImportJob(claim)
+      }
+      await recordArchiveVerification(claim, verified)
     }
+    if (shouldYield()) return await yieldImportJob(claim)
     const signingSecret = process.env.BETTER_AUTH_SECRET
     if (!signingSecret || signingSecret.length < 32) {
-      throw new TtsImportPackageError('TTS 导出签名配置不可用', 'SIGNING_UNAVAILABLE')
+      throw new TtsImportPackageError('配音包签名配置不可用', 'SIGNING_UNAVAILABLE')
     }
-    const parsed = parseTtsImportPackage(archive.bytes, signingSecret)
-    const rowsByAudio = new Map(parsed.manifestRows.map((row) => [row.audioFile, row]))
-    const audioRows = [...parsed.audioFiles.keys()].map((path) => rowsByAudio.get(path))
-    if (audioRows.some((row) => !row)) throw new Error('导入包清单索引不完整')
-    await db
-      .insert(ttsImportItems)
-      .values(
-        audioRows.map((row) => ({
-          ttsImportJobId: claim.id,
-          manifestItemId: row?.itemId ?? '',
-          wordRevisionId: null,
-          slotInstanceKey: row?.slotInstanceKey ?? '',
-          sourceTextHash: row?.sourceTextHash ?? '0'.repeat(64),
-          status: 'running' as const,
-        })),
-      )
-      .onConflictDoNothing({
-        target: [ttsImportItems.ttsImportJobId, ttsImportItems.manifestItemId],
+    const source = archive
+    const { audioRows, readAudio } = await parseTtsImportPackage(source, signingSecret, {
+      size: source.size,
+      read: (offset, length, into) => source.read(offset, length, into, input.signal),
+    })
+    if (!claim.itemCount) {
+      await db.transaction(async (tx) => {
+        await lockClaim(tx, claim)
+        for (let offset = 0; offset < audioRows.length; offset += 500) {
+          await tx
+            .insert(ttsImportItems)
+            .values(
+              audioRows.slice(offset, offset + 500).map((row) => ({
+                ttsImportJobId: claim.id,
+                manifestItemId: row.itemId,
+                slotInstanceKey: row.slotInstanceKey,
+                sourceTextHash: row.sourceTextHash,
+                status: 'running' as const,
+              })),
+            )
+            .onConflictDoNothing({
+              target: [ttsImportItems.ttsImportJobId, ttsImportItems.manifestItemId],
+            })
+        }
+        await tx
+          .update(ttsImportJobs)
+          .set({ itemCount: audioRows.length })
+          .where(claimFilter(claim))
       })
+    }
     const itemRows = await db
       .select({
         id: ttsImportItems.id,
@@ -543,25 +653,22 @@ export async function processNextTtsImportJob(input: {
       .from(ttsImportItems)
       .where(eq(ttsImportItems.ttsImportJobId, claim.id))
     const itemByManifest = new Map(itemRows.map((item) => [item.manifestItemId, item]))
+    // Each slice settles at least one file, however long opening the package took.
+    let settledInSlice = 0
     for (const row of audioRows) {
-      if (!row) continue
       const importItem = itemByManifest.get(row.itemId)
-      if (!importItem || importItem.status === 'succeeded') continue
+      if (!importItem) throw new Error('配音包缺少登记的导入项目')
+      if (importItem.status !== 'running') continue
+      if (input.signal?.aborted || (settledInSlice > 0 && shouldYield()))
+        return await yieldImportJob(claim)
+      settledInSlice++
       const importItemId = importItem.id
-      await db
-        .update(ttsImportItems)
-        .set({
-          status: 'running',
-          outcome: null,
-          resultCode: null,
-          lastError: null,
-          completedAt: null,
-        })
-        .where(eq(ttsImportItems.id, importItemId))
       try {
-        const candidate = await db.transaction((tx) => loadCandidate(tx, row))
-        const bytes = parsed.audioFiles.get(row.audioFile)
-        if (!bytes) throw new TtsImportPackageError('MP3 文件缺失', 'AUDIO_MISSING')
+        const candidate = await db.transaction(async (tx) => {
+          await lockClaim(tx, claim)
+          return loadCandidate(tx, row)
+        })
+        const bytes = await readAudio(row.audioFile, true)
         const media = validateAudioMedia({ bytes, mimeType: 'audio/mpeg' })
         const hash = sha256Bytes(bytes)
         const stored = await storage.putImmutable({
@@ -573,18 +680,21 @@ export async function processNextTtsImportJob(input: {
         if (stored.bucketRole !== 'media' || stored.mimeType !== 'audio/mpeg') {
           throw new Error('对象存储返回了不兼容的音频元数据')
         }
-        await db
-          .update(ttsImportItems)
-          .set({
-            wordRevisionId: candidate.revisionId,
-            wordId: candidate.wordId,
-            ...candidate.reading,
-            slotInstanceKey: candidate.slotInstanceKey,
-            sourceTextHash: candidate.sourceTextHash,
-            mediaObjectKey: stored.objectKey,
-            mediaSha256: stored.sha256,
-          })
-          .where(eq(ttsImportItems.id, importItemId))
+        await db.transaction(async (tx) => {
+          await lockClaim(tx, claim)
+          await tx
+            .update(ttsImportItems)
+            .set({
+              wordRevisionId: candidate.revisionId,
+              wordId: candidate.wordId,
+              ...candidate.reading,
+              slotInstanceKey: candidate.slotInstanceKey,
+              sourceTextHash: candidate.sourceTextHash,
+              mediaObjectKey: stored.objectKey,
+              mediaSha256: stored.sha256,
+            })
+            .where(eq(ttsImportItems.id, importItemId))
+        })
         const binding = await bindImportedAudio({
           frozenReading: candidate.reading,
           claim,
@@ -612,7 +722,17 @@ export async function processNextTtsImportJob(input: {
           }
         }
       } catch (error) {
-        await markItemFailed(importItemId, error)
+        if (error instanceof ImportClaimLost) throw error
+        if (
+          error instanceof ObjectStorageError &&
+          error.retryable &&
+          claim.attempt < claim.maxAttempts
+        )
+          throw error
+        await db.transaction(async (tx) => {
+          await lockClaim(tx, claim)
+          await markItemFailed(tx, importItemId, error)
+        })
       }
     }
     const [counts] = await db
@@ -624,10 +744,11 @@ export async function processNextTtsImportJob(input: {
       })
       .from(ttsImportItems)
       .where(eq(ttsImportItems.ttsImportJobId, claim.id))
-    await db
+    const [settled] = await db
       .update(ttsImportJobs)
       .set({
         status: 'succeeded',
+        lastError: null,
         itemCount: counts?.total ?? 0,
         succeededCount: counts?.succeeded ?? 0,
         rejectedCount: counts?.rejected ?? 0,
@@ -637,13 +758,15 @@ export async function processNextTtsImportJob(input: {
         lockedBy: null,
         updatedAt: new Date(),
       })
-      .where(and(eq(ttsImportJobs.id, claim.id), eq(ttsImportJobs.lockedBy, claim.workerId)))
+      .where(claimFilter(claim))
+      .returning({ id: ttsImportJobs.id })
+    if (!settled) throw new ImportClaimLost('配音包导入任务租约已失效')
     try {
-      await storage.deleteIfMatch({
-        bucketRole: 'transfer',
-        objectKey: claim.objectKey,
-        expectedSha256: claim.sha256,
-      })
+      await importTransferStorage(storage).delete(claim.objectKey)
+      await db
+        .update(ttsImportJobs)
+        .set({ objectPurgedAt: new Date() })
+        .where(eq(ttsImportJobs.id, claim.id))
     } catch {
       await db
         .update(ttsImportJobs)
@@ -652,9 +775,11 @@ export async function processNextTtsImportJob(input: {
     }
     return { status: 'succeeded', ttsImportJobId: claim.id }
   } catch (error) {
+    if (input.signal?.aborted && error === input.signal.reason) return await yieldImportJob(claim)
     const status = await finishPackageFailure({ claim, error })
     return { status: status === 'pending' ? 'retrying' : 'failed', ttsImportJobId: claim.id }
   } finally {
     stopLockRenewal()
+    await archive?.close()
   }
 }

@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { maxTransferParts, transferPartBytes } from '@/modules/object-storage/transfer-limits'
+
+export { transferPartBytes }
 
 export const importHistoryPath = '/dashboard/wordbooks/import'
-export const transferPartBytes = 16 * 1024 * 1024
 export const transferRetentionMs = 7 * 86_400_000
-export const maxTransferParts = 10_000
+export { maxTransferParts }
 
 export const newUploadSchema = z.object({
   filename: z

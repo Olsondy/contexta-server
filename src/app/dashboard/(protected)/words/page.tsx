@@ -12,6 +12,7 @@ import { WordLibraryTable } from '@/components/word-library-table'
 import { WordLibraryTabs } from '@/components/word-library-tabs'
 import { WordReviewSection } from '@/components/word-review-section'
 import { getServerEnvironment } from '@/config/env'
+import { db } from '@/db/client'
 import { businessDateRange, calendarDateParam } from '@/lib/business-calendar'
 import { hasAdminPermission } from '@/modules/auth/roles'
 import { requireAdminPermission } from '@/modules/auth/service'
@@ -22,6 +23,7 @@ import {
 import {
   type ArchivedFilter,
   countReviewQueue,
+  listWordAudioPackageScope,
   listWords,
   type WordContentStatusFilter,
   type WordQualityGradeFilter,
@@ -29,7 +31,6 @@ import {
 } from '@/modules/content/service'
 import { listContentThemeOptions } from '@/modules/content/theme-service'
 import { listWordPronunciationAudio } from '@/modules/content/tts/admin-query'
-import { TTS_SYNC_EXPORT_MAX_REVISIONS } from '@/modules/content/tts/export-contracts'
 import { listRecentTtsBulkExportJobs } from '@/modules/content/tts/export-service'
 import { getActiveTtsExecutionPreview } from '@/modules/content/tts/governance-service'
 import { listRecentTtsImportJobs } from '@/modules/content/tts/import-service'
@@ -133,26 +134,34 @@ export default async function WordsPage({ searchParams }: { searchParams: Search
   }
 
   const environment = getServerEnvironment()
+  const scope = {
+    kind: 'word_filter' as const,
+    query: params.query || undefined,
+    purposeId: purpose?.id,
+    themeId: params.themeId,
+    archived: params.archived,
+    contentStatus: params.contentStatus,
+    qualityGrade: params.qualityGrade,
+    openReports: params.openReports,
+    createdFrom: params.createdFrom,
+    createdTo: params.createdTo,
+  }
+  const wordFilters = { ...scope, ...businessDateRange(params.createdFrom, params.createdTo) }
+  const canGenerateTts = hasAdminPermission(session.user.role, { content: ['update'] })
   const [result, ttsExecution, ttsBulkExports, ttsImports] = await Promise.all([
-    listWords(
-      {
-        query: params.query || undefined,
-        purposeId: purpose?.id,
-        themeId: params.themeId,
-        archived: params.archived,
-        contentStatus: params.contentStatus,
-        qualityGrade: params.qualityGrade,
-        openReports: params.openReports,
-        // Whole days in the system time zone; the end day is included.
-        ...businessDateRange(params.createdFrom, params.createdTo),
-        page: params.page,
-      },
-      actor,
-    ),
+    listWords({ ...wordFilters, page: params.page }, actor),
     getActiveTtsExecutionPreview(environment.APP_ENV, actor),
-    listRecentTtsBulkExportJobs(actor),
-    listRecentTtsImportJobs(actor),
+    canGenerateTts ? listRecentTtsBulkExportJobs(actor) : [],
+    canGenerateTts ? listRecentTtsImportJobs(actor) : [],
   ])
+  const filteredHasContent =
+    canGenerateTts &&
+    (params.archived === 'archived' ||
+      result.items.some(
+        (word) => !word.archivedAt && word.purposes.some(({ hasContent }) => hasContent),
+      ) ||
+      (result.total > result.items.length &&
+        (await listWordAudioPackageScope(wordFilters, db)).revisions.length > 0))
 
   const filterParams = toSearchParams({
     purpose: purpose?.code,
@@ -367,18 +376,12 @@ export default async function WordsPage({ searchParams }: { searchParams: Search
           items={result.items}
           wordbooks={wordbookOptions}
           canManageWordbooks={hasAdminPermission(session.user.role, { content: ['update'] })}
-          canGenerateTts={hasAdminPermission(session.user.role, { content: ['update'] })}
+          canGenerateTts={canGenerateTts}
           ttsExecution={ttsExecution}
           ttsBulkExports={ttsBulkExports}
           ttsImports={ttsImports}
-          bulkExportScope={{
-            kind: 'word_filter',
-            query: params.query || undefined,
-            archived: params.archived,
-            purposeId: purpose?.id,
-            themeId: params.themeId,
-          }}
-          selectedExportLimit={TTS_SYNC_EXPORT_MAX_REVISIONS}
+          bulkExportScope={scope}
+          filteredHasContent={filteredHasContent}
           canDirectUploadTts={environment.OBJECT_STORAGE_BACKEND !== 'fake'}
         />
 

@@ -17,6 +17,7 @@ import type {
 import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import type { GenerationValidationError } from '@/modules/content/generation/validation'
 import { validateAudioMedia } from '@/modules/content/tts/audio-validation'
+import { memoryZipSource } from './fixtures/audio-package'
 import { expectAudioTaskListMatchesFullScan } from './fixtures/audio-task-equivalence'
 
 // Worker fixtures inject a time just past enqueue so database/host clock skew cannot turn an
@@ -2471,7 +2472,7 @@ describe('configurable Agent persistence', () => {
     const { createTestContentTheme } = await import('./fixtures/content-theme')
     const { getRevisionTtsState } = await import('@/modules/content/tts/admin-query')
     const { createManualTtsJob, retryFailedTtsJobs } = await import('@/modules/content/tts/service')
-    const { buildSelectedTtsExportPackage } = await import('@/modules/content/tts/export-service')
+    const { requestAudioPackageExport } = await import('@/modules/content/tts/export-service')
     const { parseTtsExportManifestJson } = await import('@/modules/content/tts/export-contracts')
     const { strFromU8, unzipSync } = await import('fflate')
     const { publishWordbook } = await import('@/modules/content/release/wordbook-publishing')
@@ -2505,10 +2506,14 @@ describe('configurable Agent persistence', () => {
     const fill = (...revisionIds: string[]) =>
       createManualTtsJob({ revisionIds, slotKeys: [slot] }, actor())
 
-    const exported = await buildSelectedTtsExportPackage(
-      { revisionIds: [first.id, second] },
+    const exported = await requestAudioPackageExport(
+      {
+        scope: { kind: 'selection', wordIds: [wordId], revisionIds: [first.id, second] },
+        kinds: [slot],
+      },
       actor(),
     )
+    if (exported.kind !== 'download') throw new Error('Expected a direct pronunciation export')
     const manifest = unzipSync(exported.bytes)['manifest.json']
     if (!manifest) throw new Error('Expected an exchange manifest')
     const wordRows = parseTtsExportManifestJson(strFromU8(manifest)).filter(
@@ -3255,26 +3260,36 @@ describe('configurable Agent persistence', () => {
     )
   })
 
-  it('exports selected content directly, runs filtered bulk exports, and imports either package without export rows', async () => {
+  it('exports selected content directly, resumes a legacy export scope and imports a signed package', async () => {
     const exporter = await import('@/modules/content/tts/export-service')
     const fflate = await import('fflate')
     const [frozenRevisionId, legacyRevisionId] = await createAutomaticAudioDrafts()
     if (!frozenRevisionId || !legacyRevisionId) {
       throw new Error('Expected generated Revisions for the TTS export fixture')
     }
-    // Content whose audio is complete and current has nothing left to export.
+    const selected = async (...revisionIds: string[]) => {
+      const words = await sql<{ wordId: string }[]>`
+        select distinct word_id as "wordId" from word_revisions where id in ${sql(revisionIds)}
+      `
+      return {
+        scope: { kind: 'selection', wordIds: words.map(({ wordId }) => wordId), revisionIds },
+        kinds: ['card.reading', 'question.context'],
+      }
+    }
+    // Content whose chosen audio is complete and current has nothing left to export.
     await expect(
-      exporter.buildSelectedTtsExportPackage({ revisionIds: [frozenRevisionId] }, actor()),
-    ).rejects.toMatchObject({ code: 'INVALID_STATE', message: '所选内容没有缺失或过期的音频' })
+      exporter.requestAudioPackageExport(await selected(frozenRevisionId), actor()),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE', message: '所选种类已没有待配音的文本。' })
     await sql`
       delete from revision_audio_bindings
       where word_revision_id in ${sql([frozenRevisionId, legacyRevisionId])}
         and status in ('active', 'stale')
     `
-    const publisherExport = await exporter.buildSelectedTtsExportPackage(
-      { revisionIds: [frozenRevisionId] },
+    const publisherExport = await exporter.requestAudioPackageExport(
+      await selected(frozenRevisionId),
       { ...actor(), role: 'publisher' },
     )
+    if (publisherExport.kind !== 'download') throw new Error('Expected a direct package')
     expect(publisherExport).toMatchObject({ revisionCount: 1 })
     expect(Object.keys(fflate.unzipSync(publisherExport.bytes)).sort()).toEqual([
       'audio/',
@@ -3303,10 +3318,11 @@ describe('configurable Agent persistence', () => {
       async () => {
         for (const status of ['draft', 'in_review', 'approved'] as const) {
           await sql`update word_revisions set status = ${status} where id = ${frozenRevisionId}`
-          const result = await exporter.buildSelectedTtsExportPackage(
-            { revisionIds: [frozenRevisionId] },
+          const result = await exporter.requestAudioPackageExport(
+            await selected(frozenRevisionId),
             actor(),
           )
+          if (result.kind !== 'download') throw new Error('Expected a direct package')
           const files = fflate.unzipSync(result.bytes)
           expect(Object.keys(files).sort()).toEqual(['audio/', 'manifest.json', 'manifest.sig'])
           expect(files['audio/']).toHaveLength(0)
@@ -3340,10 +3356,11 @@ describe('configurable Agent persistence', () => {
         where id = ${legacyRevisionId}
       `
 
-        const selectedPackage = await exporter.buildSelectedTtsExportPackage(
-          { revisionIds: [frozenRevisionId, legacyRevisionId] },
+        const selectedPackage = await exporter.requestAudioPackageExport(
+          await selected(frozenRevisionId, legacyRevisionId),
           actor(),
         )
+        if (selectedPackage.kind !== 'download') throw new Error('Expected a direct package')
         expect(selectedPackage.revisionCount).toBe(2)
         const selectedFiles = fflate.unzipSync(selectedPackage.bytes)
         const selectedManifest = fflate.strFromU8(
@@ -3360,11 +3377,12 @@ describe('configurable Agent persistence', () => {
         if (!frozenWord) throw new Error('Expected a word for bulk TTS export')
         const { FakeObjectStorageProvider, sha256Bytes } = await import('@/modules/object-storage')
         const storage = new FakeObjectStorageProvider()
-        const bulk = await exporter.createTtsBulkExportJob(
-          { kind: 'word_filter', query: frozenWord.lemma, archived: 'all' },
-          actor(),
-          storage,
-        )
+        const [bulk] = await sql<{ jobId: string }[]>`
+          insert into tts_bulk_export_jobs (scope_snapshot, requested_by_admin_user_id)
+          values (${sql.json({ kind: 'word_filter', query: frozenWord.lemma, archived: 'all', sourceId: null })}, ${adminUserId})
+          returning id as "jobId"
+        `
+        if (!bulk) throw new Error('Expected a pending legacy export')
         await expect(
           exporter.processNextTtsBulkExportJob({
             now: new Date(Date.now() + 1000),
@@ -3397,6 +3415,9 @@ describe('configurable Agent persistence', () => {
         expect(bulkResult?.itemCount).toBeGreaterThan(1)
         expect(bulkResult?.objectKey).toMatch(/^tts\/bulk-exports\/.+\.zip$/u)
         expect(bulkResult?.sha256).toMatch(/^[a-f0-9]{64}$/u)
+        await expect(
+          exporter.getTtsBulkExportPackageDownload(bulk.jobId, actor(), storage),
+        ).resolves.toMatchObject({ kind: 'inline', bytes: expect.any(Uint8Array) })
 
         const mp3Frame = Buffer.alloc(417)
         mp3Frame.set([0xff, 0xfb, 0x90, 0x00], 0)
@@ -3407,8 +3428,11 @@ describe('configurable Agent persistence', () => {
         if (!audioFile) throw new Error('Expected an audio path in the selected export package')
         const archive = fflate.zipSync({ ...selectedFiles, [audioFile]: mp3 })
         const { parseTtsImportPackage } = await import('@/modules/content/tts/import-contracts')
-        const parsedPackage = parseTtsImportPackage(archive, process.env.BETTER_AUTH_SECRET ?? '')
-        const importedRow = parsedPackage.manifestRows.find((row) => row.audioFile === audioFile)
+        const parsedPackage = await parseTtsImportPackage(
+          memoryZipSource(archive),
+          process.env.BETTER_AUTH_SECRET ?? '',
+        )
+        const importedRow = parsedPackage.audioRows.find((row) => row.audioFile === audioFile)
         if (!importedRow || !('revisionId' in importedRow))
           throw new Error('Expected one revision audio manifest row')
         await sql`

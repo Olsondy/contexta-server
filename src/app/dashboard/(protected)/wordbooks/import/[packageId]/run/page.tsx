@@ -23,17 +23,18 @@ import { importHistoryPath } from '@/modules/content-transfer/import-contracts'
 import type { ImportCounts } from '@/modules/content-transfer/import-run-contracts'
 import { readLatestContentImport } from '@/modules/content-transfer/import-run-service'
 import { readContentImport } from '@/modules/content-transfer/import-service'
+import { audioChangeText, conflictText } from '@/modules/content-transfer/preview-words'
 
 export const metadata: Metadata = { title: '导入结果' }
 
 const compared = [
-  ['review', '送审'],
-  ['added', '新增'],
-  ['updated', '更新'],
-  ['skipped', '跳过'],
+  ['review', '进入审核'],
+  ['added', '新增内容'],
+  ['updated', '更新内容'],
+  ['skipped', '跳过内容'],
   ['replaced', '替换音频'],
-  ['filled', '补齐音频'],
-  ['members', '新增成员'],
+  ['filled', '新增音频'],
+  ['members', '加入词本'],
 ] as const satisfies ReadonlyArray<readonly [keyof ImportCounts, string]>
 
 export default async function ContentImportRunPage({
@@ -176,12 +177,17 @@ export default async function ContentImportRunPage({
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      {actual ? `${actual.review} 个版本送审 · ${actual.replaced} 条音频替换` : '—'}
+                      {actual
+                        ? `${actual.review} 个版本进入审核 · 音频${audioChangeText(actual) || '不变'}`
+                        : '—'}
                     </TableCell>
                     <TableCell className="max-w-sm whitespace-normal">
                       {book.failure ??
                         (actual
-                          ? [...differences, ...actual.conflicts].join(' · ') || '一致'
+                          ? [
+                              ...differences,
+                              ...actual.conflicts.map((issue) => conflictText(issue)),
+                            ].join(' · ') || '一致'
                           : '—')}
                     </TableCell>
                   </TableRow>

@@ -8,8 +8,9 @@ import {
 } from '@/components/content-transfer/export-display'
 import { ExportPolling, RefreshExports } from '@/components/content-transfer/export-polling'
 import { ExportRecordSheet } from '@/components/content-transfer/export-record-sheet'
-import { FilterForm } from '@/components/filter-form'
+import { FilterChips, FilterForm } from '@/components/filter-form'
 import { FilterSelect } from '@/components/filter-select'
+import { PaginationBar } from '@/components/pagination-bar'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -47,10 +48,10 @@ export default async function ContentExportHistoryPage({
   const query = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : ''
   const status = exportRunStatuses.find((value) => value === params.status)
   const parsedPage = Number(params.page)
-  const page =
+  const requestedPage =
     Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 100000 ? parsedPage : 1
-  const [{ records, hasNext }, detail] = await Promise.all([
-    readContentExports({ query, status, page }, actor),
+  const [{ records, total, page, pageSize }, detail] = await Promise.all([
+    readContentExports({ query, status, page: requestedPage }, actor),
     typeof params.record === 'string' ? readContentExport(params.record, actor) : null,
   ])
 
@@ -109,6 +110,18 @@ export default async function ContentExportHistoryPage({
           </Button>
         </div>
       </div>
+      <FilterChips
+        resetHref={exportHistoryPath}
+        searchParams={{ ...(query && { q: query }), ...(status && { status }) }}
+        filters={[
+          { name: 'q', value: query, label: `词本：${query}` },
+          {
+            name: 'status',
+            value: status ?? '',
+            label: `结果：${status ? exportStatusLabels[status] : ''}`,
+          },
+        ]}
+      />
       {records.length ? (
         <div className="rounded-lg border">
           <Table>
@@ -148,7 +161,7 @@ export default async function ContentExportHistoryPage({
                   </TableCell>
                   <TableCell className="text-right">
                     <Button
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       render={
                         <Link
@@ -181,19 +194,14 @@ export default async function ContentExportHistoryPage({
           </EmptyHeader>
         </Empty>
       )}
-      {(page > 1 || hasNext) && (
-        <nav aria-label="导出记录分页" className="flex justify-end gap-2">
-          {page > 1 && (
-            <Button variant="outline" render={<Link href={href(page - 1)} />}>
-              上一页
-            </Button>
-          )}
-          {hasNext && (
-            <Button variant="outline" render={<Link href={href(page + 1)} />}>
-              下一页
-            </Button>
-          )}
-        </nav>
+      {records.length > 0 && (
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          hrefForPage={href}
+          label="导出记录分页"
+        />
       )}
       {detail?.status === 'succeeded' && settings && (
         <ExportRecordSheet

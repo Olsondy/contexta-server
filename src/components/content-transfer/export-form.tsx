@@ -36,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ttsContentSlotLabels } from '@/modules/content/generation/tts-capabilities'
 import {
   type ExportBookOption,
   type ExportEstimate,
@@ -49,12 +50,6 @@ import {
 import { exportPushSettingsPath } from '@/modules/content-transfer/push-contracts'
 
 const statusLabels = { approved: '已批准', in_review: '待审核', draft: '草稿' }
-const slotLabels = {
-  'word.pronunciation.us': '美式发音',
-  'word.pronunciation.uk': '英式发音',
-  'card.reading': '词卡朗读',
-  'question.context': '题目语境',
-}
 
 function toggle<T>(items: T[], value: T, checked: boolean): T[] {
   return checked ? [...items, value] : items.filter((item) => item !== value)
@@ -249,7 +244,7 @@ export function ContentExportForm({
             cards
             name="audioSlots"
             legend="音频种类"
-            options={exportSlots.map((value) => ({ value, label: slotLabels[value] }))}
+            options={exportSlots.map((value) => ({ value, label: ttsContentSlotLabels[value] }))}
             values={selection.audioSlots}
             onChange={(value, checked) =>
               change({ ...selection, audioSlots: toggle(selection.audioSlots, value, checked) })
@@ -315,11 +310,11 @@ export function ContentExportForm({
                 <TriangleAlert aria-hidden="true" />
                 <AlertDescription>
                   <details>
-                    <summary>缺失 {estimate.missingAudio.length} 条音频（不阻止导出）</summary>
+                    <summary>缺少 {estimate.missingAudio.length} 条音频，仍可导出</summary>
                     <ul className="mt-2 max-h-40 overflow-auto">
                       {estimate.missingAudio.map(({ key, word, slot }) => (
                         <li key={key}>
-                          {word} — 缺「{slotLabels[slot]}」
+                          {word}：{ttsContentSlotLabels[slot]}
                         </li>
                       ))}
                     </ul>

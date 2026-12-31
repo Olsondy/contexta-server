@@ -56,7 +56,7 @@ export const uploadStatusLabels = {
   uploading: '待续传',
   received: '待检查',
   checking: '检查中',
-  ready: '待预览',
+  ready: '待导入',
   failed: '检查未通过',
   interrupted: '已中断',
   expired: '已过期',

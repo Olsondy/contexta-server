@@ -481,7 +481,7 @@ it('revalidates the execution actor and the complete archive before writing', as
   await runs.confirmContentImport(packageId, checked.id, actor)
   expect(await result(packageId)).toMatchObject({
     status: 'failed',
-    failureReason: expect.stringContaining('整包校验不符'),
+    failureReason: expect.stringContaining('不完整或已损坏'),
     data: { needsUpload: true },
   })
   expect(await versions(exclusive.id)).toEqual([])

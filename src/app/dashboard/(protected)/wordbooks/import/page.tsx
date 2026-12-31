@@ -4,8 +4,9 @@ import Link from 'next/link'
 import { ExportBackLink } from '@/components/content-transfer/export-display'
 import { ExportPolling, RefreshExports } from '@/components/content-transfer/export-polling'
 import { ImportStatus } from '@/components/content-transfer/import-display'
-import { FilterForm } from '@/components/filter-form'
+import { FilterChips, FilterForm } from '@/components/filter-form'
 import { FilterSelect } from '@/components/filter-select'
+import { PaginationBar } from '@/components/pagination-bar'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -44,8 +45,12 @@ export default async function ContentImportHistoryPage({
   const query = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : ''
   const status = statuses.find((value) => value === params.status)
   const number = Number(params.page)
-  const page = Number.isSafeInteger(number) && number > 0 && number <= 100000 ? number : 1
-  const { records, hasNext } = await readContentImports(actor, { query, status, page })
+  const requestedPage = Number.isSafeInteger(number) && number > 0 && number <= 100000 ? number : 1
+  const { records, total, page, pageSize } = await readContentImports(actor, {
+    query,
+    status,
+    page: requestedPage,
+  })
   function href(target: number) {
     const search = new URLSearchParams()
     if (query) search.set('q', query)
@@ -101,6 +106,18 @@ export default async function ContentImportHistoryPage({
           </Button>
         </div>
       </div>
+      <FilterChips
+        resetHref={importHistoryPath}
+        searchParams={{ ...(query && { q: query }), ...(status && { status }) }}
+        filters={[
+          { name: 'q', value: query, label: `词本或操作人：${query}` },
+          {
+            name: 'status',
+            value: status ?? '',
+            label: `结果：${status ? uploadStatusLabels[status] : ''}`,
+          },
+        ]}
+      />
       {records.length ? (
         <Table>
           <TableHeader>
@@ -121,7 +138,7 @@ export default async function ContentImportHistoryPage({
                     {record.sourceEnvironment === 'local' ? '本地' : '—'}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {record.method === 'push' ? `签名推送 · ${record.pushKeyName}` : '手动上传'}
+                    {record.method === 'push' ? `服务器推送 · ${record.pushKeyName}` : '手动上传'}
                   </p>
                 </TableCell>
                 <TableCell className="min-w-32 max-w-xs whitespace-normal">
@@ -167,24 +184,19 @@ export default async function ContentImportHistoryPage({
           <EmptyHeader>
             <EmptyTitle>{query || status ? '没有符合条件的记录' : '还没有导入记录'}</EmptyTitle>
             <EmptyDescription>
-              {query || status ? '调整筛选条件后重试。' : '上传 .ctxa 内容包以开始检查。'}
+              {query || status ? '调整或清除筛选条件后重试。' : '上传 .ctxa 内容包以开始检查。'}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
-      {(page > 1 || hasNext) && (
-        <nav aria-label="导入记录分页" className="flex justify-end gap-2">
-          {page > 1 && (
-            <Button variant="outline" render={<Link href={href(page - 1)} />}>
-              上一页
-            </Button>
-          )}
-          {hasNext && (
-            <Button variant="outline" render={<Link href={href(page + 1)} />}>
-              下一页
-            </Button>
-          )}
-        </nav>
+      {records.length > 0 && (
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          hrefForPage={href}
+          label="导入记录分页"
+        />
       )}
     </div>
   )

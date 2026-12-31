@@ -149,7 +149,7 @@ export function AudioPackageExportDialog({
                   {label}
                 </span>
                 <span className="text-muted-foreground tabular-nums">
-                  {overview.counts[key]} 条待补
+                  缺 {overview.counts[key]} 条
                 </span>
               </label>
             ))}

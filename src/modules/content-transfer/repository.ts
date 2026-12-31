@@ -1,6 +1,6 @@
 import 'server-only'
 import { rm } from 'node:fs/promises'
-import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import type { ServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
 import {
@@ -152,24 +152,28 @@ export async function listExports(
   environment: ServerEnvironment['APP_ENV'],
   filters: { query?: string; status?: ExportRunStatus; page: number },
 ) {
-  const { query, status, page } = filters
-  const perPage = 30
-  const rows = await exportsQuery(
-    environment,
-    and(
-      status ? eq(contentTransferRuns.status, status) : undefined,
-      query
-        ? sql`exists (
+  const { query, status } = filters
+  const pageSize = 30
+  const matching = () =>
+    exportsQuery(
+      environment,
+      and(
+        status ? eq(contentTransferRuns.status, status) : undefined,
+        query
+          ? sql`exists (
       select 1 from jsonb_array_elements(${contentTransferPackages.wordbooks}) as book
       where strpos(lower(book->>'name'), lower(${query})) > 0
     )`
-        : undefined,
-    ),
-  )
+          : undefined,
+      ),
+    )
+  const [counted] = await db.select({ total: count() }).from(matching().as('records'))
+  const total = counted?.total ?? 0
+  const page = Math.min(filters.page, Math.max(Math.ceil(total / pageSize), 1))
+  const records = await matching()
     .orderBy(desc(contentTransferPackages.createdAt), desc(contentTransferPackages.id))
-    .limit(perPage + 1)
-    .offset((page - 1) * perPage)
-  const records = rows.slice(0, perPage)
+    .limit(pageSize)
+    .offset((page - 1) * pageSize)
   const deliveries = records.length
     ? await db
         .selectDistinctOn([contentTransferDeliveries.packageId], {
@@ -203,6 +207,8 @@ export async function listExports(
   const latestDelivery = new Map(deliveries.map((delivery) => [delivery.packageId, delivery]))
   return {
     records: records.map((record) => ({ ...record, delivery: latestDelivery.get(record.id) })),
-    hasNext: rows.length > perPage,
+    total,
+    page,
+    pageSize,
   }
 }

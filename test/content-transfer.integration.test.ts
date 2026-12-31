@@ -147,6 +147,13 @@ it('estimates selected content, packs after the initiating action returns and do
     summary: { wordCount: 1, audioCount: 1 },
   })
   if (!record) throw new Error('Missing export record')
+  const listed = await service.readContentExports({ page: 1, status: 'succeeded' }, actor)
+  expect(listed.total).toBeGreaterThanOrEqual(listed.records.length)
+  expect(listed.records.map(({ id }) => id)).toContain(started.packageId)
+  // A page past the end shows the last page instead of an empty list.
+  const last = await service.readContentExports({ page: 9999, status: 'succeeded' }, actor)
+  expect(last.page).toBe(Math.ceil(last.total / last.pageSize))
+  expect(last.records.length).toBeGreaterThan(0)
   const auth = await import('@/modules/auth/service')
   const session = vi.spyOn(auth, 'getOptionalAdminSession').mockResolvedValue({
     user: {

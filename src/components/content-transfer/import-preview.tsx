@@ -1,14 +1,17 @@
 import Link from 'next/link'
 import { ImportPreviewSheet } from '@/components/content-transfer/import-preview-sheet'
+import { ImportPreviewTabs } from '@/components/content-transfer/import-preview-tabs'
 import {
   ForceImportWord,
   ImportBookCheckbox,
   ImportSelectionForm,
 } from '@/components/content-transfer/import-selection'
+import { FilterChips } from '@/components/filter-form'
+import { PaginationBar } from '@/components/pagination-bar'
 import { RevisionAudioControl } from '@/components/revision-audio-control'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Empty, EmptyDescription, EmptyTitle } from '@/components/ui/empty'
 import {
   Table,
   TableBody,
@@ -17,45 +20,31 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {
-  importHistoryPath,
-  type PreviewSection,
-  type PreviewWord,
-} from '@/modules/content-transfer/import-contracts'
+import { importHistoryPath, type PreviewSection } from '@/modules/content-transfer/import-contracts'
 import type { readImportPreview } from '@/modules/content-transfer/import-service'
+import {
+  audioChangeText,
+  audioClipLabel,
+  conflictText,
+  inPreviewTab,
+  type PreviewTab,
+  previewTabs,
+  wordAudioText,
+} from '@/modules/content-transfer/preview-words'
 
-const outcomes = {
+const contentLabels = {
   inserted: '新增',
   updated: '更新',
-  matched: '未变',
-  skippedChanged: '已跳过',
+  matched: '不变',
+  skippedChanged: '已跳过，线上内容已修改',
 } as const
-const categories = [
-  ['inserted', '新增'],
-  ['updated', '更新'],
-  ['replaced', '将替换音频'],
-  ['filled', '将补齐音频'],
-  ['matched', '未变'],
-  ['skippedChanged', '已跳过'],
-  ['missing', '缺失音频'],
-  ['conflict', '冲突'],
+const clipLabels = { replaced: '替换', filled: '新增', unchanged: '不变' } as const
+const pageSize = 30
+const summaryTabs = [
+  ['inserted', '新增', 'inserted'],
+  ['updated', '内容更新', 'updated'],
+  ['skipped', '已跳过', 'skippedChanged'],
 ] as const
-type Category = (typeof categories)[number][0]
-
-const audioLabels = {
-  'word.pronunciation.us': '单词美音',
-  'word.pronunciation.uk': '单词英音',
-  'card.reading': '词卡阅读',
-} as Record<string, string>
-
-function matches(word: PreviewWord, category: Category | undefined) {
-  if (!category) return true
-  if (category === 'replaced' || category === 'filled')
-    return word.audio.some((clip) => clip.disposition === category)
-  if (category === 'missing') return word.missingAudio
-  if (category === 'conflict') return word.issues.length > 0
-  return word.outcome === category
-}
 
 function WordSections({
   sections,
@@ -88,33 +77,34 @@ function WordSections({
 export function ImportPreview({
   id,
   preview,
-  rawCategory,
+  rawTab,
   query,
   wordId,
-  page,
+  page: requestedPage,
   completed,
 }: {
   id: string
   preview: NonNullable<Awaited<ReturnType<typeof readImportPreview>>>
-  rawCategory?: string
+  rawTab?: string
   query: string
   wordId?: string
   page: number
   completed: string[]
 }) {
   const { book, report, bookNames } = preview
-  const category = categories.find(([key]) => key === rawCategory)?.[0]
+  const tab = previewTabs.find(([key]) => key === rawTab)?.[0] ?? 'all'
   const bookCodes = report.wordbookAudio.map(({ wordbookCode }) => wordbookCode ?? '')
   const words =
     book?.words.filter(
       (word) =>
-        matches(word, category) &&
+        inPreviewTab(word, tab) &&
         (!query || word.lemma.toLowerCase().includes(query.toLowerCase())),
     ) ?? []
+  const page = Math.min(requestedPage, Math.max(Math.ceil(words.length / pageSize), 1))
   const detail = book?.words.find((word) => word.id === wordId)
-  const href = (code: string, filter?: Category, word?: string, targetPage = 1) => {
+  const href = (code: string, target: PreviewTab = 'all', word?: string, targetPage = 1) => {
     const params = new URLSearchParams({ book: code })
-    if (filter) params.set('category', filter)
+    if (target !== 'all') params.set('tab', target)
     if (word) params.set('word', word)
     if (code === book?.code && query) params.set('q', query)
     if (targetPage > 1) params.set('page', String(targetPage))
@@ -131,8 +121,8 @@ export function ImportPreview({
         </CardHeader>
         <CardContent>
           <p className="mb-4 text-sm tabular-nums">
-            {report.words.inserted} 个新词 · {report.review.inReview} 个版本将送审 ·{' '}
-            {report.audio.replaced} 条音频将替换 · {report.audio.filled} 条音频将补齐
+            新增 {report.words.inserted} 个词 · {report.review.inReview} 个版本进入审核 · 音频
+            {audioChangeText(report.audio) || '不变'}
           </p>
           {!!report.review.keptDraft.length && (
             <p className="mb-4 text-sm wrap-anywhere text-destructive">
@@ -147,9 +137,12 @@ export function ImportPreview({
                   <span className="sr-only">选择词本</span>
                 </TableHead>
                 <TableHead>词本</TableHead>
-                {categories.slice(0, 6).map(([key, label]) => (
-                  <TableHead key={key}>{label}</TableHead>
+                {summaryTabs.map(([key, label]) => (
+                  <TableHead key={key} className="text-right">
+                    {label}
+                  </TableHead>
                 ))}
+                <TableHead className="pl-8">音频更新</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -177,18 +170,13 @@ export function ImportPreview({
                         {name}
                       </Link>
                     </TableCell>
-                    {categories.slice(0, 6).map(([key, label]) => {
-                      const count =
-                        key === 'filled' || key === 'replaced'
-                          ? audio?.[key]
-                          : key === 'missing' || key === 'conflict'
-                            ? 0
-                            : revision?.[key]
+                    {summaryTabs.map(([key, label, outcome]) => {
+                      const count = revision?.[outcome] ?? 0
                       return (
-                        <TableCell key={key}>
+                        <TableCell key={key} className="text-right tabular-nums">
                           {count ? (
                             <Link
-                              className="tabular-nums underline underline-offset-4"
+                              className="underline underline-offset-4"
                               href={href(code, key)}
                               aria-label={`${name}，${label} ${count}`}
                             >
@@ -200,6 +188,19 @@ export function ImportPreview({
                         </TableCell>
                       )
                     })}
+                    <TableCell className="pl-8 tabular-nums">
+                      {audio && (audio.replaced || audio.filled) ? (
+                        <Link
+                          className="underline underline-offset-4"
+                          href={href(code, 'audio')}
+                          aria-label={`${name}，音频更新，${audioChangeText(audio)}`}
+                        >
+                          {audioChangeText(audio)}
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">不变</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 )
               })}
@@ -207,7 +208,7 @@ export function ImportPreview({
           </Table>
           {report.conflicts.length > 0 && (
             <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
-              {[...new Set(report.conflicts)].map((issue) => (
+              {[...new Set(report.conflicts.map((issue) => conflictText(issue)))].map((issue) => (
                 <li key={issue}>{issue}</li>
               ))}
             </ul>
@@ -219,112 +220,96 @@ export function ImportPreview({
           <CardHeader>
             <CardTitle>{book.name}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <nav aria-label="按变化筛选词条" className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant={category ? 'ghost' : 'outline'}
-                render={<Link href={href(book.code)} />}
-              >
-                全部
-              </Button>
-              {categories.map(([key, label]) => (
-                <Button
-                  key={key}
-                  size="sm"
-                  variant={key === category ? 'outline' : 'ghost'}
-                  render={<Link href={href(book.code, key)} />}
-                >
-                  {label}
-                </Button>
-              ))}
-            </nav>
-            <form className="flex flex-wrap gap-2" action={`${importHistoryPath}/${id}`}>
-              <input type="hidden" name="book" value={book.code} />
-              {category && <input type="hidden" name="category" value={category} />}
-              <Input
-                type="search"
-                name="q"
-                defaultValue={query}
-                aria-label="查找词条"
-                maxLength={120}
-                placeholder="查找词条"
-                className="w-48"
+          <CardContent>
+            <ImportPreviewTabs
+              current={tab}
+              query={query}
+              tabs={previewTabs
+                .map(([value, label]) => ({
+                  value,
+                  label,
+                  count: book.words.filter((word) => inPreviewTab(word, value)).length,
+                  href: href(book.code, value),
+                }))
+                .filter(({ value, count }) => count > 0 || value === tab || value === 'all')}
+            >
+              <FilterChips
+                resetHref={`${importHistoryPath}/${id}?${new URLSearchParams({ book: book.code, ...(tab !== 'all' && { tab }) })}`}
+                searchParams={{ book: book.code, ...(tab !== 'all' && { tab }), q: query }}
+                filters={[{ name: 'q', value: query, label: `词条：${query}` }]}
               />
-              <Button type="submit" variant="outline">
-                查找
-              </Button>
-            </form>
-            {words.length ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>词条</TableHead>
-                    <TableHead>变化</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {words.slice((page - 1) * 30, page * 30).map((word) => (
-                    <TableRow key={word.id}>
-                      <TableCell className="ctxa-type-word font-medium" lang="en">
-                        {word.lemma}
-                      </TableCell>
-                      <TableCell className="whitespace-normal">
-                        {[
-                          word.outcome && outcomes[word.outcome],
-                          word.audio.some((clip) => clip.disposition === 'replaced') &&
-                            '将替换音频',
-                          word.audio.some((clip) => clip.disposition === 'filled') && '将补齐音频',
-                          word.missingAudio && '缺失音频',
-                          word.issues.length > 0 && '冲突',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || '词本成员'}
-                        {word.outcome === 'skippedChanged' && !completed.includes(book.code) && (
-                          <ForceImportWord code={book.code} id={word.id} lemma={word.lemma} />
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          render={
-                            <Link href={href(book.code, category, word.id, page)} scroll={false} />
-                          }
-                        >
-                          {word.outcome === 'updated' || word.outcome === 'skippedChanged'
-                            ? '对比内容'
-                            : '查看词条'}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <p className="text-sm text-muted-foreground">暂无符合条件的词条。</p>
-            )}
-            {(page > 1 || words.length > page * 30) && (
-              <nav aria-label="词条分页" className="flex justify-end gap-2">
-                {page > 1 && (
-                  <Button
-                    variant="outline"
-                    render={<Link href={href(book.code, category, undefined, page - 1)} />}
-                  >
-                    上一页
-                  </Button>
-                )}
-                {words.length > page * 30 && (
-                  <Button
-                    variant="outline"
-                    render={<Link href={href(book.code, category, undefined, page + 1)} />}
-                  >
-                    下一页
-                  </Button>
-                )}
-              </nav>
-            )}
+              {words.length ? (
+                <>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>词条</TableHead>
+                        <TableHead>内容</TableHead>
+                        <TableHead>音频</TableHead>
+                        <TableHead className="text-right">操作</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {words.slice((page - 1) * pageSize, page * pageSize).map((word) => (
+                        <TableRow key={word.id}>
+                          <TableCell className="ctxa-type-word font-medium" lang="en">
+                            {word.lemma}
+                          </TableCell>
+                          <TableCell className="space-y-1 whitespace-normal">
+                            <p
+                              className={
+                                word.outcome === 'matched' ? 'text-muted-foreground' : undefined
+                              }
+                            >
+                              {word.outcome ? contentLabels[word.outcome] : '仅加入词本'}
+                            </p>
+                            {word.issues.map((issue) => (
+                              <p key={issue} className="text-destructive">
+                                {conflictText(issue, word.lemma)}
+                              </p>
+                            ))}
+                            {word.outcome === 'skippedChanged' &&
+                              !completed.includes(book.code) && (
+                                <ForceImportWord code={book.code} id={word.id} lemma={word.lemma} />
+                              )}
+                          </TableCell>
+                          <TableCell className="whitespace-normal tabular-nums">
+                            {wordAudioText(word)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              render={
+                                <Link href={href(book.code, tab, word.id, page)} scroll={false} />
+                              }
+                            >
+                              {word.outcome === 'updated' || word.outcome === 'skippedChanged'
+                                ? '对比内容'
+                                : '查看词条'}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <PaginationBar
+                    page={page}
+                    pageSize={pageSize}
+                    total={words.length}
+                    hrefForPage={(target) => href(book.code, tab, undefined, target)}
+                    label="词条分页"
+                    unit="个词条"
+                    scroll={false}
+                  />
+                </>
+              ) : (
+                <Empty className="border">
+                  <EmptyTitle>没有符合条件的词条</EmptyTitle>
+                  <EmptyDescription>换一个分类或搜索词后重试。</EmptyDescription>
+                </Empty>
+              )}
+            </ImportPreviewTabs>
           </CardContent>
         </Card>
       )}
@@ -332,16 +317,16 @@ export function ImportPreview({
         <ImportPreviewSheet
           title={detail.lemma}
           comparing={Boolean(detail.previous)}
-          closeHref={href(book?.code ?? '', category, undefined, page)}
+          closeHref={href(book?.code ?? '', tab, undefined, page)}
         >
           {detail.previous ? (
             <div className="grid gap-5 md:grid-cols-2">
               <section className="min-w-0 space-y-3">
-                <h3 className="font-medium">目标现有内容</h3>
+                <h3 className="font-medium">现有内容</h3>
                 <WordSections sections={detail.previous} comparison={detail.source} />
               </section>
               <section className="min-w-0 space-y-3">
-                <h3 className="font-medium">包内内容</h3>
+                <h3 className="font-medium">导入内容</h3>
                 <WordSections sections={detail.source} comparison={detail.previous} />
               </section>
             </div>
@@ -350,38 +335,42 @@ export function ImportPreview({
           )}
           {detail.issues.map((issue) => (
             <p className="text-sm text-destructive" key={issue}>
-              {issue}
+              {conflictText(issue, detail.lemma)}
             </p>
           ))}
           {detail.audio
-            .filter((clip) => clip.disposition !== 'sourceChanged')
+            .flatMap(({ disposition, ...clip }) =>
+              disposition === 'sourceChanged' ? [] : [{ ...clip, disposition }],
+            )
             .map((clip) => {
               const path = `${importHistoryPath}/${id}/audio/${clip.id}`
-              const label = audioLabels[clip.slot] ?? `题目语境 · ${clip.slot.split(':').at(-1)}`
+              const label = audioClipLabel(clip.slot)
               return (
                 <section key={clip.id} className="space-y-2">
-                  <h3 className="text-sm font-medium">{label}</h3>
+                  <h3 className="text-sm font-medium">
+                    {label} · {clipLabels[clip.disposition]}
+                  </h3>
                   <div className="grid gap-3 md:grid-cols-2">
                     {clip.previousAssetId && (
                       <div className="space-y-1">
-                        <p className="text-xs text-muted-foreground">旧音频</p>
+                        <p className="text-xs text-muted-foreground">现有音频</p>
                         <RevisionAudioControl
-                          label="试听旧音频"
+                          label="试听现有音频"
                           item={{
                             status: 'succeeded',
-                            label: `${label}旧音频`,
+                            label: `${label}现有音频`,
                             playbackPath: `${path}?version=old`,
                           }}
                         />
                       </div>
                     )}
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">包内音频</p>
+                      <p className="text-xs text-muted-foreground">导入音频</p>
                       <RevisionAudioControl
-                        label="试听包内音频"
+                        label="试听导入音频"
                         item={{
                           status: 'succeeded',
-                          label: `${label}包内音频`,
+                          label: `${label}导入音频`,
                           playbackPath: path,
                         }}
                       />

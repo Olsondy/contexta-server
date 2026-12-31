@@ -286,6 +286,13 @@ it('checks in an independent process and keeps the script preview, digest and pl
   expect(await service.getContentImportEntry(actor)).toBe(1)
   expect(await service.readContentImports(actor, { page: 1, query: '预览测试' })).toMatchObject({
     records: [{ id, status: 'ready' }],
+    total: 1,
+    page: 1,
+  })
+  // A page past the end shows the last page instead of an empty list.
+  expect(await service.readContentImports(actor, { page: 9, query: '预览测试' })).toMatchObject({
+    records: [{ id }],
+    page: 1,
   })
   const preview = await service.readImportPreview(id, bookCode, actor)
   const input = {

@@ -73,7 +73,7 @@ export default async function ContentImportPage({
           ['内容包', record.filename],
           ['来源', record.sourceEnvironment === 'local' ? '本地' : null],
           ['导出时间', record.exportedAt && formatDateTime(record.exportedAt)],
-          ['到达方式', record.method === 'push' ? '签名推送' : '手动上传'],
+          ['接收方式', record.method === 'push' ? '服务器推送' : '手动上传'],
           ['密钥', record.pushKeyName],
           ['大小', formatExportSize(record.size)],
           ['接收时间', record.receivedAt && formatDateTime(record.receivedAt)],
@@ -94,7 +94,7 @@ export default async function ContentImportPage({
       {status === 'uploading' &&
         (record.method === 'push' ? (
           <p role="status" className="text-sm text-muted-foreground">
-            正在等待源服务器传完内容包。传输中断后可在源服务器继续推送。
+            正在接收内容包。中断后可在本地管理端继续推送。
           </p>
         ) : (
           <ImportUpload existing={{ id: packageId, filename: record.filename }} />
@@ -123,7 +123,7 @@ export default async function ContentImportPage({
         <ImportPreview
           id={packageId}
           preview={preview}
-          rawCategory={stringParam('category')}
+          rawTab={stringParam('tab')}
           query={stringParam('q') ?? ''}
           wordId={stringParam('word')}
           page={Number.isSafeInteger(page) && page > 0 ? page : 1}

@@ -74,7 +74,7 @@ export async function removePushTargetAction(id: string, _state: State, _form: F
 
 export async function testPushTargetAction(id: string, _state: State, _form: FormData) {
   const actor = await requireContentExportActor()
-  return update(() => testPushTarget(id, actor), '连接成功，目标已接受签名')
+  return update(() => testPushTarget(id, actor), '连接成功，密钥有效')
 }
 
 export async function registerReceiverKeyAction(_state: State, form: FormData) {

@@ -34,7 +34,7 @@
 - `primary / primary-foreground` 是主操作背景与前景，`ring` 是焦点角色，当前跟随 `accent`；主操作也引用 `accent / accent-foreground`。`accent / accent-foreground` 统一承载强调色及其配对前景，选中控件与强调进度共用；菜单高亮使用 `accent-muted / accent-muted-foreground`；加强色与浅底通过 `accent-strong`、`accent-muted / accent-muted-foreground` 表达。
 - Satoshi 负责界面、品牌、数字与英文学习内容中的拉丁字符，中文回退现代系统字体栈。带 `lang="en"` 的学习对象继续统一消费 `.ctxa-type-word`，包括 Lemma、英文释义、例句、阅读、语境、题干、选项和证据；技术标识使用等宽字体。表格和列表中作为行主体的单词统一使用表格默认字号（`text-sm`）和 `font-medium`（任务列表、词本成员、发布确认单、审核队列、内容管理等一致），不再单独加粗；页面与抽屉标题中的单词不受此限。
 - Satoshi 注册与 Client 一致的 300/400/500/700/900 五个官方字重；当前正文与学习内容使用 400/700，控件标签使用 500（outline 按钮例外，使用 400，见 UI-043），300/900 作为正式预留，`font-semibold` 按可用字重匹配到 700。全局禁止字体合成。
-- 通用图标统一使用 `lucide-react`；品牌专有图形使用项目内的“落笔成线”标志。
+- 通用图标统一使用 `lucide-react`；品牌专有图形使用项目内的“理线成章”标志。
 
 ### 配色与主题整理状态（2026-10-07）
 
@@ -116,7 +116,7 @@
 - 主题入口收纳在 Sidebar 底部的 `AdminUserMenu` 中：菜单首行左侧以 `Palette + 主题` 复用退出项的图标、文字和对齐规格，右侧直接显示原有横向三段切换器；切换器以 `Monitor / Sun / Moon` 纯图标和滑动指示面表达 `system / light / dark`，不显示纵向图标文字项，也不增加二级菜单。
 - 不使用 `next-themes`、URL 配色预览或页面级色卡。
 
-Edition Loom 品牌标志是“落笔成线”：朝下落笔的钢笔尖，笔杆缠绕橙线，墨迹从笔尖流出并绕成线圈，对应写作与编织。运行时资产为透明底的 `public/brand/edition-loom-quill-thread-light.svg` 与 `edition-loom-quill-thread-dark.svg`，共享 `BrandMark` 随主题切换；404 页固定浅色，只用浅色版。图形来自[探索原型](https://github.com/Olsondy/contexta-resources/blob/main/assets/server/prototypes/brand/logo-exploration/index.html)的 S1-a「落笔成线」，使用不带蜡笔滤镜的笔触。Sidebar 与登录页统一使用 32px 图标，不加底色色块、圆角裁切、阴影或发光；浏览器图标 `src/app/icon.png` 使用加宽笔尖、线尾不绕圈的实心简版，笔尖取中间调紫色，在深浅标签栏上都可辨认。界面强调使用 `accent` 角色，与品牌图片的原色独立。Sidebar 名称为 14px、说明为 12px；登录页名称为 18px、与图标间距为 8px。
+Edition Loom 品牌标志是“理线成章”：三行文字合成 Edition 的 E，紫色是骨架，中间一行橙色是穿过的线，对应编排与编织。运行时资产为透明底的 `public/brand/edition-loom-lines-light.svg` 与 `edition-loom-lines-dark.svg`，共享 `BrandMark` 随主题切换；404 页固定浅色，只用浅色版。图形来自[探索原型](https://github.com/Olsondy/contexta-resources/blob/main/assets/server/prototypes/brand/logo-exploration/index.html)的 K4-b「理线成章 · 中」，只用两种纯色，无描边、渐变或纹理，所有尺寸共用同一图形。主标固定用紫橙；单色版只用于只能印一种颜色的场合，母版在 contexta-resources 的 `assets/server/brand/edition-loom/`。Sidebar 与登录页统一使用 32px 图标，不加底色色块、圆角裁切、阴影或发光；浏览器图标 `src/app/icon.png` 用同一图形，紫色取中间调，在深浅标签栏上都可辨认。界面强调使用 `accent` 角色，与品牌图片的原色独立。Sidebar 名称为 14px、说明为 12px；登录页名称为 18px、与图标间距为 8px。
 
 ## 页面结构
 

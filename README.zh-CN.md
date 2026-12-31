@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="public/brand/edition-loom-quill-thread-dark.svg" />
-    <img src="public/brand/edition-loom-quill-thread-light.svg" alt="Edition Loom" width="96" />
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/edition-loom-lines-dark.svg" />
+    <img src="public/brand/edition-loom-lines-light.svg" alt="Edition Loom" width="96" />
   </picture>
 </p>
 

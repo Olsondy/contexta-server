@@ -9,7 +9,7 @@ export default function NotFound() {
         <div className="status-brand">
           <Image
             className="status-logo"
-            src="/brand/edition-loom-quill-thread-light.svg"
+            src="/brand/edition-loom-lines-light.svg"
             width={36}
             height={36}
             alt=""

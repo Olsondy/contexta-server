@@ -514,7 +514,7 @@ it('uses the same preview for browser uploads and signed pushes and rejects a mi
   expect(await service.readImportPreview(wrong, bookCode, actor)).toBeNull()
   expect(await service.readContentImport(wrong, actor)).toMatchObject({
     status: 'failed',
-    failureReason: expect.stringContaining('校验'),
+    failureReason: expect.stringContaining('不完整或已损坏'),
   })
 })
 
@@ -736,7 +736,7 @@ it('pushes automatically after packing, keeps a download and allows a new delive
   await pushes.startContentPush(result.packageId, target.id, actor)
   await expect
     .poll(async () => (await pushes.readPushes(result.packageId, actor))[0], { timeout: 20_000 })
-    .toMatchObject({ status: 'failed', failureReason: expect.stringContaining('目标拒绝了签名') })
+    .toMatchObject({ status: 'failed', failureReason: expect.stringContaining('不认可当前密钥') })
   vi.stubEnv('PROVIDER_SECRET_ENCRYPTION_KEY', undefined)
   try {
     const fallback = await exporter.openContentExportDownload(result.packageId, actor)

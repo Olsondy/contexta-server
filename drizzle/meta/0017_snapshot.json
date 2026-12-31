@@ -1,5 +1,5 @@
 {
-  "id": "62befe7c-9fec-458b-86a4-8e29c5a02a17",
+  "id": "cd5c7961-dcbf-40ab-81da-4c88eb555db7",
   "prevId": "f85fa75b-6506-4b03-8d03-ebc776187ca8",
   "version": "7",
   "dialect": "postgresql",
@@ -4575,6 +4575,64 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.content_transfer_import_details": {
+      "name": "content_transfer_import_details",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "data": {
+          "name": "data",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "content_transfer_import_details_run_fk": {
+          "name": "content_transfer_import_details_run_fk",
+          "tableFrom": "content_transfer_import_details",
+          "tableTo": "content_transfer_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "content_transfer_import_details_actor_fk": {
+          "name": "content_transfer_import_details_actor_fk",
+          "tableFrom": "content_transfer_import_details",
+          "tableTo": "admin_users",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.content_transfer_packages": {
       "name": "content_transfer_packages",
       "schema": "",
@@ -4707,6 +4765,338 @@
       },
       "isRLSEnabled": false
     },
+    "public.content_transfer_previews": {
+      "name": "content_transfer_previews",
+      "schema": "",
+      "columns": {
+        "package_id": {
+          "name": "package_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "book_code": {
+          "name": "book_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "preview": {
+          "name": "preview",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "content_transfer_previews_upload_fk": {
+          "name": "content_transfer_previews_upload_fk",
+          "tableFrom": "content_transfer_previews",
+          "tableTo": "content_transfer_uploads",
+          "columnsFrom": [
+            "package_id"
+          ],
+          "columnsTo": [
+            "package_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "content_transfer_previews_pk": {
+          "name": "content_transfer_previews_pk",
+          "columns": [
+            "package_id",
+            "book_code"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.content_transfer_push_nonces": {
+      "name": "content_transfer_push_nonces",
+      "schema": "",
+      "columns": {
+        "key_id": {
+          "name": "key_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nonce": {
+          "name": "nonce",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "content_transfer_nonce_expiry_idx": {
+          "name": "content_transfer_nonce_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "content_transfer_nonce_key_fk": {
+          "name": "content_transfer_nonce_key_fk",
+          "tableFrom": "content_transfer_push_nonces",
+          "tableTo": "content_transfer_receiver_keys",
+          "columnsFrom": [
+            "key_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "content_transfer_push_nonces_pk": {
+          "name": "content_transfer_push_nonces_pk",
+          "columns": [
+            "key_id",
+            "nonce"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.content_transfer_pushes": {
+      "name": "content_transfer_pushes",
+      "schema": "",
+      "columns": {
+        "delivery_id": {
+          "name": "delivery_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_fingerprint": {
+          "name": "sender_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remote_package_id": {
+          "name": "remote_package_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "content_transfer_push_run_idx": {
+          "name": "content_transfer_push_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "content_transfer_push_delivery_fk": {
+          "name": "content_transfer_push_delivery_fk",
+          "tableFrom": "content_transfer_pushes",
+          "tableTo": "content_transfer_deliveries",
+          "columnsFrom": [
+            "delivery_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "content_transfer_push_run_fk": {
+          "name": "content_transfer_push_run_fk",
+          "tableFrom": "content_transfer_pushes",
+          "tableTo": "content_transfer_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "content_transfer_push_target_fk": {
+          "name": "content_transfer_push_target_fk",
+          "tableFrom": "content_transfer_pushes",
+          "tableTo": "content_transfer_targets",
+          "columnsFrom": [
+            "target_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.content_transfer_receiver_keys": {
+      "name": "content_transfer_receiver_keys",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "public_key": {
+          "name": "public_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "registered_by": {
+          "name": "registered_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "content_transfer_receiver_key_idx": {
+          "name": "content_transfer_receiver_key_idx",
+          "columns": [
+            {
+              "expression": "environment",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fingerprint",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "content_transfer_receiver_admin_fk": {
+          "name": "content_transfer_receiver_admin_fk",
+          "tableFrom": "content_transfer_receiver_keys",
+          "tableTo": "admin_users",
+          "columnsFrom": [
+            "registered_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.content_transfer_runs": {
       "name": "content_transfer_runs",
       "schema": "",
@@ -4794,6 +5184,54 @@
           "method": "btree",
           "with": {}
         },
+        "content_transfer_runs_one_check_idx": {
+          "name": "content_transfer_runs_one_check_idx",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"content_transfer_runs\".\"kind\" = 'check' and \"content_transfer_runs\".\"status\" in ('pending', 'running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "content_transfer_runs_one_inbound_idx": {
+          "name": "content_transfer_runs_one_inbound_idx",
+          "columns": [
+            {
+              "expression": "(1)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"content_transfer_runs\".\"kind\" in ('check', 'plan', 'import') and \"content_transfer_runs\".\"status\" in ('pending', 'running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "content_transfer_runs_active_push_idx": {
+          "name": "content_transfer_runs_active_push_idx",
+          "columns": [
+            {
+              "expression": "package_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"content_transfer_runs\".\"kind\" = 'push' and \"content_transfer_runs\".\"status\" in ('pending', 'running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "content_transfer_runs_package_idx": {
           "name": "content_transfer_runs_package_idx",
           "columns": [
@@ -4870,6 +5308,303 @@
         "content_transfer_runs_valid_status": {
           "name": "content_transfer_runs_valid_status",
           "value": "\"content_transfer_runs\".\"status\" in ('pending', 'running', 'succeeded', 'failed', 'interrupted', 'cancelled')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.content_transfer_sender_keys": {
+      "name": "content_transfer_sender_keys",
+      "schema": "",
+      "columns": {
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "public_key": {
+          "name": "public_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "encrypted_private_key": {
+          "name": "encrypted_private_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.content_transfer_targets": {
+      "name": "content_transfer_targets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "content_transfer_target_origin_idx": {
+          "name": "content_transfer_target_origin_idx",
+          "columns": [
+            {
+              "expression": "environment",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "origin",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"content_transfer_targets\".\"removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.content_transfer_uploads": {
+      "name": "content_transfer_uploads",
+      "schema": "",
+      "columns": {
+        "package_id": {
+          "name": "package_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expected_bytes": {
+          "name": "expected_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_backend": {
+          "name": "storage_backend",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "upload_id": {
+          "name": "upload_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_environment": {
+          "name": "source_environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "exported_at": {
+          "name": "exported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "report": {
+          "name": "report",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clips": {
+          "name": "clips",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "push_key_id": {
+          "name": "push_key_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "push_key_name": {
+          "name": "push_key_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "push_source_id": {
+          "name": "push_source_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "content_transfer_upload_push_source_idx": {
+          "name": "content_transfer_upload_push_source_idx",
+          "columns": [
+            {
+              "expression": "push_key_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "push_source_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "content_transfer_uploads_expiry_idx": {
+          "name": "content_transfer_uploads_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"content_transfer_uploads\".\"purged_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "content_transfer_uploads_package_fk": {
+          "name": "content_transfer_uploads_package_fk",
+          "tableFrom": "content_transfer_uploads",
+          "tableTo": "content_transfer_packages",
+          "columnsFrom": [
+            "package_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "content_transfer_upload_push_key_fk": {
+          "name": "content_transfer_upload_push_key_fk",
+          "tableFrom": "content_transfer_uploads",
+          "tableTo": "content_transfer_receiver_keys",
+          "columnsFrom": [
+            "push_key_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "content_transfer_uploads_positive_size": {
+          "name": "content_transfer_uploads_positive_size",
+          "value": "\"content_transfer_uploads\".\"expected_bytes\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -18682,6 +19417,126 @@
       },
       "isRLSEnabled": false
     },
+    "public.tts_bulk_export_packages": {
+      "name": "tts_bulk_export_packages",
+      "schema": "",
+      "columns": {
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_backend": {
+          "name": "storage_backend",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "byte_size": {
+          "name": "byte_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision_count": {
+          "name": "revision_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_count": {
+          "name": "item_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_purged_at": {
+          "name": "object_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tts_bulk_export_packages_storage_object_idx": {
+          "name": "tts_bulk_export_packages_storage_object_idx",
+          "columns": [
+            {
+              "expression": "storage_backend",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "object_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tts_bulk_export_packages_job_id_tts_bulk_export_jobs_id_fk": {
+          "name": "tts_bulk_export_packages_job_id_tts_bulk_export_jobs_id_fk",
+          "tableFrom": "tts_bulk_export_packages",
+          "tableTo": "tts_bulk_export_jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "tts_bulk_export_packages_job_id_number_pk": {
+          "name": "tts_bulk_export_packages_job_id_number_pk",
+          "columns": [
+            "job_id",
+            "number"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "tts_bulk_export_packages_sha256_shape": {
+          "name": "tts_bulk_export_packages_sha256_shape",
+          "value": "\"tts_bulk_export_packages\".\"sha256\" ~ '^[a-f0-9]{64}$'"
+        },
+        "tts_bulk_export_packages_counts": {
+          "name": "tts_bulk_export_packages_counts",
+          "value": "\"tts_bulk_export_packages\".\"number\" > 0 and \"tts_bulk_export_packages\".\"byte_size\" > 0 and \"tts_bulk_export_packages\".\"revision_count\" > 0 and \"tts_bulk_export_packages\".\"item_count\" between 1 and 10000"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.tts_import_items": {
       "name": "tts_import_items",
       "schema": "",
@@ -18958,7 +19813,26 @@
           "name": "sha256",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "upload_id": {
+          "name": "upload_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upload_fingerprint": {
+          "name": "upload_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_bytes": {
+          "name": "received_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "mime_type": {
           "name": "mime_type",
@@ -19126,6 +20000,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "tts_import_jobs_resume_idx": {
+          "name": "tts_import_jobs_resume_idx",
+          "columns": [
+            {
+              "expression": "requested_by_admin_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "upload_fingerprint",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "byte_size",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"tts_import_jobs\".\"status\" = 'pending' and \"tts_import_jobs\".\"upload_completed_at\" is null and \"tts_import_jobs\".\"object_purged_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -19155,13 +20057,21 @@
           "name": "tts_import_jobs_sha256_shape",
           "value": "\"tts_import_jobs\".\"sha256\" ~ '^[a-f0-9]{64}$'"
         },
+        "tts_import_jobs_multipart_facts": {
+          "name": "tts_import_jobs_multipart_facts",
+          "value": "(\"tts_import_jobs\".\"upload_id\" is null and \"tts_import_jobs\".\"upload_fingerprint\" is null and \"tts_import_jobs\".\"sha256\" is not null) or (\"tts_import_jobs\".\"upload_id\" is not null and coalesce(\"tts_import_jobs\".\"upload_fingerprint\" ~ '^[a-f0-9]{64}$', false))"
+        },
+        "tts_import_jobs_received_bytes": {
+          "name": "tts_import_jobs_received_bytes",
+          "value": "\"tts_import_jobs\".\"received_bytes\" between 0 and \"tts_import_jobs\".\"byte_size\""
+        },
         "tts_import_jobs_mime_type": {
           "name": "tts_import_jobs_mime_type",
           "value": "\"tts_import_jobs\".\"mime_type\" = 'application/zip'"
         },
         "tts_import_jobs_byte_size": {
           "name": "tts_import_jobs_byte_size",
-          "value": "\"tts_import_jobs\".\"byte_size\" between 1 and 67108864"
+          "value": "\"tts_import_jobs\".\"byte_size\" between 1 and 2000000000"
         },
         "tts_import_jobs_attempts_nonnegative": {
           "name": "tts_import_jobs_attempts_nonnegative",

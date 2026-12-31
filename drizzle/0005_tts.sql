@@ -147,6 +147,21 @@ CREATE TABLE "tts_bulk_export_jobs" (
 	CONSTRAINT "tts_bulk_export_jobs_storage_facts_complete" CHECK (("tts_bulk_export_jobs"."storage_backend" is null and "tts_bulk_export_jobs"."bucket_role" is null and "tts_bulk_export_jobs"."object_key" is null and "tts_bulk_export_jobs"."sha256" is null and "tts_bulk_export_jobs"."mime_type" is null and "tts_bulk_export_jobs"."byte_size" is null) or ("tts_bulk_export_jobs"."storage_backend" is not null and "tts_bulk_export_jobs"."bucket_role" = 'transfer' and "tts_bulk_export_jobs"."object_key" is not null and "tts_bulk_export_jobs"."sha256" ~ '^[a-f0-9]{64}$' and "tts_bulk_export_jobs"."mime_type" = 'application/zip' and "tts_bulk_export_jobs"."byte_size" > 0))
 );
 --> statement-breakpoint
+CREATE TABLE "tts_bulk_export_packages" (
+	"job_id" uuid NOT NULL,
+	"number" integer NOT NULL,
+	"storage_backend" text NOT NULL,
+	"object_key" text NOT NULL,
+	"sha256" text NOT NULL,
+	"byte_size" integer NOT NULL,
+	"revision_count" integer NOT NULL,
+	"item_count" integer NOT NULL,
+	"object_purged_at" timestamp with time zone,
+	CONSTRAINT "tts_bulk_export_packages_job_id_number_pk" PRIMARY KEY("job_id","number"),
+	CONSTRAINT "tts_bulk_export_packages_sha256_shape" CHECK ("tts_bulk_export_packages"."sha256" ~ '^[a-f0-9]{64}$'),
+	CONSTRAINT "tts_bulk_export_packages_counts" CHECK ("tts_bulk_export_packages"."number" > 0 and "tts_bulk_export_packages"."byte_size" > 0 and "tts_bulk_export_packages"."revision_count" > 0 and "tts_bulk_export_packages"."item_count" between 1 and 10000)
+);
+--> statement-breakpoint
 CREATE TABLE "tts_import_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"reading_key" text DEFAULT '' NOT NULL,
@@ -177,9 +192,12 @@ CREATE TABLE "tts_import_jobs" (
 	"storage_backend" text NOT NULL,
 	"bucket_role" text DEFAULT 'transfer' NOT NULL,
 	"object_key" text NOT NULL,
-	"sha256" text NOT NULL,
+	"sha256" text,
+	"upload_id" text,
+	"upload_fingerprint" text,
 	"mime_type" text DEFAULT 'application/zip' NOT NULL,
 	"byte_size" integer NOT NULL,
+	"received_bytes" integer DEFAULT 0 NOT NULL,
 	"requested_by_admin_user_id" text NOT NULL,
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"max_attempts" integer DEFAULT 3 NOT NULL,
@@ -200,10 +218,12 @@ CREATE TABLE "tts_import_jobs" (
 	CONSTRAINT "tts_import_jobs_bucket_role" CHECK ("tts_import_jobs"."bucket_role" = 'transfer'),
 	CONSTRAINT "tts_import_jobs_sha256_shape" CHECK ("tts_import_jobs"."sha256" ~ '^[a-f0-9]{64}$'),
 	CONSTRAINT "tts_import_jobs_mime_type" CHECK ("tts_import_jobs"."mime_type" = 'application/zip'),
-	CONSTRAINT "tts_import_jobs_byte_size" CHECK ("tts_import_jobs"."byte_size" between 1 and 67108864),
+	CONSTRAINT "tts_import_jobs_byte_size" CHECK ("tts_import_jobs"."byte_size" between 1 and 2000000000),
 	CONSTRAINT "tts_import_jobs_attempts_nonnegative" CHECK ("tts_import_jobs"."attempts" >= 0),
 	CONSTRAINT "tts_import_jobs_max_attempts_positive" CHECK ("tts_import_jobs"."max_attempts" > 0),
-	CONSTRAINT "tts_import_jobs_counts_nonnegative" CHECK ("tts_import_jobs"."item_count" >= 0 and "tts_import_jobs"."succeeded_count" >= 0 and "tts_import_jobs"."rejected_count" >= 0 and "tts_import_jobs"."failed_count" >= 0)
+	CONSTRAINT "tts_import_jobs_counts_nonnegative" CHECK ("tts_import_jobs"."item_count" >= 0 and "tts_import_jobs"."succeeded_count" >= 0 and "tts_import_jobs"."rejected_count" >= 0 and "tts_import_jobs"."failed_count" >= 0),
+	CONSTRAINT "tts_import_jobs_multipart_facts" CHECK (("tts_import_jobs"."upload_id" is null and "tts_import_jobs"."upload_fingerprint" is null and "tts_import_jobs"."sha256" is not null) or ("tts_import_jobs"."upload_id" is not null and coalesce("tts_import_jobs"."upload_fingerprint" ~ '^[a-f0-9]{64}$', false))),
+	CONSTRAINT "tts_import_jobs_received_bytes" CHECK ("tts_import_jobs"."received_bytes" between 0 and "tts_import_jobs"."byte_size")
 );
 --> statement-breakpoint
 CREATE TABLE "tts_job_items" (
@@ -441,6 +461,7 @@ ALTER TABLE "revision_audio_bindings" ADD CONSTRAINT "revision_audio_bindings_bo
 ALTER TABLE "tts_bulk_export_items" ADD CONSTRAINT "tts_bulk_export_items_tts_bulk_export_job_id_tts_bulk_export_jobs_id_fk" FOREIGN KEY ("tts_bulk_export_job_id") REFERENCES "public"."tts_bulk_export_jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tts_bulk_export_items" ADD CONSTRAINT "tts_bulk_export_items_word_revision_id_word_revisions_id_fk" FOREIGN KEY ("word_revision_id") REFERENCES "public"."word_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tts_bulk_export_jobs" ADD CONSTRAINT "tts_bulk_export_jobs_requested_by_admin_user_id_admin_users_id_fk" FOREIGN KEY ("requested_by_admin_user_id") REFERENCES "public"."admin_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "tts_bulk_export_packages" ADD CONSTRAINT "tts_bulk_export_packages_job_id_tts_bulk_export_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."tts_bulk_export_jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tts_import_items" ADD CONSTRAINT "tts_import_items_tts_import_job_id_tts_import_jobs_id_fk" FOREIGN KEY ("tts_import_job_id") REFERENCES "public"."tts_import_jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tts_import_items" ADD CONSTRAINT "tts_import_items_word_revision_id_word_revisions_id_fk" FOREIGN KEY ("word_revision_id") REFERENCES "public"."word_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tts_import_items" ADD CONSTRAINT "tts_import_items_audio_asset_id_audio_assets_id_fk" FOREIGN KEY ("audio_asset_id") REFERENCES "public"."audio_assets"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -482,10 +503,12 @@ CREATE UNIQUE INDEX "tts_bulk_export_items_job_position_idx" ON "tts_bulk_export
 CREATE UNIQUE INDEX "tts_bulk_export_items_job_audio_file_idx" ON "tts_bulk_export_items" USING btree ("tts_bulk_export_job_id","audio_file");--> statement-breakpoint
 CREATE INDEX "tts_bulk_export_items_revision_idx" ON "tts_bulk_export_items" USING btree ("word_revision_id");--> statement-breakpoint
 CREATE INDEX "tts_bulk_export_jobs_claim_idx" ON "tts_bulk_export_jobs" USING btree ("status","available_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "tts_bulk_export_packages_storage_object_idx" ON "tts_bulk_export_packages" USING btree ("storage_backend","object_key");--> statement-breakpoint
 CREATE UNIQUE INDEX "tts_import_items_job_manifest_item_idx" ON "tts_import_items" USING btree ("tts_import_job_id","manifest_item_id");--> statement-breakpoint
 CREATE INDEX "tts_import_items_revision_idx" ON "tts_import_items" USING btree ("word_revision_id","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "tts_import_jobs_storage_object_idx" ON "tts_import_jobs" USING btree ("storage_backend","object_key");--> statement-breakpoint
 CREATE INDEX "tts_import_jobs_claim_idx" ON "tts_import_jobs" USING btree ("status","available_at");--> statement-breakpoint
+CREATE INDEX "tts_import_jobs_resume_idx" ON "tts_import_jobs" USING btree ("requested_by_admin_user_id","upload_fingerprint","byte_size") WHERE "tts_import_jobs"."status" = 'pending' and "tts_import_jobs"."upload_completed_at" is null and "tts_import_jobs"."object_purged_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "tts_job_items_job_position_idx" ON "tts_job_items" USING btree ("tts_job_id","position");--> statement-breakpoint
 CREATE UNIQUE INDEX "tts_job_items_job_slot_instance_idx" ON "tts_job_items" USING btree ("tts_job_id","word_revision_id","slot_instance_key");--> statement-breakpoint
 CREATE INDEX "tts_job_items_revision_idx" ON "tts_job_items" USING btree ("word_revision_id","created_at");--> statement-breakpoint

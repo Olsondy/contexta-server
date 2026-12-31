@@ -26,6 +26,10 @@ import {
   exportStatuses,
 } from './contracts'
 
+// The index repeats module content in its normalized rows and adds record fields. Four real
+// packages of 240 to 968 revisions had 2.52 to 2.58 index bytes per byte of module text.
+const indexBytesPerModuleByte = 2.6
+
 export class ExportSelectionUnavailable extends Error {}
 
 export async function exportBookOptions(): Promise<ExportBookOption[]> {
@@ -127,7 +131,7 @@ export async function estimateExport(selection: ExportSelection): Promise<Export
         revisionIds.length > 0
           ? await tx
               .select({
-                estimatedBytes:
+                moduleBytes:
                   sql<number>`coalesce(sum(octet_length(${revisionContentModules.payload}::text)), 0)`.mapWith(
                     Number,
                   ),
@@ -145,13 +149,14 @@ export async function estimateExport(selection: ExportSelection): Promise<Export
           return book ? [{ id, code: book.code, name: book.name, wordCount: book.wordCount }] : []
         }),
         wordCount: new Set(revisions.map((r) => r.wordId)).size,
-        estimatedBytes: size?.estimatedBytes ?? 0,
+        indexBytes: Math.round((size?.moduleBytes ?? 0) * indexBytesPerModuleByte),
         audio,
       }
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )
-  const { audio, ...estimate } = snapshot
+  const { audio, ...content } = snapshot
+  const estimate = { ...content, estimatedBytes: content.indexBytes }
   if (!audio) return { ...estimate, audioCount: 0, missingAudio: [] }
 
   // Listing-level check: packing reads every file and reports the ones it cannot find.

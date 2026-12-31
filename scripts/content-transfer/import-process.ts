@@ -34,12 +34,13 @@ import { getObjectStorageProvider, getResourceStorageProvider } from '@/modules/
 import { readContentMigrationArchive } from '../content-migration/archive'
 import { type MigrationHandle, withMigrationImportSession } from '../content-migration/database'
 import { ContentMigrationError, migrationFailureDiagnostic } from '../content-migration/failure'
+import type { MigrationAudioPlan } from '../content-migration/group-plan'
 import {
   groupImportManifest,
   importContentMigrationPackage,
   type MigrationGroup,
 } from '../content-migration/import-package'
-import { migrationTargetDigest } from '../content-migration/target-state'
+import { migrationTargetDigest, migrationTargetState } from '../content-migration/target-state'
 import { downloadTransferArchive } from './download-archive'
 import { claimTransferRun, runTransferProcess } from './run-process'
 
@@ -47,7 +48,7 @@ class ArchiveChanged extends ContentMigrationError {}
 
 class PreviewChanged extends ContentMigrationError {
   constructor(book?: string) {
-    super(`${book ? `${book}：` : ''}线上内容在预览后有变化，请重新预览。`)
+    super(`${book ? `${book}：` : ''}线上内容在预览后有变化，请重新对比。`)
   }
 }
 
@@ -64,6 +65,22 @@ function counts(report: ContentMigrationImportReport): ImportCounts {
     members: report.wordbookWords.inserted,
     conflicts: report.conflicts,
   }
+}
+
+type AudioChange = Pick<MigrationAudioPlan, 'id' | 'disposition' | 'previousHash'>
+const audioChangeKey = ({ id, disposition, previousHash }: AudioChange) =>
+  `${id}:${disposition}:${previousHash ?? ''}`
+
+/** Every audio change the preview listed, in any wordbook: selecting fewer books moves a shared one. */
+async function previewedAudioChanges(tx: MigrationHandle, packageId: string) {
+  const changes = await tx.execute<AudioChange>(sql`
+    select distinct clip->>'id' as id, clip->>'disposition' as disposition,
+      clip->>'previousHash' as "previousHash"
+    from ${contentTransferPreviews},
+      jsonb_array_elements(${contentTransferPreviews.preview}->'words') word,
+      jsonb_array_elements(word->'audio') clip
+    where ${contentTransferPreviews.packageId} = ${packageId}`)
+  return new Set(changes.map(audioChangeKey))
 }
 
 async function currentAdmin(tx: MigrationHandle, actorId: string, lock = false) {
@@ -166,10 +183,13 @@ async function importPackage(runId: string) {
             code: contentTransferPreviews.bookCode,
             name: sql<string>`${contentTransferPreviews.preview}->>'name'`,
             target: sql<string | null>`${contentTransferPreviews.preview}->>'targetDigest'`,
+            own: sql<string | null>`${contentTransferPreviews.preview}->>'ownDigest'`,
           })
           .from(contentTransferPreviews)
           .where(eq(contentTransferPreviews.packageId, packageId))
         const expected = new Map(previews.map((book) => [book.code, book]))
+        const baselines = new Map<string, string>()
+        const sharedChanged = new Set<string>()
         const prepared: ImportBookResult[] = []
         await importContentMigrationPackage(
           {
@@ -177,10 +197,30 @@ async function importPackage(runId: string) {
             dryRun: true,
             async onBaseline(groups, tx) {
               for (const group of groups) {
-                const book = expected.get(group.wordbookCode ?? '')
-                if (!book?.target || book.target !== (await migrationTargetDigest(tx, group)))
-                  throw new PreviewChanged(book?.name)
+                const code = group.wordbookCode ?? ''
+                const book = expected.get(code)
+                const target = await migrationTargetState(tx, group)
+                if (!book?.target) throw new PreviewChanged(book?.name)
+                if (book.target !== target.digest) {
+                  if (book.own !== target.ownDigest || selection.get(group.wordbookCode)?.size)
+                    throw new PreviewChanged(book.name)
+                  sharedChanged.add(code)
+                }
+                baselines.set(code, target.digest)
               }
+            },
+            async onGroupPlan(plan, tx) {
+              const code = plan.wordbookCode ?? ''
+              if (!sharedChanged.has(code)) return
+              // Another import changed shared audio. Go on only if nothing beyond the preview is written.
+              const previewed = await previewedAudioChanges(tx, packageId)
+              if (
+                plan.audio.some(
+                  (clip) =>
+                    clip.disposition !== 'unchanged' && !previewed.has(audioChangeKey(clip)),
+                )
+              )
+                throw new PreviewChanged(expected.get(code)?.name)
             },
             dashboard: {
               runId,
@@ -189,11 +229,12 @@ async function importPackage(runId: string) {
               async afterGroup(group, report) {
                 const code = group.wordbookCode ?? ''
                 const book = expected.get(code)
-                if (!book?.target) throw new PreviewChanged(book?.name)
+                const targetDigest = baselines.get(code)
+                if (!book || !targetDigest) throw new PreviewChanged(book?.name)
                 prepared.push({
                   code,
                   name: book.name,
-                  targetDigest: book.target,
+                  targetDigest,
                   expected: counts(report),
                 })
                 run.setProgress(30 + Math.floor((60 * prepared.length) / selection.size))
@@ -230,10 +271,12 @@ async function importPackage(runId: string) {
       error instanceof ContentMigrationError
         ? error.message
         : needsPreview
-          ? '线上内容在导入时发生变化，请重新预览。'
+          ? '线上内容在导入时发生变化，请重新对比。'
           : '导入处理失败，请重试。'
-    await db.transaction((tx) =>
-      finishImportRun(
+    await db.transaction(async (tx) => {
+      if (kind === 'plan' && needsPreview)
+        await saveImportData(tx, runId, { ...data, needsPreview })
+      await finishImportRun(
         tx,
         runId,
         kind,
@@ -241,8 +284,8 @@ async function importPackage(runId: string) {
         reason.slice(0, 1500),
         needsPreview,
         error instanceof ArchiveChanged,
-      ),
-    )
+      )
+    })
   } finally {
     await run.close()
     await discardCheckScratch(environment, runId, 'imports')

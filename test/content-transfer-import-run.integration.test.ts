@@ -12,9 +12,11 @@ import {
   sealContentModule,
 } from '@/modules/content/generation/content-modules/registry'
 import { MockAgentContentGenerationProvider } from '@/modules/content/generation/mock-agent-provider'
+import { stableGenerationHash } from '@/modules/content/generation/stable-hash'
 import { runGenerationStages } from '@/modules/content/generation/stage-runner'
 import { encodeWavToMp3 } from '@/modules/content/tts/mp3-encoder'
 import { extractTtsSourceInputs } from '@/modules/content/tts/source-inputs'
+import { pronunciationReading } from '@/modules/content/tts/word-pronunciation'
 import {
   fingerprintTransferFile,
   uploadMissingTransferParts,
@@ -166,10 +168,56 @@ async function attachReading(
   return { assetId, job, item, asset }
 }
 
+async function attachPronunciation(
+  word: { id: string; lemma: string; modules: ContentModule[] },
+  take: string,
+  version: number,
+) {
+  const hash = stableGenerationHash(word.lemma)
+  const reading = pronunciationReading(
+    word.modules.find(({ moduleType }) => moduleType === 'pronunciation')?.payload,
+    'american',
+  )
+  const bytes = encodeWavToMp3(createDeterministicFakeWav(`${word.lemma}:${take}`, 24_000))
+  const objectKey = `tts/fixture/${word.id}-us-${take}.mp3`
+  const asset = await storage.putImmutable({
+    bucketRole: 'media',
+    objectKey,
+    bytes,
+    mimeType: 'audio/mpeg',
+  })
+  const job = randomUUID()
+  const item = randomUUID()
+  const assetId = randomUUID()
+  await sql`insert into tts_import_jobs
+    (id,status,storage_backend,bucket_role,object_key,sha256,mime_type,byte_size,requested_by_admin_user_id,available_at)
+    values (${job},'succeeded','s3','transfer',${`fixture/${job}.zip`},${'a'.repeat(64)},'application/zip',1,${actor.adminUserId},now())`
+  await sql`insert into tts_import_items
+    (id,tts_import_job_id,manifest_item_id,word_id,slot_instance_key,source_text_hash,status)
+    values (${item},${job},${randomUUID()},${word.id},'word.pronunciation.us',${hash},'succeeded')`
+  await sql`insert into audio_assets
+    (id,storage_backend,bucket_role,object_key,sha256,mime_type,byte_size,duration_ms,source_type,source_ref_id)
+    values (${assetId},'s3','media',${objectKey},${asset.sha256},'audio/mpeg',${bytes.length},500,'external_import',${item})`
+  const bind = async (bindingVersion: number) => {
+    await sql`update word_pronunciation_bindings set status='superseded' where word_id=${word.id}`
+    await sql`insert into word_pronunciation_bindings
+      (word_id,accent,phonetic,reading_key,source_text_hash,audio_asset_id,bound_by_tts_import_item_id,binding_version)
+      values (${word.id},'american',${reading.phonetic},${reading.readingKey},${hash},${assetId},${item},${bindingVersion})`
+  }
+  await bind(version)
+  return bind
+}
+
 async function createPackage(
   lemma: string,
   otherLemma: string,
-  opts: { divergent?: boolean; audio?: boolean; release?: boolean; replacement?: boolean } = {},
+  opts: {
+    divergent?: boolean
+    audio?: boolean
+    release?: boolean
+    replacement?: boolean
+    pronunciation?: boolean
+  } = {},
 ) {
   const purpose = await ensureTestLearningPurpose(sql)
   const { themeId } = await createTestContentTheme(sql, actor.adminUserId)
@@ -211,6 +259,9 @@ async function createPackage(
       )
   const audio = opts.audio ? await attachReading(exclusive) : undefined
   if (opts.replacement) await attachReading(shared)
+  const bindIncomingPronunciation = opts.pronunciation
+    ? await attachPronunciation(shared, 'source', 1)
+    : undefined
   const source = resolve(directory, lemma)
   await exporter.exportContentMigrationPackage({
     database,
@@ -233,6 +284,7 @@ async function createPackage(
       expectedSha256: audio.asset.sha256,
     })
   }
+  if (opts.pronunciation) await attachPronunciation(shared, 'target', 2)
   await sql`delete from word_revisions where id = ${exclusive.revisionId}`
   if (opts.replacement) {
     await sql`update revision_audio_bindings set status='superseded' where word_revision_id=${shared.revisionId}`
@@ -274,23 +326,27 @@ async function createPackage(
     })
     .not.toBe('checking')
   expect(await uploads.readContentImport(packageId, actor)).toMatchObject({ status: 'ready' })
-  return { packageId, a, b, shared, exclusive, incoming, filename }
+  return { packageId, a, b, shared, exclusive, incoming, filename, bindIncomingPronunciation }
 }
 
 function choose(...codes: string[]): ImportChoice {
   return codes.map((code) => ({ code, forceRevisionIds: [] }))
 }
 
-async function prepare(packageId: string, selection: ImportChoice) {
+async function plan(packageId: string, selection: ImportChoice) {
   const { runId } = await runs.prepareContentImport(packageId, selection, actor)
   await expect
     .poll(async () => (await runs.readContentImportPlan(packageId, runId, actor))?.status, {
       timeout: 10_000,
     })
     .not.toMatch(/pending|running/u)
-  const plan = await runs.readContentImportPlan(packageId, runId, actor)
-  expect(plan).toMatchObject({ status: 'succeeded', reason: null })
-  return { id: runId, totals: plan?.totals }
+  return { id: runId, plan: await runs.readContentImportPlan(packageId, runId, actor) }
+}
+
+async function prepare(packageId: string, selection: ImportChoice) {
+  const prepared = await plan(packageId, selection)
+  expect(prepared.plan).toMatchObject({ status: 'succeeded', reason: null, needsPreview: false })
+  return { id: prepared.id, totals: prepared.plan?.totals }
 }
 
 async function result(packageId: string) {
@@ -405,19 +461,19 @@ it('does not accept external edits to the second book as a consequence of the fi
   await runs.confirmContentImport(packageId, plan.id, actor)
   expect(await result(packageId)).toMatchObject({
     status: 'failed',
-    failureReason: expect.stringContaining('请重新预览'),
+    failureReason: expect.stringContaining('请重新对比'),
     data: {
       needsPreview: true,
       books: [
         { code: a.code, actual: { updated: 1 } },
-        { code: b.code, failure: expect.stringContaining('请重新预览') },
+        { code: b.code, failure: expect.stringContaining('请重新对比') },
       ],
     },
   })
   const committed = await versions(shared.id)
   expect(committed.filter((row) => row.creation_method === 'import')).toHaveLength(1)
   expect(await versions(exclusive.id)).toEqual([])
-  await expect(runs.resumeContentImport(packageId, actor)).rejects.toThrow('请重新预览')
+  await expect(runs.resumeContentImport(packageId, actor)).rejects.toThrow('请重新对比')
   await uploads.beginContentCheck(packageId, actor)
   await expect
     .poll(async () => (await uploads.readContentImport(packageId, actor))?.status, {
@@ -436,6 +492,41 @@ it('does not accept external edits to the second book as a consequence of the fi
     },
   })
   expect(await versions(shared.id)).toEqual(committed)
+})
+
+it('imports without a new comparison after another package brought the same shared pronunciation', async () => {
+  const { packageId, b, bindIncomingPronunciation } = await createPackage('cohesive', 'astute', {
+    pronunciation: true,
+  })
+  expect((await prepare(packageId, choose(b.code))).totals).toMatchObject({ replaced: 1 })
+  await bindIncomingPronunciation?.(3)
+  const prepared = await prepare(packageId, choose(b.code))
+  expect(prepared.totals).toMatchObject({ replaced: 0, updated: 1, added: 1 })
+  await runs.confirmContentImport(packageId, prepared.id, actor)
+  expect(await result(packageId)).toMatchObject({
+    status: 'succeeded',
+    data: { books: [{ code: b.code, actual: { replaced: 0, updated: 1, added: 1 } }] },
+  })
+})
+
+it('requires a new comparison when the import would go beyond the preview', async () => {
+  const { packageId, b, shared, bindIncomingPronunciation } = await createPackage(
+    'eloquent',
+    'frugal',
+    { pronunciation: true },
+  )
+  const outdated = {
+    status: 'failed',
+    needsPreview: true,
+    reason: expect.stringContaining('请重新对比'),
+  }
+  // Someone voiced the word again: the preview never listed this clip as replaced.
+  await attachPronunciation(shared, 'edited', 3)
+  expect((await plan(packageId, choose(b.code))).plan).toMatchObject(outdated)
+  await bindIncomingPronunciation?.(4)
+  await prepare(packageId, choose(b.code))
+  await sql`update wordbook_words set position=8 where wordbook_id=${b.id}`
+  expect((await plan(packageId, choose(b.code))).plan).toMatchObject(outdated)
 })
 
 it('refuses the dashboard while the script holds the lock and counts replacements for selected books only', async () => {

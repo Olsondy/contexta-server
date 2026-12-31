@@ -13,7 +13,7 @@ import {
 import { logger } from '@/lib/logger'
 import { appendAuditLog } from '@/modules/audit/service'
 import { exportArtifact } from './artifacts'
-import { type ExportRunStatus, exportSelectionSchema } from './contracts'
+import { type ExportRunStatus, exportLimitIssue, exportSelectionSchema } from './contracts'
 import { estimateExport, exportBookOptions } from './estimate'
 import { type ExportActor, requireExport } from './export-access'
 import { launchTransferProcess } from './launch'
@@ -57,6 +57,8 @@ export async function startContentExport(
   selection.audioSlots = [...new Set(selection.audioSlots)]
   const estimate = await estimateExport(selection)
   if (estimate.wordCount === 0) return { error: '没有符合所选审核状态的词条。' } as const
+  const limitIssue = exportLimitIssue(estimate.indexBytes)
+  if (limitIssue) return { error: limitIssue } as const
   const packageId = randomUUID()
   const runId = randomUUID()
   await db.transaction(async (tx) => {

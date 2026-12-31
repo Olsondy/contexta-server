@@ -141,6 +141,7 @@ export async function readContentImportPlan(id: string, planId: string, actor: I
       status: contentTransferRuns.status,
       reason: contentTransferRuns.failureReason,
       totals: sql<ImportRunData['totals']>`${contentTransferImportDetails.data}->'totals'`,
+      needsPreview: sql<boolean>`coalesce((${contentTransferImportDetails.data}->>'needsPreview')::boolean, false)`,
     })
     .from(contentTransferRuns)
     .innerJoin(contentTransferImportDetails, eq(contentTransferImportDetails.runId, runId))
@@ -206,7 +207,7 @@ export async function resumeContentImport(id: string, actor: ImportActor) {
     const { data } = previous
     if (data.needsUpload) throw new ContentUploadError('内容包校验失败，请重新上传。')
     if (data.needsPreview || checked.checkId !== data.checkId || checked.sha256 !== data.sha256)
-      throw new ContentUploadError('线上内容已变化，请重新预览。')
+      throw new ContentUploadError('线上内容已变化，请重新对比。')
     const books: ImportBookResult[] = data.books.map(({ failure: _failure, ...book }) => book)
     return reserveRun(tx, packageId, actor, 'import', {
       ...data,

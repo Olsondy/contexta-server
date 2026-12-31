@@ -10,7 +10,7 @@ import { exportSelectionSchema } from '@/modules/content-transfer/contracts'
 import { interruptExpiredPushes } from '@/modules/content-transfer/push-runs'
 import { discardIncompleteExport, exportRunScope } from '@/modules/content-transfer/repository'
 import { getResourceStorageProvider } from '@/modules/object-storage'
-import { writeContentMigrationArchive } from '../content-migration/archive'
+import { ArchiveTooLargeError, writeContentMigrationArchive } from '../content-migration/archive'
 import { exportContentMigrationPackage } from '../content-migration/export-package'
 
 import { claimTransferRun, runTransferProcess, TransferStopped } from './run-process'
@@ -110,7 +110,8 @@ async function pack(runId: string) {
         .set({
           status: 'failed',
           completedAt: new Date(),
-          failureReason: '内容打包失败，请重试。',
+          failureReason:
+            error instanceof ArchiveTooLargeError ? error.message : '内容打包失败，请重试。',
         })
         .where(activeRun)
     }

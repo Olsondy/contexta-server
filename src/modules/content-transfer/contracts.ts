@@ -42,10 +42,21 @@ export type ExportBookOption = Omit<ExportBookSnapshot, 'code' | 'wordCount'> & 
   wordCountByStatusMask: Array<{ mask: number; count: number }>
 }
 
+/** The index holds all text of a package and is parsed in memory, so it has its own limit. */
+export const exportIndexLimitBytes = 128 * 1024 * 1024
+export const exportTooLargeReason = '内容超过单个内容包的上限，请减少词本，分几次导出。'
+
+export function exportLimitIssue(indexBytes: number) {
+  if (indexBytes <= exportIndexLimitBytes) return null
+  const percent = Math.ceil((indexBytes / exportIndexLimitBytes - 1) * 100)
+  return `所选内容超出单个内容包的上限约 ${percent}%，请减少词本，分几次导出。`
+}
+
 export type ExportEstimate = {
   books: ExportBookSnapshot[]
   wordCount: number
   estimatedBytes: number
+  indexBytes: number
   audioCount: number
   missingAudio: Array<{ key: string; word: string; slot: (typeof exportSlots)[number] }>
 }

@@ -93,7 +93,7 @@ export default async function ContentImportRunPage({
           ) : run.data.needsPreview ? (
             <RecheckImport
               id={packageId}
-              label="重新预览"
+              label="重新对比"
               returnHref={`${importHistoryPath}/${packageId}`}
             />
           ) : (

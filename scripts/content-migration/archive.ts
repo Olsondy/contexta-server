@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs'
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { exportIndexLimitBytes, exportTooLargeReason } from '@/modules/content-transfer/contracts'
 import { assertObjectKey, sha256Bytes } from '@/modules/object-storage/provider'
 import { ContentMigrationError } from './failure'
 import {
@@ -16,7 +17,6 @@ import {
 // Audio is already compressed. A small JSON index followed by raw objects permits bounded-memory
 // streaming and random access without extraction, external tar, or another archive dependency.
 const MAGIC = Buffer.from('contexta-content-archive.v1\n')
-const MAX_INDEX_BYTES = 128 * 1024 * 1024
 const indexSchema = z.object({
   manifest: contentMigrationManifestSchema,
   objects: z.array(
@@ -27,6 +27,8 @@ const indexSchema = z.object({
     }),
   ),
 })
+
+export class ArchiveTooLargeError extends ContentMigrationError {}
 
 async function readExactly(
   file: Awaited<ReturnType<typeof open>>,
@@ -63,7 +65,7 @@ export async function writeContentMigrationArchive(directory: string, destinatio
       objects: [...objects.values()],
     }),
   )
-  if (index.length > MAX_INDEX_BYTES) throw new ContentMigrationError('Archive index is too large')
+  if (index.length > exportIndexLimitBytes) throw new ArchiveTooLargeError(exportTooLargeReason)
   const length = Buffer.alloc(4)
   length.writeUInt32BE(index.length)
   const temporary = `${destination}.partial`
@@ -113,7 +115,8 @@ export async function readContentMigrationArchive(path: string): Promise<
     if (!header.subarray(0, MAGIC.length).equals(MAGIC))
       throw new ContentMigrationError('Unsupported content archive')
     const length = header.readUInt32BE(MAGIC.length)
-    if (length > MAX_INDEX_BYTES) throw new ContentMigrationError('Archive index is too large')
+    if (length > exportIndexLimitBytes)
+      throw new ContentMigrationError('Archive index is too large')
     const bytes = Buffer.alloc(length)
     await readExactly(file, bytes, header.length)
     let raw: unknown

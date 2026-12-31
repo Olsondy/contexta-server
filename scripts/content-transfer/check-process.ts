@@ -25,7 +25,7 @@ import { pushHashMismatchReason } from '@/modules/content-transfer/push-contract
 import { getObjectStorageProvider } from '@/modules/object-storage'
 import { ContentMigrationError, migrationFailureDiagnostic } from '../content-migration/failure'
 import { importContentMigrationPackage } from '../content-migration/import-package'
-import { migrationTargetDigest } from '../content-migration/target-state'
+import { migrationTargetState } from '../content-migration/target-state'
 import { checkTransferPackage } from './check-package'
 import { downloadTransferArchive } from './download-archive'
 import { buildPreviewBook } from './preview-details'
@@ -83,7 +83,7 @@ async function check(runId: string) {
     })
     run.setProgress(70)
     const books: Array<{ code: string; filename: string }> = []
-    const targetDigests = new Map<string | null, string>()
+    const targets = new Map<string | null, Awaited<ReturnType<typeof migrationTargetState>>>()
     const report = await importContentMigrationPackage({
       database: db,
       adminEmail: record.admin.email,
@@ -92,12 +92,14 @@ async function check(runId: string) {
       dryRun: true,
       async onBaseline(groups, tx) {
         for (const group of groups)
-          targetDigests.set(group.wordbookCode, await migrationTargetDigest(tx, group))
+          targets.set(group.wordbookCode, await migrationTargetState(tx, group))
       },
       async onGroupPlan(plan, tx) {
+        const target = targets.get(plan.wordbookCode)
         const preview = {
           ...(await buildPreviewBook(pkg.manifest, plan, tx)),
-          targetDigest: targetDigests.get(plan.wordbookCode),
+          targetDigest: target?.digest,
+          ownDigest: target?.ownDigest,
         }
         const filename = join(directory, `preview-${books.length}.json`)
         await writeFile(filename, JSON.stringify(preview), { mode: 0o600 })

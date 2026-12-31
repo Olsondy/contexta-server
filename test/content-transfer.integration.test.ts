@@ -216,6 +216,26 @@ it('estimates selected content, packs after the initiating action returns and do
   }
 })
 
+it('refuses a selection whose text exceeds what one package can hold', async () => {
+  const contracts = await import('@/modules/content-transfer/contracts')
+  const selection = { wordbookIds: [wordbookId], statuses: ['approved'], audioSlots: [] }
+  const { indexBytes } = await service.getExportEstimate(selection, actor)
+  expect(indexBytes).toBeGreaterThan(0)
+  expect(contracts.exportLimitIssue(indexBytes)).toBeNull()
+  expect(contracts.exportLimitIssue(contracts.exportIndexLimitBytes * 1.031)).toContain('约 4%')
+  await sql`update revision_content_modules
+    set payload = payload || jsonb_build_object('padding', repeat('x', 60000000))
+    where module_type='lexical' and word_revision_id in (select id from word_revisions where word_id=${wordId})`
+  try {
+    expect(await service.startContentExport(selection, actor)).toEqual({
+      error: expect.stringContaining('请减少词本'),
+    })
+  } finally {
+    await sql`update revision_content_modules set payload = payload - 'padding'
+      where module_type='lexical' and word_revision_id in (select id from word_revisions where word_id=${wordId})`
+  }
+})
+
 it.each(['pending', 'running'] as const)(
   'marks an expired %s export interrupted without cancelling a fresh lease',
   async (status) => {

@@ -94,6 +94,9 @@ export default async function ContentExportProgressPage({
               <ProgressValue />
             </Progress>
             <div className="space-y-1 text-sm">
+              {record.selection.name && (
+                <p className="font-medium wrap-anywhere">{record.selection.name}</p>
+              )}
               <h2 className="font-medium">词本（{record.wordbooks.length}）</h2>
               <p className="wrap-anywhere">
                 {record.wordbooks.map((book) => book.name).join('、')}

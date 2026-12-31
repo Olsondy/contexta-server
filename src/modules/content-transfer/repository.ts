@@ -160,10 +160,9 @@ export async function listExports(
       and(
         status ? eq(contentTransferRuns.status, status) : undefined,
         query
-          ? sql`exists (
-      select 1 from jsonb_array_elements(${contentTransferPackages.wordbooks}) as book
-      where strpos(lower(book->>'name'), lower(${query})) > 0
-    )`
+          ? sql`(strpos(lower(${contentTransferPackages.selection}->>'name'), lower(${query})) > 0
+      or exists (select 1 from jsonb_array_elements(${contentTransferPackages.wordbooks}) as book
+        where strpos(lower(book->>'name'), lower(${query})) > 0))`
           : undefined,
       ),
     )

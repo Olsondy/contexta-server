@@ -27,6 +27,7 @@ import {
 import { formatDateTime } from '@/lib/format'
 import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
 import {
+  exportBooksLabel,
   exportHistoryPath,
   exportRunStatuses,
   formatExportSize,
@@ -74,7 +75,7 @@ export default async function ContentExportHistoryPage({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <FilterForm aria-label="筛选导出记录" key={`${query}:${status}`}>
           <Field className="w-full md:w-56">
-            <FieldLabel htmlFor="export-history-query">词本</FieldLabel>
+            <FieldLabel htmlFor="export-history-query">名称或词本</FieldLabel>
             <InputGroup>
               <InputGroupAddon align="inline-start">
                 <Search aria-hidden="true" />
@@ -83,7 +84,7 @@ export default async function ContentExportHistoryPage({
                 id="export-history-query"
                 name="q"
                 defaultValue={query}
-                placeholder="搜索词本名称，按回车查找"
+                placeholder="搜索名称或词本，按回车查找"
               />
             </InputGroup>
           </Field>
@@ -114,7 +115,7 @@ export default async function ContentExportHistoryPage({
         resetHref={exportHistoryPath}
         searchParams={{ ...(query && { q: query }), ...(status && { status }) }}
         filters={[
-          { name: 'q', value: query, label: `词本：${query}` },
+          { name: 'q', value: query, label: `名称或词本：${query}` },
           {
             name: 'status',
             value: status ?? '',
@@ -127,7 +128,7 @@ export default async function ContentExportHistoryPage({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>词本</TableHead>
+                <TableHead>内容包</TableHead>
                 <TableHead>送出目标</TableHead>
                 <TableHead>最新结果</TableHead>
                 <TableHead>操作人</TableHead>
@@ -140,14 +141,19 @@ export default async function ContentExportHistoryPage({
                 <TableRow key={record.id}>
                   <TableCell>
                     <div className="font-medium">
-                      {record.wordbooks[0]?.name}
-                      {record.wordbooks.length > 1 ? ` 等 ${record.wordbooks.length} 本` : ''}
+                      {record.selection.name ??
+                        exportBooksLabel(record.wordbooks.map((book) => book.name))}
                     </div>
-                    {record.summary && record.byteSize ? (
-                      <div className="text-xs text-muted-foreground tabular-nums">
-                        {record.summary.wordCount} 词 · {formatExportSize(record.byteSize)}
-                      </div>
-                    ) : null}
+                    <div className="text-xs text-muted-foreground tabular-nums">
+                      {[
+                        record.selection.name &&
+                          exportBooksLabel(record.wordbooks.map((book) => book.name)),
+                        record.summary && `${record.summary.wordCount} 词`,
+                        record.byteSize && formatExportSize(record.byteSize),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
                   </TableCell>
                   <TableCell>
                     {record.delivery ? (record.delivery.target ?? '下载文件') : '未送出'}

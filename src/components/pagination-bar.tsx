@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { FilterSelect } from '@/components/filter-select'
 import { PendingLink } from '@/components/pending-navigation'
 import { Button } from '@/components/ui/button'
 import {
@@ -36,6 +37,7 @@ export function PaginationBar({
   unit = '条',
   scroll = true,
   compact = false,
+  pageSizeOptions,
 }: {
   page: number
   pageSize: number
@@ -47,6 +49,8 @@ export function PaginationBar({
   unit?: string
   scroll?: boolean
   compact?: boolean
+  /** Lets the reader choose the page size, kept in the URL as `size`; the first one is the default. */
+  pageSizeOptions?: readonly number[]
 }) {
   const totalPages = Math.max(Math.ceil(total / pageSize), 1)
 
@@ -59,22 +63,38 @@ export function PaginationBar({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 py-2">
-      <p className="text-sm text-muted-foreground" role="status">
-        {compact ? (
-          <>
-            <span aria-hidden="true">
-              {page} / {totalPages} 页 · {total} {unit}
-            </span>
-            <span className="sr-only">
-              第 {page} / {totalPages} 页 · 共 {total} {unit} · 每页 {pageSize} {unit}
-            </span>
-          </>
-        ) : (
-          <>
-            第 {page} / {totalPages} 页 · 共 {total} {unit} · 每页 {pageSize} {unit}
-          </>
-        )}
-      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted-foreground" role="status">
+          {compact ? (
+            <>
+              <span aria-hidden="true">
+                {page} / {totalPages} 页 · {total} {unit}
+              </span>
+              <span className="sr-only">
+                第 {page} / {totalPages} 页 · 共 {total} {unit} · 每页 {pageSize} {unit}
+              </span>
+            </>
+          ) : (
+            <>
+              第 {page} / {totalPages} 页 · 共 {total} {unit}
+              {pageSizeOptions ? null : ` · 每页 ${pageSize} ${unit}`}
+            </>
+          )}
+        </p>
+        {pageSizeOptions ? (
+          <FilterSelect
+            name="size"
+            value={pageSize === pageSizeOptions[0] ? '' : String(pageSize)}
+            allLabel={`每页 ${pageSizeOptions[0]} ${unit}`}
+            ariaLabel="每页数量"
+            hideLabel
+            className="w-32"
+            options={pageSizeOptions
+              .slice(1)
+              .map((size) => ({ value: String(size), label: `每页 ${size} ${unit}` }))}
+          />
+        ) : null}
+      </div>
       <div className="min-w-0 max-w-full overflow-x-auto">
         <Pagination aria-label={label} className="w-auto">
           <PaginationContent className="gap-1">

@@ -1,11 +1,12 @@
 'use client'
 
-import { ChevronRight, FolderPlus, Send } from 'lucide-react'
+import { Check, ChevronRight, FolderPlus, Send } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addSelectedWordsToWordbookAction,
+  approveWordRevisionsAction,
   submitWordRevisionsAction,
 } from '@/app/dashboard/actions/content'
 import { createBulkTtsJobsAction, replaceTtsAudioAction } from '@/app/dashboard/actions/tts'
@@ -299,6 +300,7 @@ export function WordLibraryTable({
   canDirectUploadTts,
   purposeSelected,
   canSubmitReview,
+  canApprove,
   toolbar,
   toolbarActions,
   filterChips,
@@ -324,6 +326,7 @@ export function WordLibraryTable({
   /** Status, questions and audio are per learning purpose; without one the list only summarizes. */
   purposeSelected: boolean
   canSubmitReview: boolean
+  canApprove: boolean
   toolbar?: ReactNode
   toolbarActions?: ReactNode
   filterChips?: ReactNode
@@ -377,6 +380,9 @@ export function WordLibraryTable({
     (selection[item.id] ?? []).filter((id) => item.submittableRevisionIds.includes(id))
   const selectedSubmitRevisionIds = items.flatMap(chosenSubmitIds)
   const selectedContentRevisions = items.flatMap(chosenLines)
+  const approveRevisionIds = selectedContentRevisions
+    .filter((revision) => revision.status === 'in_review')
+    .map((revision) => revision.revisionId)
   const selectedTtsRevisionIds = selectedContentRevisions
     .filter((revision) => fillableTtsStatuses.has(revision.ttsStatus))
     .map((revision) => revision.revisionId)
@@ -592,12 +598,43 @@ export function WordLibraryTable({
         {scopeNote}
       </BulkConfirmDialog>
     ) : null
+  // Only the step the selection is waiting for is offered; with neither, the submit button stays
+  // disabled as the place where review starts.
+  const showApprove = canApprove && approveRevisionIds.length > 0
+  const approve = showApprove ? (
+    <BulkConfirmDialog
+      triggerLabel={`批准（${approveRevisionIds.length}）`}
+      triggerIcon={<Check aria-hidden="true" data-icon="inline-start" />}
+      triggerVariant="default"
+      title={`批准 ${approveRevisionIds.length} 个内容版本？`}
+      description="批准后版本内容冻结，随词本发布后才会提供给学习端。有任一版本未通过检查时，本次都不会生效。"
+      itemsLabel="涉及内容"
+      items={lineConfirmItems(approveRevisionIds)}
+      confirmLabel="确认批准"
+      confirmVariant="default"
+      loadingLabel="正在批准…"
+      action={approveWordRevisionsAction}
+      onSuccess={clearSelection}
+    >
+      {approveRevisionIds.map((revisionId) => (
+        <input key={revisionId} type="hidden" name="revisionIds" value={revisionId} />
+      ))}
+      {approveRevisionIds.length < chosenLineItems.length ? (
+        <p className="text-sm text-muted-foreground">
+          另有 {chosenLineItems.length - approveRevisionIds.length} 份内容不在待审核状态，不会处理。
+        </p>
+      ) : null}
+      {scopeNote}
+    </BulkConfirmDialog>
+  ) : null
   const submitReview =
-    selectedIds.length > 0 && canSubmitReview ? (
+    selectedIds.length > 0 &&
+    canSubmitReview &&
+    (selectedSubmitRevisionIds.length > 0 || !showApprove) ? (
       <BulkConfirmDialog
         triggerLabel={`提交审核（${selectedSubmitRevisionIds.length}）`}
         triggerIcon={<Send aria-hidden="true" data-icon="inline-start" />}
-        triggerVariant="default"
+        triggerVariant={showApprove ? 'outline' : 'default'}
         triggerDisabled={selectedSubmitRevisionIds.length === 0}
         title={`提交 ${selectedSubmitRevisionIds.length} 个内容版本审核？`}
         description="所选内容版本将进入审核队列。若提交期间有内容状态变化，本次操作不会生效。"
@@ -653,7 +690,12 @@ export function WordLibraryTable({
               />
             ) : null
           }
-          review={submitReview}
+          review={
+            <>
+              {submitReview}
+              {approve}
+            </>
+          }
           idle={toolbarActions}
         />
       </div>

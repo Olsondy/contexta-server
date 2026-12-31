@@ -125,7 +125,7 @@ it('estimates selected content, packs after the initiating action returns and do
   })
   expect(estimate.estimatedBytes).toBeGreaterThan(0)
 
-  const started = await service.startContentExport(selection, actor)
+  const started = await service.startContentExport({ ...selection, name: ' 雅思第二批 ' }, actor)
   if ('error' in started) throw new Error(started.error)
   packageIds.push(started.packageId)
   // There is no open page or request. Only the standalone packer can advance this row.
@@ -147,6 +147,9 @@ it('estimates selected content, packs after the initiating action returns and do
     summary: { wordCount: 1, audioCount: 1 },
   })
   if (!record) throw new Error('Missing export record')
+  expect(record.filename).toBe('雅思第二批.ctxa')
+  const named = await service.readContentExports({ page: 1, query: '雅思第二' }, actor)
+  expect(named.records.map(({ id }) => id)).toEqual([started.packageId])
   const listed = await service.readContentExports({ page: 1, status: 'succeeded' }, actor)
   expect(listed.total).toBeGreaterThanOrEqual(listed.records.length)
   expect(listed.records.map(({ id }) => id)).toContain(started.packageId)
@@ -172,7 +175,9 @@ it('estimates selected content, packs after the initiating action returns and do
       GET(new Request('http://127.0.0.1/download'), { params: Promise.resolve(started) })
     const initial = await request()
     expect(initial.status).toBe(200)
-    expect(initial.headers.get('Content-Disposition')).toContain(record.filename)
+    expect(initial.headers.get('Content-Disposition')).toContain(
+      `filename*=UTF-8''${encodeURIComponent(record.filename)}`,
+    )
     expect(initial.headers.get('Content-Length')).toBe(String(record.byteSize))
     const first = Buffer.from(await initial.arrayBuffer())
     const second = Buffer.from(await (await request()).arrayBuffer())
@@ -214,6 +219,25 @@ it('estimates selected content, packs after the initiating action returns and do
   } finally {
     session.mockRestore()
   }
+})
+
+it('uses the package name as its file name and rejects names a file cannot have', async () => {
+  const { exportPackageFilename, exportSelectionSchema, packageNameFromFilename } = await import(
+    '@/modules/content-transfer/contracts'
+  )
+  const id = randomUUID()
+  expect(packageNameFromFilename(exportPackageFilename(id, '雅思第二批'))).toBe('雅思第二批')
+  expect(packageNameFromFilename(exportPackageFilename(id))).toBeNull()
+  const parse = (name: string) =>
+    exportSelectionSchema.safeParse({
+      wordbookIds: [wordbookId],
+      statuses: ['draft'],
+      audioSlots: [],
+      name,
+    })
+  expect(parse('  ').data?.name).toBeUndefined()
+  for (const name of ['a/b', 'a\\b', 'a"b', 'a\nb', '长'.repeat(61)])
+    expect(parse(name).success).toBe(false)
 })
 
 it('refuses a selection whose text exceeds what one package can hold', async () => {

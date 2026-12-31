@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/table'
 import { formatDateTime } from '@/lib/format'
 import { requireContentImportActor } from '@/modules/content-transfer/admin-entry'
-import { formatExportSize } from '@/modules/content-transfer/contracts'
+import { formatExportSize, packageNameFromFilename } from '@/modules/content-transfer/contracts'
 import {
   importHistoryPath,
   type UploadStatus,
@@ -74,7 +74,7 @@ export default async function ContentImportHistoryPage({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <FilterForm aria-label="筛选导入记录" key={href(page)}>
           <Field className="w-full md:w-64">
-            <FieldLabel htmlFor="import-query">词本或操作人</FieldLabel>
+            <FieldLabel htmlFor="import-query">名称、词本或操作人</FieldLabel>
             <InputGroup>
               <InputGroupAddon align="inline-start">
                 <Search />
@@ -110,7 +110,7 @@ export default async function ContentImportHistoryPage({
         resetHref={importHistoryPath}
         searchParams={{ ...(query && { q: query }), ...(status && { status }) }}
         filters={[
-          { name: 'q', value: query, label: `词本或操作人：${query}` },
+          { name: 'q', value: query, label: `名称、词本或操作人：${query}` },
           {
             name: 'status',
             value: status ?? '',
@@ -123,7 +123,7 @@ export default async function ContentImportHistoryPage({
           <TableHeader>
             <TableRow>
               <TableHead>来源与方式</TableHead>
-              <TableHead>词本</TableHead>
+              <TableHead>内容包</TableHead>
               <TableHead>结果</TableHead>
               <TableHead>操作人</TableHead>
               <TableHead>时间</TableHead>
@@ -131,52 +131,57 @@ export default async function ContentImportHistoryPage({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {records.map((record) => (
-              <TableRow key={record.id}>
-                <TableCell>
-                  <p className="font-medium">
-                    {record.sourceEnvironment === 'local' ? '本地' : '—'}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {record.method === 'push' ? `服务器推送 · ${record.pushKeyName}` : '手动上传'}
-                  </p>
-                </TableCell>
-                <TableCell className="min-w-32 max-w-xs whitespace-normal">
-                  <p className="font-medium wrap-anywhere">
-                    {record.wordbooks.map((book) => book.name).join('、') || record.filename}
-                  </p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {formatExportSize(record.size)}
-                  </p>
-                </TableCell>
-                <TableCell>
-                  <ImportStatus status={record.status} />
-                </TableCell>
-                <TableCell>{record.actorName}</TableCell>
-                <TableCell className="tabular-nums text-muted-foreground">
-                  {formatDateTime(record.createdAt)}
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    render={<Link href={`${importHistoryPath}/${record.id}`} />}
-                  >
-                    {record.status === 'ready'
-                      ? '打开预览'
-                      : record.status === 'imported' || record.status === 'partial'
-                        ? '查看结果'
-                        : record.status === 'importing'
-                          ? '查看进度'
-                          : record.status === 'failed'
-                            ? '查看问题'
-                            : record.status === 'uploading' && record.method === 'upload'
-                              ? '继续传输'
-                              : '查看详情'}
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
+            {records.map((record) => {
+              const name = packageNameFromFilename(record.filename)
+              const books = record.wordbooks.map((book) => book.name).join('、')
+              return (
+                <TableRow key={record.id}>
+                  <TableCell>
+                    <p className="font-medium">
+                      {record.sourceEnvironment === 'local' ? '本地' : '—'}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {record.method === 'push' ? `服务器推送 · ${record.pushKeyName}` : '手动上传'}
+                    </p>
+                  </TableCell>
+                  <TableCell className="min-w-32 max-w-xs whitespace-normal">
+                    <p className="font-medium wrap-anywhere">
+                      {name ?? (books || record.filename)}
+                    </p>
+                    {name && books && <p className="text-xs wrap-anywhere">{books}</p>}
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {formatExportSize(record.size)}
+                    </p>
+                  </TableCell>
+                  <TableCell>
+                    <ImportStatus status={record.status} />
+                  </TableCell>
+                  <TableCell>{record.actorName}</TableCell>
+                  <TableCell className="tabular-nums text-muted-foreground">
+                    {formatDateTime(record.createdAt)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      render={<Link href={`${importHistoryPath}/${record.id}`} />}
+                    >
+                      {record.status === 'ready'
+                        ? '打开预览'
+                        : record.status === 'imported' || record.status === 'partial'
+                          ? '查看结果'
+                          : record.status === 'importing'
+                            ? '查看进度'
+                            : record.status === 'failed'
+                              ? '查看问题'
+                              : record.status === 'uploading' && record.method === 'upload'
+                                ? '继续传输'
+                                : '查看详情'}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
           </TableBody>
         </Table>
       ) : (

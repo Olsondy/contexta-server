@@ -16,7 +16,7 @@ import { Heading } from '@/components/ui/heading'
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
 import { formatDateTime } from '@/lib/format'
 import { requireContentImportActor } from '@/modules/content-transfer/admin-entry'
-import { formatExportSize } from '@/modules/content-transfer/contracts'
+import { formatExportSize, packageNameFromFilename } from '@/modules/content-transfer/contracts'
 import { importHistoryPath } from '@/modules/content-transfer/import-contracts'
 import { importRunPath } from '@/modules/content-transfer/import-run-contracts'
 import { readLatestContentImport } from '@/modules/content-transfer/import-run-service'
@@ -70,7 +70,7 @@ export default async function ContentImportPage({
       </div>
       <dl className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border p-4 text-sm">
         {[
-          ['内容包', record.filename],
+          ['内容包', packageNameFromFilename(record.filename) ?? record.filename],
           ['来源', record.sourceEnvironment === 'local' ? '本地' : null],
           ['导出时间', record.exportedAt && formatDateTime(record.exportedAt)],
           ['接收方式', record.method === 'push' ? '服务器推送' : '手动上传'],

@@ -141,12 +141,22 @@ const wordbookOption = {
 }
 
 async function reviewSection(
-  input: { page?: number; purpose?: boolean; wordbookId?: string; openedRevisionId?: string } = {},
+  input: {
+    page?: number
+    purpose?: boolean
+    wordbookId?: string
+    openedRevisionId?: string
+    query?: string
+  } = {},
 ) {
   const session = await mocks.session()
   return WordReviewSection({
     actor: { adminUserId: session.user.id, role: session.user.role },
     page: input.page ?? 1,
+    query: input.query ?? '',
+    themeId: undefined,
+    themes: [{ id: 'theme', name: '综合语境' }],
+    version: undefined,
     openedRevisionId: input.openedRevisionId,
     purpose: input.purpose ? purposeOption : null,
     purposes: [purposeOption],
@@ -181,7 +191,7 @@ describe('review page', () => {
     const row = props.rows[0]
     if (!row) throw new Error('Expected a row')
     expect(mocks.queue).toHaveBeenCalledWith(
-      { page: 2, wordbookId: 'book-1', purposeId: 'purpose-id' },
+      { page: 2, wordbookId: 'book-1', purposeId: 'purpose-id', query: '' },
       { adminUserId: 'admin-1', role: 'publisher' },
     )
     // Full content is only assembled for the revision whose sheet is open.
@@ -288,6 +298,10 @@ describe('review page', () => {
     expect(emptyCell).not.toContain('<button')
     expect(renderToStaticMarkup(<ReviewQueue {...props} total={20} />)).toContain('请切换到其他页')
     expect(mocks.content).not.toHaveBeenCalled()
+    const filtered = await queueProps({ query: 'boost, poll' })
+    expect(renderToStaticMarkup(<ReviewQueue {...filtered} />)).toContain(
+      '没有符合条件的待审核版本',
+    )
   })
 
   it('ignores an opened revision that is not in the current queue page', async () => {

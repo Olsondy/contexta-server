@@ -71,6 +71,7 @@ function props(purposeSelected: boolean): ComponentProps<typeof WordLibraryTable
     canDirectUploadTts: false,
     purposeSelected,
     canSubmitReview: false,
+    canApprove: false,
   }
 }
 

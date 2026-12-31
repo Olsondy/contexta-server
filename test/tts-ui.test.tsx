@@ -604,6 +604,7 @@ describe('TTS content workflow UI', () => {
     canGenerateTts: true,
     purposeSelected,
     canSubmitReview: true,
+    canApprove: true,
     ttsExecution: { mode: 'fake' },
     ttsBulkExports: [],
     ttsImports: [

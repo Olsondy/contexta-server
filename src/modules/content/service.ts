@@ -13,6 +13,7 @@ import {
   isNull,
   lt,
   ne,
+  not,
   notExists,
   or,
   type SQL,
@@ -20,6 +21,7 @@ import {
 } from 'drizzle-orm'
 import { alias, type PgColumn } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
+import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
 import {
   adminUsers,
@@ -34,6 +36,8 @@ import {
   questionRevisions,
   ttsJobItems,
   ttsJobs,
+  wordbookReleaseItems,
+  wordbookReleases,
   wordbooks,
   wordbookWords,
   wordPronunciationBindings,
@@ -2111,15 +2115,61 @@ export async function countReviewQueue(actor: ContentActor): Promise<number> {
   return row?.total ?? 0
 }
 
+/**
+ * `latest` can be approved, `outdated` has a newer version in the same content line and can only be
+ * returned, and `replaces_published` holds back a published word: releases keep its online snapshot
+ * until the newer version is approved (ADR 0112).
+ */
+export const reviewQueueVersionFilters = ['latest', 'replaces_published', 'outdated'] as const
+export type ReviewQueueVersionFilter = (typeof reviewQueueVersionFilters)[number]
+
+const publishedRevisions = alias(wordRevisions, 'published_word_revisions')
+
+/** An earlier version of the same content line is online in this environment. */
+function replacesPublished() {
+  return exists(
+    db
+      .select({ id: wordbookReleaseItems.id })
+      .from(wordbookReleaseItems)
+      .innerJoin(wordbookReleases, eq(wordbookReleases.id, wordbookReleaseItems.releaseId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, wordbookReleaseItems.wordRevisionId))
+      .where(
+        and(
+          eq(wordbookReleases.status, 'active'),
+          eq(wordbookReleases.environment, getServerEnvironment().APP_ENV),
+          eq(publishedRevisions.wordId, wordRevisions.wordId),
+          eq(publishedRevisions.purposeId, wordRevisions.purposeId),
+          eq(publishedRevisions.themeId, wordRevisions.themeId),
+          lt(publishedRevisions.revisionNumber, wordRevisions.revisionNumber),
+        ),
+      ),
+  )
+}
+
 export async function listReviewQueue(
-  input: { page?: number; pageSize?: number; wordbookId?: string; purposeId?: string },
+  input: {
+    page?: number
+    pageSize?: number
+    wordbookId?: string
+    purposeId?: string
+    themeId?: string
+    /** Several entries find exactly those words, like the other admin lists. */
+    query?: string
+    version?: ReviewQueueVersionFilter
+  },
   actor: ContentActor,
 ): Promise<Page<ReviewQueueItem>> {
   assertContentPermission(actor.role, 'read', '查看审核队列')
   const { page, pageSize, offset } = normalizePage(input)
 
-  const conditions = [eq(wordRevisions.status, 'in_review')]
+  const conditions: SQL[] = [eq(wordRevisions.status, 'in_review')]
   if (input.purposeId) conditions.push(eq(wordRevisions.purposeId, input.purposeId))
+  if (input.themeId) conditions.push(eq(wordRevisions.themeId, input.themeId))
+  const wordSearch = wordSearchCondition(input.query)
+  if (wordSearch) conditions.push(wordSearch)
+  if (input.version === 'outdated') conditions.push(not(latestInLine()))
+  else if (input.version) conditions.push(latestInLine())
+  if (input.version === 'replaces_published') conditions.push(replacesPublished())
   if (input.wordbookId) {
     if (!z.uuid().safeParse(input.wordbookId).success) {
       return { items: [], total: 0, page, pageSize }
@@ -2162,12 +2212,14 @@ export async function listReviewQueue(
       .innerJoin(contentThemes, eq(contentThemes.id, wordRevisions.themeId))
       .leftJoin(generationRuns, eq(generationRuns.id, wordRevisions.generationRunId))
       .where(and(...conditions))
-      .orderBy(asc(wordRevisions.submittedAt))
+      // An import submits a whole wordbook at one instant; the later keys keep its pages stable.
+      .orderBy(asc(wordRevisions.submittedAt), asc(words.normalizedLemma), asc(wordRevisions.id))
       .limit(pageSize)
       .offset(offset),
     db
       .select({ total: count() })
       .from(wordRevisions)
+      .innerJoin(words, eq(wordRevisions.wordId, words.id))
       .where(and(...conditions)),
   ])
 

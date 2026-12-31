@@ -10,7 +10,7 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { WordLibraryTable } from '@/components/word-library-table'
 import { WordLibraryTabs } from '@/components/word-library-tabs'
-import { WordReviewSection } from '@/components/word-review-section'
+import { reviewPageSizes, WordReviewSection } from '@/components/word-review-section'
 import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
 import { businessDateRange, calendarDateParam } from '@/lib/business-calendar'
@@ -25,6 +25,7 @@ import {
   countReviewQueue,
   listWordAudioPackageScope,
   listWords,
+  reviewQueueVersionFilters,
   type WordContentStatusFilter,
   type WordQualityGradeFilter,
   wordQualityGradeFilters,
@@ -87,6 +88,8 @@ function parseParams(searchParams: Record<string, string | string[] | undefined>
     createdFrom: calendarDateParam(searchParams.from),
     createdTo: calendarDateParam(searchParams.to),
     page: Number.isFinite(page) && page > 0 ? Math.trunc(page) : 1,
+    pageSize: reviewPageSizes.find((size) => String(size) === searchParams.size),
+    reviewVersion: reviewQueueVersionFilters.find((version) => version === searchParams.version),
   }
 }
 
@@ -122,6 +125,11 @@ export default async function WordsPage({ searchParams }: { searchParams: Search
           <WordReviewSection
             actor={actor}
             page={params.page}
+            pageSize={params.pageSize}
+            query={params.query}
+            themeId={params.themeId}
+            themes={themeOptions}
+            version={params.reviewVersion}
             openedRevisionId={params.revisionId}
             purpose={purpose}
             purposes={purposes}
@@ -229,6 +237,7 @@ export default async function WordsPage({ searchParams }: { searchParams: Search
           pronunciationByWord={pronunciationByWord}
           intendedScopesByWord={intendedScopesByWord}
           canSubmitReview={hasAdminPermission(session.user.role, { content: ['submit_review'] })}
+          canApprove={hasAdminPermission(session.user.role, { content: ['approve'] })}
           // Slot elements can reach the client as lazy chunks rendered beside siblings;
           // stable keys keep React from flagging them as unkeyed list children.
           toolbar={

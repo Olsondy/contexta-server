@@ -104,16 +104,22 @@ export function ReviewQueue({
   rows,
   opened,
   total,
+  filtered = false,
   canApprove,
   approveSelectedAction,
   returnSelectedAction,
+  toolbar,
+  filterChips,
 }: {
   rows: ReviewQueueRow[]
   opened: ReviewQueueOpenedContent | null
   total: number
+  filtered?: boolean
   canApprove: boolean
   approveSelectedAction: ReviewAction
   returnSelectedAction: ReviewAction
+  toolbar?: ReactNode
+  filterChips?: ReactNode
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -302,9 +308,10 @@ export function ReviewQueue({
 
   return (
     <>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">较早送审的版本排在前面</p>
+      <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-8 gap-y-5">
+        {toolbar}
         <ActionGroup
+          className="ml-auto min-h-11 md:min-h-8 pointer-coarse:min-h-11"
           secondary={
             canApprove ? (
               <BulkSelectionActions
@@ -408,6 +415,7 @@ export function ReviewQueue({
           }
         />
       </div>
+      {filterChips}
       {!current && !returning ? failure : null}
       <div className="min-w-0 rounded-lg border bg-card">
         <Table>
@@ -430,7 +438,7 @@ export function ReviewQueue({
               <TableHead>所属词本</TableHead>
               <TableHead>版本</TableHead>
               <TableHead>送审人</TableHead>
-              <TableHead>送审时间</TableHead>
+              <TableHead aria-sort="ascending">送审时间</TableHead>
               <TableHead>备注</TableHead>
               <TableHead>检查结果</TableHead>
               <TableHead className="text-right">操作</TableHead>
@@ -444,11 +452,19 @@ export function ReviewQueue({
                     <EmptyMedia variant="icon">
                       <ClipboardCheck />
                     </EmptyMedia>
-                    <EmptyTitle>{total > 0 ? '当前页暂无待审核词条' : '暂无待审核词条'}</EmptyTitle>
+                    <EmptyTitle>
+                      {total > 0
+                        ? '当前页暂无待审核词条'
+                        : filtered
+                          ? '没有符合条件的待审核版本'
+                          : '暂无待审核词条'}
+                    </EmptyTitle>
                     <EmptyDescription>
                       {total > 0
                         ? '请切换到其他页查看待审核版本。'
-                        : '词条版本提交审核后会出现在这里。'}
+                        : filtered
+                          ? '调整或清除筛选条件后重试。'
+                          : '词条版本提交审核后会出现在这里。'}
                     </EmptyDescription>
                   </Empty>
                 </TableCell>

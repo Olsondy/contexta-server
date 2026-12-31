@@ -263,4 +263,48 @@ describe('publishing keeps published content until its replacement is approved',
     expect(settled.hasChanges).toBe(false)
     expect(settled.counts.keptPublished).toBeGreaterThanOrEqual(1)
   })
+
+  it('finds the queued versions that hold back published words', async () => {
+    const { listReviewQueue } = await import('@/modules/content/service')
+    const [regenerated, revisedTwice, left] = fixture.words
+    if (!regenerated || !revisedTwice || !left) throw new Error('Expected fixture words')
+    // The draft of the previous test, two versions of an online word, and one of a word that left.
+    await insertRevision(revisedTwice.wordId, 2, 'draft')
+    await insertRevision(revisedTwice.wordId, 3, 'draft')
+    await insertRevision(left.wordId, 2, 'draft')
+    await appSql`
+      update word_revisions
+      set status = 'in_review', submitted_at = now(), submitted_by_admin_user_id = ${fixture.adminId}
+      where purpose_id = ${fixture.purposeId} and status = 'draft'
+    `
+    const queue = async (filters: Omit<Parameters<typeof listReviewQueue>[0], 'purposeId'>) =>
+      (await listReviewQueue({ ...filters, purposeId: fixture.purposeId }, actor())).items.map(
+        (item) => [item.wordId, item.revisionNumber],
+      )
+    // Versions submitted at the same instant are listed by word.
+    expect(await queue({})).toHaveLength(4)
+    expect(await queue({ version: 'latest' })).toEqual([
+      [regenerated.wordId, 2],
+      [revisedTwice.wordId, 3],
+      [left.wordId, 2],
+    ])
+    expect(await queue({ version: 'replaces_published' })).toEqual([
+      [regenerated.wordId, 2],
+      [revisedTwice.wordId, 3],
+    ])
+    expect(await queue({ version: 'outdated' })).toEqual([[revisedTwice.wordId, 2]])
+
+    const lemmas = await appSql<Array<{ lemma: string }>>`
+      select lemma from words where id in ${appSql([regenerated.wordId, left.wordId])} order by lemma
+    `
+    const query = lemmas.map(({ lemma }) => lemma).join('，')
+    expect(await queue({ query })).toEqual([
+      [regenerated.wordId, 2],
+      [left.wordId, 2],
+    ])
+    expect(await queue({ themeId: fixture.themeId })).toHaveLength(4)
+    expect(await queue({ themeId: randomUUID() })).toEqual([])
+    const page = await listReviewQueue({ purposeId: fixture.purposeId, pageSize: 50 }, actor())
+    expect(page).toMatchObject({ total: 4, pageSize: 50 })
+  })
 })

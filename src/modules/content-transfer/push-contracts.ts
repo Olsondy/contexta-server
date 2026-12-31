@@ -34,28 +34,28 @@ export class ContentPushError extends Error {
 }
 
 export const pushErrorMessages = {
-  authentication: '目标拒绝了签名。请确认当前公钥已登记且仍有效，并校准两台服务器的时间。',
-  expired_signature: '签名已过期。请校准两台服务器的时间。',
-  replay: '目标已接收过同一签名请求，请重试。',
-  invalid: '目标拒绝了请求参数。',
-  public_key: '公钥格式不正确，请从源服务器的推送设置重新复制。',
-  key_exists: '此公钥已登记过。已撤销的公钥不能再次使用，请在源服务器重新生成密钥。',
+  authentication: '目标服务器不认可当前密钥。请确认公钥已登记且仍有效，并校准两台服务器的时间。',
+  expired_signature: '推送请求已过期。请校准两台服务器的时间后重试。',
+  replay: '目标服务器已处理过这次请求，请重试。',
+  invalid: '目标服务器无法识别这次请求。',
+  public_key: '公钥格式不正确，请从本地管理端的推送设置重新复制。',
+  key_exists: '此公钥已登记过。已撤销的公钥不能再次使用，请在本地管理端重新生成密钥。',
   target_exists: '此服务器已添加。',
   target: '目标服务器地址无效或与其配置不符。',
   unavailable: '暂时无法连接目标服务器或对象存储，请稍后重试。',
-  not_found: '目标上的投递不存在或已过期，请重新推送。',
-  hash_mismatch: '目标收到的文件与源包 SHA-256 不一致，请重新打包后推送。',
-  check_failed: '目标检查未通过，请在目标服务器的导入记录查看问题。',
-  check_timeout: '目标仍在检查，请稍后继续查询。',
-  interrupted: '目标检查已中断，请在目标服务器重新检查。',
+  not_found: '目标服务器上的推送记录不存在或已过期，请重新推送。',
+  hash_mismatch: '目标服务器收到的文件不完整或已损坏，请重新打包后推送。',
+  check_failed: '内容包未通过检查，请在目标服务器的导入记录查看问题。',
+  check_timeout: '目标服务器仍在检查，请稍后继续推送。',
+  interrupted: '检查已中断，请在目标服务器重新检查。',
   encryption: '推送需要配置 PROVIDER_SECRET_ENCRYPTION_KEY，初始化后再生成密钥。',
-  key_changed: '推送密钥已更换。请在目标登记当前公钥后再次推送。',
+  key_changed: '推送密钥已更换。请在目标服务器登记当前公钥后再次推送。',
   no_key: '请先生成推送密钥，并在目标服务器登记公钥。',
   busy: '此内容包正在推送。',
   package: '找不到完整的导出文件，请重新打包。',
 } as const
 
-export const pushHashMismatchReason = '内容包整包校验不符，请重新上传。'
+export const pushHashMismatchReason = '内容包不完整或已损坏，请重新上传。'
 
 export const pushStatusLabels = {
   pending: '等待推送',

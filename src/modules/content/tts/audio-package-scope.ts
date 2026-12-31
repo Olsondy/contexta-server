@@ -3,6 +3,8 @@ import { isCalendarDate } from '@/lib/business-calendar'
 import {
   type TtsContentSlotKey,
   ttsContentSlotKeySchema,
+  ttsContentSlotKeys,
+  ttsContentSlotLabels,
 } from '@/modules/content/generation/tts-capabilities'
 import { TTS_IMPORT_MAX_ITEMS } from './import-policy'
 
@@ -57,12 +59,10 @@ export type AudioPackageOverview = {
   counts: Record<TtsContentSlotKey, number>
 }
 
-export const audioPackageKinds = [
-  { key: 'word.pronunciation.us', label: '美音发音' },
-  { key: 'word.pronunciation.uk', label: '英音发音' },
-  { key: 'card.reading', label: '词卡阅读' },
-  { key: 'question.context', label: '题目语境' },
-] as const satisfies ReadonlyArray<{ key: TtsContentSlotKey; label: string }>
+export const audioPackageKinds = ttsContentSlotKeys.map((key) => ({
+  key,
+  label: ttsContentSlotLabels[key],
+}))
 
 /** Keep positions of a revision together while packing both the item and estimated audio limits. */
 export function splitAudioPackageRows<T extends { wordRevisionId: string; sourceText: string }>(

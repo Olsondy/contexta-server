@@ -82,7 +82,7 @@ export default async function ReceiverKeysPage() {
                       action={revokeReceiverKeyAction.bind(null, key.id)}
                       title={`撤销「${key.name}」`}
                       triggerLabel="撤销"
-                      description="撤销后，此密钥无法继续上传或发起新投递。已接收的内容包仍可打开。"
+                      description="撤销后，使用此密钥的服务器不能再推送内容。已接收的内容包仍可打开。"
                       confirmLabel="撤销公钥"
                       confirmVariant="destructive"
                     />

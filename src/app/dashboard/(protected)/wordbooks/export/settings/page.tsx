@@ -51,7 +51,7 @@ export default async function PushSettingsPage() {
                 action={rotatePushKeyAction.bind(null, sender.fingerprint)}
                 title="重新生成推送密钥"
                 triggerLabel="重新生成密钥"
-                description="更换后需要在每台目标服务器登记新公钥。使用旧密钥的投递无法继续，请重新推送。"
+                description="更换后需要在每台目标服务器登记新公钥。使用旧密钥的推送无法继续，请重新推送。"
                 confirmLabel="重新生成"
                 confirmVariant="destructive"
                 triggerDisabled={!configured}
@@ -92,7 +92,7 @@ export default async function PushSettingsPage() {
                       action={removePushTargetAction.bind(null, target.id)}
                       title={`移除「${target.name}」`}
                       triggerLabel="移除"
-                      description="此服务器将从推送选项中移除，已有投递记录仍可查看。"
+                      description="此服务器将从推送选项中移除，已有推送记录仍可查看。"
                       confirmLabel="移除服务器"
                       confirmVariant="destructive"
                     />

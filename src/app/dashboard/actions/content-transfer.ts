@@ -57,7 +57,16 @@ export async function startContentExportAction(
   redirect(`${exportHistoryPath}/${result.packageId}${targetId ? '' : '?download=1'}`)
 }
 
-export async function cancelContentExportAction(id: string) {
-  await cancelContentExport(id, await requireContentExportActor())
-  revalidatePath(exportHistoryPath)
+export async function cancelContentExportAction(
+  id: string,
+): Promise<{ error?: string; success?: string }> {
+  const actor = await requireContentExportActor()
+  try {
+    const cancelled = await cancelContentExport(id, actor)
+    revalidatePath(exportHistoryPath)
+    return cancelled ? { success: '导出已取消' } : { error: '这次导出已经结束，无法取消。' }
+  } catch (error) {
+    logger.error({ err: error }, 'Unable to cancel content export')
+    return { error: '暂时无法取消导出，请重试。' }
+  }
 }

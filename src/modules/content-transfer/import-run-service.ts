@@ -119,7 +119,7 @@ export async function prepareContentImport(id: string, input: unknown, actor: Im
       if (completed.some(({ code }) => code === choice.code))
         throw new ContentUploadError('所选词本已完成，请选择剩余词本。')
       if (choice.forceRevisionIds.some((word) => !preview.skipped.includes(word)))
-        throw new ContentUploadError('只能点名仍处于已跳过状态的词条。')
+        throw new ContentUploadError('只能选择已跳过的词条。')
     }
     return reserveRun(tx, packageId, actor, 'plan', {
       checkId: checked.checkId,
@@ -206,7 +206,7 @@ export async function resumeContentImport(id: string, actor: ImportActor) {
     const { data } = previous
     if (data.needsUpload) throw new ContentUploadError('内容包校验失败，请重新上传。')
     if (data.needsPreview || checked.checkId !== data.checkId || checked.sha256 !== data.sha256)
-      throw new ContentUploadError('目标已变化，请重新预览。')
+      throw new ContentUploadError('线上内容已变化，请重新预览。')
     const books: ImportBookResult[] = data.books.map(({ failure: _failure, ...book }) => book)
     return reserveRun(tx, packageId, actor, 'import', {
       ...data,

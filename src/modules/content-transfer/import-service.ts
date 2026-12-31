@@ -1,6 +1,6 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getServerEnvironment } from '@/config/env'
 import { db } from '@/db/client'
@@ -413,24 +413,29 @@ export async function readContentImports(
 ) {
   const environment = requireImport(actor)
   await reconcileInboundRuns(environment)
-  const { query, status, page } = filters
-  const limit = 30
-  const rows = await importRecords(
-    environment,
-    and(
-      uploadStatusFilter(status),
-      query
-        ? sql`(strpos(lower(${adminUsers.name}), lower(${query})) > 0
+  const { query, status } = filters
+  const pageSize = 30
+  const matching = () =>
+    importRecords(
+      environment,
+      and(
+        uploadStatusFilter(status),
+        query
+          ? sql`(strpos(lower(${adminUsers.name}), lower(${query})) > 0
       or strpos(lower(${contentTransferUploads.filename}), lower(${query})) > 0
       or exists (select 1 from jsonb_array_elements(${contentTransferPackages.wordbooks}) book
         where strpos(lower(book->>'name'), lower(${query})) > 0))`
-        : undefined,
-    ),
-  )
+          : undefined,
+      ),
+    )
+  const [counted] = await db.select({ total: count() }).from(matching().as('records'))
+  const total = counted?.total ?? 0
+  const page = Math.min(filters.page, Math.max(Math.ceil(total / pageSize), 1))
+  const records = await matching()
     .orderBy(desc(contentTransferPackages.createdAt), desc(contentTransferPackages.id))
-    .limit(limit + 1)
-    .offset((page - 1) * limit)
-  return { records: rows.slice(0, limit), hasNext: rows.length > limit }
+    .limit(pageSize)
+    .offset((page - 1) * pageSize)
+  return { records, total, page, pageSize }
 }
 
 export async function readContentImport(id: string, actor: ImportActor) {

@@ -83,7 +83,6 @@ export function ExportRecordSheet({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>送到哪里</TableHead>
                   <TableHead>结果</TableHead>
                   <TableHead>时间</TableHead>
                 </TableRow>
@@ -91,7 +90,6 @@ export function ExportRecordSheet({
               <TableBody>
                 {record.deliveries.map((delivery) => (
                   <TableRow key={delivery.id}>
-                    <TableCell>下载文件</TableCell>
                     <TableCell>{deliveryLabels[delivery.status]}</TableCell>
                     <TableCell className="tabular-nums text-muted-foreground">
                       {formatExactDateTime(delivery.createdAt)}
@@ -100,7 +98,7 @@ export function ExportRecordSheet({
                 ))}
                 {!record.deliveries.length && (
                   <TableRow>
-                    <TableCell colSpan={3}>还没有下载记录</TableCell>
+                    <TableCell colSpan={2}>还没有下载记录</TableCell>
                   </TableRow>
                 )}
               </TableBody>

@@ -29,6 +29,7 @@ import {
   saveImportData,
 } from '@/modules/content-transfer/import-run-repository'
 import { importObjectKey } from '@/modules/content-transfer/multipart'
+import { pushHashMismatchReason } from '@/modules/content-transfer/push-contracts'
 import { getObjectStorageProvider, getResourceStorageProvider } from '@/modules/object-storage'
 import { readContentMigrationArchive } from '../content-migration/archive'
 import { type MigrationHandle, withMigrationImportSession } from '../content-migration/database'
@@ -46,7 +47,7 @@ class ArchiveChanged extends ContentMigrationError {}
 
 class PreviewChanged extends ContentMigrationError {
   constructor(book?: string) {
-    super(`${book ? `${book}：` : ''}目标内容在预览后有变化，请重新预览。`)
+    super(`${book ? `${book}：` : ''}线上内容在预览后有变化，请重新预览。`)
   }
 }
 
@@ -146,7 +147,7 @@ async function importPackage(runId: string) {
         record.size,
         (fraction) => run.setProgress(5 + Math.floor(25 * fraction)),
       )
-      if (sha256 !== data.sha256) throw new ArchiveChanged('内容包整包校验不符，请重新上传。')
+      if (sha256 !== data.sha256) throw new ArchiveChanged(pushHashMismatchReason)
       const pkg = await readContentMigrationArchive(archive)
       if (pkg.manifest.sourceEnvironment !== 'local')
         throw new ContentMigrationError('只能接收从本地导出的内容包。')
@@ -229,7 +230,7 @@ async function importPackage(runId: string) {
       error instanceof ContentMigrationError
         ? error.message
         : needsPreview
-          ? '目标内容在导入时发生变化，请重新预览。'
+          ? '线上内容在导入时发生变化，请重新预览。'
           : '导入处理失败，请重试。'
     await db.transaction((tx) =>
       finishImportRun(

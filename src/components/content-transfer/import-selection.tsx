@@ -193,19 +193,19 @@ function ConfirmImport({ packageId }: { packageId: string }) {
         </AlertDialogHeader>
         {plan ? (
           <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-sm tabular-nums">
-            <dt>新增版本</dt>
+            <dt>新增内容</dt>
             <dd>{plan.added}</dd>
-            <dt>更新版本</dt>
+            <dt>更新内容</dt>
             <dd>{plan.updated}</dd>
             <dt>进入审核</dt>
             <dd>{plan.review}</dd>
-            <dt>新增成员</dt>
+            <dt>加入词本</dt>
             <dd>{plan.members}</dd>
             <dt>替换音频</dt>
             <dd>{plan.replaced}</dd>
-            <dt>补齐音频</dt>
+            <dt>新增音频</dt>
             <dd>{plan.filled}</dd>
-            <dt>跳过版本</dt>
+            <dt>跳过内容</dt>
             <dd>{plan.skipped}</dd>
           </dl>
         ) : (

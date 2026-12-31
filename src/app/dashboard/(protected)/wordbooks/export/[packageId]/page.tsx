@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cancelContentExportAction } from '@/app/dashboard/actions/content-transfer'
+import { AlertConfirmButton } from '@/components/action-buttons'
 import {
   ExportBackLink,
   ExportDownloadButton,
@@ -15,14 +16,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Heading } from '@/components/ui/heading'
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { requireContentExportActor } from '@/modules/content-transfer/admin-entry'
 import { exportHistoryPath, newExportHref } from '@/modules/content-transfer/contracts'
 import { readPushSettings } from '@/modules/content-transfer/push-settings'
@@ -65,11 +58,16 @@ export default async function ContentExportProgressPage({
           <ExportStatus status={record.status} download={record.deliveries[0]?.status} />
         </div>
         {active ? (
-          <form action={cancelContentExportAction.bind(null, record.id)}>
-            <Button type="submit" variant="destructive">
-              取消
-            </Button>
-          </form>
+          <AlertConfirmButton
+            action={cancelContentExportAction.bind(null, record.id)}
+            triggerLabel="取消导出"
+            triggerVariant="destructive"
+            triggerSize="default"
+            title="取消这次导出？"
+            description="已打包的部分会丢弃，需要时重新创建导出。"
+            confirmLabel="确认取消导出"
+            confirmVariant="destructive"
+          />
         ) : ready ? (
           <div className="flex flex-wrap gap-2">
             <Button
@@ -95,24 +93,12 @@ export default async function ContentExportProgressPage({
               <ProgressLabel>{phase}</ProgressLabel>
               <ProgressValue />
             </Progress>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>词本</TableHead>
-                  <TableHead>状态</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {record.wordbooks.map((book) => (
-                  <TableRow key={book.id}>
-                    <TableCell>{book.name}</TableCell>
-                    <TableCell>
-                      <ExportStatus status={record.status} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <div className="space-y-1 text-sm">
+              <h2 className="font-medium">词本（{record.wordbooks.length}）</h2>
+              <p className="wrap-anywhere">
+                {record.wordbooks.map((book) => book.name).join('、')}
+              </p>
+            </div>
           </CardContent>
         </Card>
       )}

@@ -51,7 +51,7 @@ export function AudioFileMenu({
           音频
           <ChevronDown aria-hidden="true" data-icon="inline-end" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className="w-max min-w-40">
           {items.map(({ action, label, reason }, index) => {
             const Icon = icons[action]
             return (
@@ -63,7 +63,7 @@ export function AudioFileMenu({
                 >
                   <Icon aria-hidden="true" />
                   {label}
-                  {reason ? <span className="ml-auto pl-3">{reason}</span> : null}
+                  {reason ? <span className="ml-auto pl-3 tabular-nums">{reason}</span> : null}
                 </DropdownMenuItem>
               </Fragment>
             )

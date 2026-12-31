@@ -149,7 +149,9 @@ export default async function ContentExportHistoryPage({
                       </div>
                     ) : null}
                   </TableCell>
-                  <TableCell>{record.delivery?.target ?? '下载文件'}</TableCell>
+                  <TableCell>
+                    {record.delivery ? (record.delivery.target ?? '下载文件') : '未送出'}
+                  </TableCell>
                   <TableCell>
                     <ExportStatus status={record.status} delivery={record.delivery} />
                   </TableCell>

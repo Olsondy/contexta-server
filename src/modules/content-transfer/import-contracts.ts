@@ -47,6 +47,8 @@ export type PreviewBook = {
   name: string
   digest: string
   targetDigest?: string
+  /** The target digest without words and pronunciations shared with other wordbooks. */
+  ownDigest?: string
   words: PreviewWord[]
 }
 

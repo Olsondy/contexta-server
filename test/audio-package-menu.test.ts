@@ -17,7 +17,7 @@ const idle = {
 describe('audio menu', () => {
   it('keeps export, import and records available without a selection', () => {
     expect(audioMenuItems(idle)).toEqual([
-      { action: 'export', label: '导出待配音文本…', reason: undefined },
+      { action: 'export', label: '导出待配音', reason: undefined },
       { action: 'import', label: '导入配音包' },
       { action: 'records', label: '配音包记录' },
     ])

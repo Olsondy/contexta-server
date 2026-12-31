@@ -40,7 +40,7 @@ export function audioMenuItems(input: {
   const canExport = input.selected ? input.selectedHasContent : input.filteredHasContent
   items.push({
     action: 'export',
-    label: '导出待配音文本…',
+    label: '导出待配音',
     reason: canExport ? undefined : '无内容',
   })
   if (input.canImport) {

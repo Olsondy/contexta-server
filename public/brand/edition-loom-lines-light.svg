@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <title>Edition Loom</title>
+  <path d="M40 8H106A10 10 0 0 1 116 18V26A10 10 0 0 1 106 36H46A6 6 0 0 0 40 42V82A6 6 0 0 0 46 88H106A10 10 0 0 1 116 98V106A10 10 0 0 1 106 116H40A28 28 0 0 1 12 88V36A28 28 0 0 1 40 8Z" fill="#6b58a6"/>
+  <rect x="52" y="48" width="64" height="28" rx="10" fill="#e57a25"/>
+</svg>

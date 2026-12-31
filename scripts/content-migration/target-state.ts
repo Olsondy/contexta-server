@@ -5,6 +5,14 @@ import type { MigrationGroup } from './import-package'
 
 /** Facts the import can reuse or change, read before applying a group's choices. */
 export async function migrationTargetDigest(tx: MigrationHandle, group: MigrationGroup) {
+  return (await migrationTargetState(tx, group)).digest
+}
+
+/**
+ * `ownDigest` leaves out what every wordbook with the same word shares: active words and their
+ * pronunciations. Importing another package changes those without anyone editing this wordbook.
+ */
+export async function migrationTargetState(tx: MigrationHandle, group: MigrationGroup) {
   const manifest = group.manifest
   const selection = JSON.stringify({
     words: manifest.words.map(({ id, normalizedLemma }) => ({ id, lemma: normalizedLemma })),
@@ -19,7 +27,7 @@ export async function migrationTargetDigest(tx: MigrationHandle, group: Migratio
       manifest.pronunciations?.some(({ binding }) => binding.phonetic === undefined) ?? false,
     books: manifest.wordbooks.map(({ id, code }) => ({ id, code })),
   })
-  const [row] = await tx.execute<{ facts: unknown }>(sql`
+  const [row] = await tx.execute<{ facts: unknown; own: unknown }>(sql`
     with input as (select ${selection}::jsonb as value),
     target_words as (
       select w.id, w.lemma, w.normalized_lemma, w.archived_at
@@ -75,6 +83,15 @@ export async function migrationTargetDigest(tx: MigrationHandle, group: Migratio
       where b.word_id in (select id from target_words) and b.status in ('active','stale')
     )
     select jsonb_build_array(
+      (select jsonb_agg(w order by w.id) from target_words w where w.archived_at is not null),
+      (select jsonb_agg(p order by p.id) from target_purposes p),
+      (select jsonb_agg(t order by t.id) from target_themes t),
+      (select jsonb_agg(s order by s.id) from target_scopes s),
+      (select jsonb_agg(b order by b.id) from target_books b),
+      (select jsonb_agg(m order by m.id) from target_members m),
+      (select jsonb_agg(r order by r.id) from target_revisions r),
+      (select jsonb_agg(a order by a.id) from target_audio a)
+    ) as own, jsonb_build_array(
       (select jsonb_agg(w order by w.id) from target_words w),
       (select jsonb_agg(p order by p.id) from target_purposes p),
       (select jsonb_agg(t order by t.id) from target_themes t),
@@ -86,5 +103,8 @@ export async function migrationTargetDigest(tx: MigrationHandle, group: Migratio
       (select jsonb_agg(p order by p.id) from target_pronunciations p)
     ) as facts
   `)
-  return stableGenerationHash({ version: 1, facts: row?.facts })
+  return {
+    digest: stableGenerationHash({ version: 1, facts: row?.facts }),
+    ownDigest: stableGenerationHash({ version: 1, facts: row?.own }),
+  }
 }

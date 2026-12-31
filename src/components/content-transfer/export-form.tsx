@@ -42,6 +42,7 @@ import {
   type ExportEstimate,
   type ExportSelection,
   exportBookWordCount,
+  exportLimitIssue,
   exportSlots,
   exportStatuses,
   formatExportSize,
@@ -76,6 +77,7 @@ export function ContentExportForm({
   const [estimating, transition] = useTransition()
   const request = useRef(0)
   const [state, submit, submitting] = useActionState(startContentExportAction, {})
+  const limitIssue = estimate && exportLimitIssue(estimate.indexBytes)
   const visible = books.filter((book) =>
     [book.name, book.purpose, book.theme].some((value) =>
       value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
@@ -322,6 +324,11 @@ export function ContentExportForm({
                 </AlertDescription>
               </Alert>
             ) : null}
+            {limitIssue && (
+              <Alert variant="destructive">
+                <AlertDescription>{limitIssue}</AlertDescription>
+              </Alert>
+            )}
             {estimateError && (
               <Alert variant="destructive">
                 <AlertDescription>
@@ -342,7 +349,7 @@ export function ContentExportForm({
             <LoadingButton
               type="submit"
               loading={submitting}
-              disabled={estimating || !estimate?.wordCount}
+              disabled={estimating || !estimate?.wordCount || Boolean(limitIssue)}
               loadingLabel="正在创建导出…"
             >
               {target ? (

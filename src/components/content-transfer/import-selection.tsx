@@ -11,6 +11,7 @@ import {
   useTransition,
 } from 'react'
 import {
+  beginContentCheckAction,
   confirmContentImportAction,
   prepareContentImportAction,
   readContentImportPlanAction,
@@ -128,6 +129,7 @@ function ConfirmImport({ packageId }: { packageId: string }) {
   const [planId, setPlanId] = useState('')
   const [plan, setPlan] = useState<ImportCounts>()
   const [error, setError] = useState('')
+  const [outdated, setOutdated] = useState(false)
   const [confirming, transition] = useTransition()
   useEffect(() => {
     if (!open || !planId) return
@@ -143,6 +145,7 @@ function ConfirmImport({ packageId }: { packageId: string }) {
           setPlan(result.data.totals)
         } else {
           setError(result.error ?? result.data?.reason ?? '无法计算所选范围，请重试。')
+          setOutdated(result.data?.needsPreview === true)
         }
       } catch {
         if (!cancelled) setError('无法读取确认结果，请重试。')
@@ -160,6 +163,7 @@ function ConfirmImport({ packageId }: { packageId: string }) {
     setPlanId('')
     setPlan(undefined)
     setError('')
+    setOutdated(false)
     if (!selection) return
     const input = chosen.map((code) => ({ code, forceRevisionIds: selection.forced[code] ?? [] }))
     transition(async () => {
@@ -222,26 +226,49 @@ function ConfirmImport({ packageId }: { packageId: string }) {
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={confirming}>返回预览</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={!plan || confirming}
-            onClick={() =>
-              transition(async () => {
-                try {
-                  const result = await confirmContentImportAction(packageId, planId)
-                  if (!result.data) {
-                    setError(result.error)
-                    return
+          {outdated ? (
+            <AlertDialogAction
+              disabled={confirming}
+              onClick={() =>
+                transition(async () => {
+                  try {
+                    const result = await beginContentCheckAction(packageId)
+                    if (!result.data) {
+                      setError(result.error)
+                      return
+                    }
+                    setOpen(false)
+                    router.refresh()
+                  } catch {
+                    setError('暂时无法重新对比，请重试。')
                   }
-                  setOpen(false)
-                  router.push(importRunPath(packageId))
-                } catch {
-                  setError('暂时无法开始导入，请重试。')
-                }
-              })
-            }
-          >
-            {confirming && plan ? '正在开始…' : '开始导入'}
-          </AlertDialogAction>
+                })
+              }
+            >
+              {confirming ? '正在开始…' : '重新对比'}
+            </AlertDialogAction>
+          ) : (
+            <AlertDialogAction
+              disabled={!plan || confirming}
+              onClick={() =>
+                transition(async () => {
+                  try {
+                    const result = await confirmContentImportAction(packageId, planId)
+                    if (!result.data) {
+                      setError(result.error)
+                      return
+                    }
+                    setOpen(false)
+                    router.push(importRunPath(packageId))
+                  } catch {
+                    setError('暂时无法开始导入，请重试。')
+                  }
+                })
+              }
+            >
+              {confirming && plan ? '正在开始…' : '开始导入'}
+            </AlertDialogAction>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -48,7 +48,7 @@ export function ExportRecordSheet({
     >
       <SheetContent className="w-full max-w-xl">
         <SheetHeader>
-          <SheetTitle>导出记录</SheetTitle>
+          <SheetTitle>{record.selection.name ?? '导出记录'}</SheetTitle>
           <SheetDescription className="wrap-anywhere font-mono">{record.filename}</SheetDescription>
         </SheetHeader>
         <SheetBody className="space-y-5">

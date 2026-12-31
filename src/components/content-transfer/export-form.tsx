@@ -19,6 +19,8 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { LoadingButton } from '@/components/ui/loading-button'
 import {
@@ -41,8 +43,10 @@ import {
   type ExportBookOption,
   type ExportEstimate,
   type ExportSelection,
+  exportBooksLabel,
   exportBookWordCount,
   exportLimitIssue,
+  exportNameLimit,
   exportSlots,
   exportStatuses,
   formatExportSize,
@@ -70,7 +74,9 @@ export function ContentExportForm({
   pushReady: boolean
 }) {
   const [target, setTarget] = useState('')
-  const [selection, setSelection] = useState(initial)
+  const [{ name: initialName = '', ...initialSelection }] = useState(initial)
+  const [name, setName] = useState(initialName)
+  const [selection, setSelection] = useState<ExportSelection>(initialSelection)
   const [estimate, setEstimate] = useState(initialEstimate)
   const [estimateError, setEstimateError] = useState('')
   const [query, setQuery] = useState('')
@@ -263,6 +269,22 @@ export function ContentExportForm({
             </CardAction>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
+            <Field>
+              <FieldLabel htmlFor="export-name">名称（选填）</FieldLabel>
+              <Input
+                id="export-name"
+                name="name"
+                value={name}
+                maxLength={exportNameLimit}
+                autoComplete="off"
+                placeholder={exportBooksLabel(
+                  selection.wordbookIds.flatMap(
+                    (id) => books.find((book) => book.id === id)?.name ?? [],
+                  ),
+                )}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
             <Select
               name="targetId"
               value={target}

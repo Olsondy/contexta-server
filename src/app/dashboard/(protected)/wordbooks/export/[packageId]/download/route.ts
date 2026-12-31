@@ -3,6 +3,15 @@ import { ExportAccessDenied, openContentExportDownload } from '@/modules/content
 
 export const runtime = 'nodejs'
 
+function attachment(filename: string) {
+  if (/^[\x20-\x7e]+$/u.test(filename)) return `attachment; filename="${filename}"`
+  const encoded = encodeURIComponent(filename).replace(
+    /['()*]/gu,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+  return `attachment; filename="contexta.ctxa"; filename*=UTF-8''${encoded}`
+}
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ packageId: string }> },
@@ -19,7 +28,7 @@ export async function GET(
     return new Response(download.stream, {
       headers: {
         'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="${download.filename}"`,
+        'Content-Disposition': attachment(download.filename),
         'Content-Length': String(download.byteSize),
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',

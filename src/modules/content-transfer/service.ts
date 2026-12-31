@@ -13,7 +13,12 @@ import {
 import { logger } from '@/lib/logger'
 import { appendAuditLog } from '@/modules/audit/service'
 import { exportArtifact } from './artifacts'
-import { type ExportRunStatus, exportLimitIssue, exportSelectionSchema } from './contracts'
+import {
+  type ExportRunStatus,
+  exportLimitIssue,
+  exportPackageFilename,
+  exportSelectionSchema,
+} from './contracts'
 import { estimateExport, exportBookOptions } from './estimate'
 import { type ExportActor, requireExport } from './export-access'
 import { launchTransferProcess } from './launch'
@@ -111,7 +116,7 @@ export async function readContentExport(id: string, actor: ExportActor) {
   if (!record) return null
   return {
     ...record,
-    filename: exportArtifact(environment, id).filename,
+    filename: exportPackageFilename(record.id, record.selection.name),
     deliveries: await exportDeliveryHistory(id),
     pushes: await readPushes(id, actor),
   }
@@ -226,5 +231,6 @@ export async function openContentExportDownload(id: string, actor: ExportActor) 
       }
     },
   })
-  return { filename: artifact.filename, byteSize: record.byteSize, stream }
+  const filename = exportPackageFilename(record.id, record.selection.name)
+  return { filename, byteSize: record.byteSize, stream }
 }

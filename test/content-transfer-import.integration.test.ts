@@ -698,6 +698,7 @@ it('pushes automatically after packing, keeps a download and allows a new delive
   await expect(settings.testPushTarget(target.id, actor)).resolves.toBeUndefined()
   const result = await exporter.startContentExport(
     {
+      name: '推送命名包',
       wordbookIds: [bookId],
       statuses: ['draft'],
       audioSlots: [],
@@ -718,6 +719,8 @@ it('pushes automatically after packing, keeps a download and allows a new delive
   expect(first?.previewHref).toMatch(
     new RegExp(`^${receiver.origin}/dashboard/wordbooks/import/[a-f0-9-]+$`, 'u'),
   )
+  const received = await service.readContentImports(actor, { page: 1, query: '推送命名' })
+  expect(received.records).toMatchObject([{ filename: '推送命名包.ctxa' }])
   const download = await exporter.openContentExportDownload(result.packageId, actor)
   expect(download?.byteSize).toBeGreaterThan(0)
   if (!download) throw new Error('Missing download')

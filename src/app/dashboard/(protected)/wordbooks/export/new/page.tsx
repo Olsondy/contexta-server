@@ -6,6 +6,7 @@ import { requireContentExportActor } from '@/modules/content-transfer/admin-entr
 import {
   exportDefaults,
   exportHistoryPath,
+  exportNameLimit,
   exportSlots,
   exportStatuses,
 } from '@/modules/content-transfer/contracts'
@@ -35,11 +36,14 @@ export default async function NewContentExportPage({
       ? exportSlots.filter((slot) => String(params.audio).split(',').includes(slot))
       : exportDefaults.audioSlots
   const initial = {
+    name: typeof params.name === 'string' ? params.name.slice(0, exportNameLimit) : undefined,
     wordbookIds: books.filter((book) => preselection.includes(book.id)).map((book) => book.id),
     statuses: statuses.length ? statuses : exportDefaults.statuses,
     audioSlots,
   }
-  const estimate = initial.wordbookIds.length ? await getExportEstimate(initial, actor) : null
+  const estimate = initial.wordbookIds.length
+    ? await getExportEstimate({ ...initial, name: undefined }, actor)
+    : null
   return (
     <div data-slot="admin-page" className="flex min-w-0 flex-col gap-4">
       <ExportBackLink href={exportHistoryPath}>返回内容导出</ExportBackLink>

@@ -12,7 +12,17 @@ export const exportDefaults = {
   audioSlots: ['word.pronunciation.us', 'word.pronunciation.uk', 'card.reading'],
 } satisfies Pick<ExportSelection, 'statuses' | 'audioSlots'>
 
+export const exportNameLimit = 60
+/** The name becomes a file name, so it excludes what Windows, macOS or Linux reject there. */
+const exportNameSchema = z
+  .string()
+  .trim()
+  .max(exportNameLimit)
+  .regex(/^[^\\/:*?"<>|\p{Cc}]*$/u)
+  .transform((name) => name || undefined)
+
 export const exportSelectionSchema = z.object({
+  name: exportNameSchema.optional(),
   wordbookIds: z.array(z.uuid()).min(1),
   statuses: z.array(z.enum(exportStatuses)).min(1),
   audioSlots: z.array(z.enum(exportSlots)),
@@ -83,9 +93,22 @@ export function exportBookWordCount(
 }
 
 export const exportHistoryPath = '/dashboard/wordbooks/export'
+export function exportPackageFilename(id: string, name?: string) {
+  return `${name ?? `contexta-${id}`}.ctxa`
+}
+/** The name an operator gave the package, or null when the file name only carries its id. */
+export function packageNameFromFilename(filename: string) {
+  const name = filename.replace(/\.ctxa$/iu, '')
+  return /^contexta-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(name) ? null : name
+}
+export function exportBooksLabel(names: readonly string[]) {
+  return `${names[0] ?? ''}${names.length > 1 ? ` 等 ${names.length} 本` : ''}`
+}
+
 export function newExportHref(wordbookIds: readonly string[] = [], selection?: ExportSelection) {
   const params = new URLSearchParams()
   for (const id of wordbookIds) params.append('wordbook', id)
+  if (selection?.name) params.set('name', selection.name)
   if (selection) {
     params.set('status', selection.statuses.join(','))
     params.set('audio', selection.audioSlots.join(','))

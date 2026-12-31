@@ -8,6 +8,7 @@ import { contentTransferPackages, contentTransferPushes } from '@/db/schema'
 import { logger } from '@/lib/logger'
 import { exportArtifact } from '@/modules/content-transfer/artifacts'
 import { uploadMissingTransferParts } from '@/modules/content-transfer/browser-upload'
+import { exportPackageFilename } from '@/modules/content-transfer/contracts'
 import { transferPartBytes } from '@/modules/content-transfer/import-contracts'
 import { requestContentPush } from '@/modules/content-transfer/push-client'
 import {
@@ -37,6 +38,7 @@ export async function sendPush(runId: string) {
       .select({
         size: contentTransferPackages.byteSize,
         sha256: contentTransferPackages.sha256,
+        selection: contentTransferPackages.selection,
         deliveryId: contentTransferPushes.deliveryId,
         targetId: contentTransferPushes.targetId,
         senderFingerprint: contentTransferPushes.senderFingerprint,
@@ -48,7 +50,7 @@ export async function sendPush(runId: string) {
     if (!source) throw new ContentPushError('package')
     const artifact = exportArtifact(environment, run.packageId)
     const document = pushDeliverySchema.safeParse({
-      filename: artifact.filename,
+      filename: exportPackageFilename(run.packageId, source.selection.name),
       size: source.size,
       sha256: source.sha256,
       sourceId: source.deliveryId,

@@ -19,6 +19,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { requireContentImportActor } from '@/modules/content-transfer/admin-entry'
+import { packageNameFromFilename } from '@/modules/content-transfer/contracts'
 import { importHistoryPath } from '@/modules/content-transfer/import-contracts'
 import type { ImportCounts } from '@/modules/content-transfer/import-run-contracts'
 import { readLatestContentImport } from '@/modules/content-transfer/import-run-service'
@@ -60,11 +61,17 @@ export default async function ContentImportRunPage({
         : run.status === 'interrupted'
           ? '导入已中断'
           : '导入未完成'
+  const packageName = packageNameFromFilename(record.filename)
   return (
     <div data-slot="admin-page" className="flex min-w-0 flex-col gap-4">
       <ExportBackLink href={importHistoryPath}>返回内容导入</ExportBackLink>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Heading as="h1" title={title} />
+        <div className="min-w-0">
+          <Heading as="h1" title={title} />
+          {packageName && (
+            <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">{packageName}</p>
+          )}
+        </div>
         {uploadAgain && (
           <Button render={<Link href={`${importHistoryPath}/new`} />}>重新上传</Button>
         )}

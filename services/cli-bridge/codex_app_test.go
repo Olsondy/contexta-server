@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -33,6 +34,24 @@ func TestCodexAppServerReusesProcessAndClosesEphemeralThreads(t *testing.T) {
 	}
 	for _, path := range fixtureLines(t, f, "app-workspaces") {
 		assertRemoved(t, path)
+	}
+}
+
+// The app-server outlives the OS cleanup of temporary files, so a config file there cannot hold the upstream.
+func TestCodexAppServerGetsTheUpstreamAsArguments(t *testing.T) {
+	f := codexAppFixture(t)
+	f.send(t, "generate", f.cfg.token, input("one", 5*time.Second), http.StatusOK)
+	args := strings.Join(fixtureLines(t, f, "app-args"), " ")
+	for _, want := range []string{
+		`model_provider="contexta"`, `model_providers.contexta.base_url="https://example.test/v1"`,
+		`model_providers.contexta.env_key="` + upstreamKeyEnv + `"`,
+	} {
+		if !strings.Contains(args, want) {
+			t.Errorf("missing %s in %s", want, args)
+		}
+	}
+	if strings.Contains(args, f.cfg.upstreamKey) {
+		t.Error("the upstream key reached the process arguments")
 	}
 }
 

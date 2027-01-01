@@ -201,12 +201,28 @@ func codexSafetyArgs() []string {
 	}
 }
 
+// providerArgs routes calls to the configured upstream. They are arguments and not a config.toml in
+// the workspace because the app-server re-reads that file for every thread, while the OS deletes old
+// temporary files: once it is gone, Codex silently falls back to its built-in OpenAI provider.
+func (e codexEngine) providerArgs() []string {
+	if e.cfg.authMode != apiKeyMode {
+		return nil
+	}
+	return []string{
+		"-c", `model_provider="contexta"`, "-c", `model_providers.contexta.name="contexta"`,
+		"-c", "model_providers.contexta.base_url=" + tomlString(e.cfg.upstreamURL),
+		"-c", "model_providers.contexta.env_key=" + tomlString(upstreamKeyEnv),
+		"-c", `model_providers.contexta.wire_api="responses"`,
+	}
+}
+
 func (e codexEngine) prepareCall(work workspace, request generateRequest, answerFile string) ([]string, string, *string, error) {
 	args := []string{
 		"exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-rules",
 		"--sandbox", "read-only", "--model", request.Model, "--output-last-message", answerFile,
 	}
 	args = append(args, codexSafetyArgs()...)
+	args = append(args, e.providerArgs()...)
 	args = append(args, "-c", `log_dir=`+tomlString(work.root), "-c", `sqlite_home=`+tomlString(work.root))
 	if e.cfg.authMode == cliLoginMode {
 		args = append(args, "--ignore-user-config", "-c", `cli_auth_credentials_store="file"`)
@@ -277,18 +293,6 @@ func (e codexEngine) newWorkspace() (workspace, error) {
 	if e.cfg.authMode == apiKeyMode {
 		codexHome = filepath.Join(root, "codex")
 		if err := os.Mkdir(codexHome, 0700); err != nil {
-			work.close()
-			return workspace{}, err
-		}
-		config := `model_provider = "contexta"
-
-[model_providers.contexta]
-name = "contexta"
-base_url = ` + tomlString(e.cfg.upstreamURL) + `
-env_key = "` + upstreamKeyEnv + `"
-wire_api = "responses"
-`
-		if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(config), 0600); err != nil {
 			work.close()
 			return workspace{}, err
 		}

@@ -81,6 +81,7 @@ func (e *codexAppEngine) ensure(ctx context.Context) {
 		return
 	}
 	args := append([]string{"app-server", "--stdio"}, codexSafetyArgs()...)
+	args = append(args, e.exec.providerArgs()...)
 	args = append(args, "-c", `thread_unload_delay_secs=1`, "-c", `sandbox_mode="read-only"`,
 		"-c", "log_dir="+tomlString(work.root), "-c", "sqlite_home="+tomlString(work.root))
 	if e.exec.cfg.authMode == cliLoginMode {

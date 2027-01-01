@@ -4,6 +4,11 @@ export const clientApiVersion = '12.10.0' as const
 export const clientContentSchemaVersion = 'client-content.v2' as const
 
 export const opaqueIdSchema = z.string().trim().min(1).max(200)
+/**
+ * An ID the Client sends back for a UUID-keyed record. The contract keeps IDs opaque; a value
+ * that cannot be one is an invalid request, not a failed database query.
+ */
+export const recordIdSchema = opaqueIdSchema.refine((value) => z.guid().safeParse(value).success)
 export const requestIdSchema = z.string().trim().min(1).max(200)
 export const isoDateTimeSchema = z.string().datetime({ offset: true })
 export const isoDateSchema = z.string().date()

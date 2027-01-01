@@ -36,7 +36,7 @@ import {
   buddyAssetBundlePathSchema,
   buddyAssetBundleResponseV1Schema,
 } from '@/modules/client-api/contracts/buddy-assets'
-import { opaqueIdSchema } from '@/modules/client-api/contracts/common'
+import { recordIdSchema } from '@/modules/client-api/contracts/common'
 import {
   activeReleaseItemsResponseV1Schema,
   cardReadingLikePathSchema,
@@ -200,8 +200,8 @@ const idempotencyErrors = [
   clientApiErrors.idempotencyConflict,
 ]
 
-const wordbookPathSchema = z.strictObject({ wordbookId: opaqueIdSchema })
-const releaseItemPathSchema = z.strictObject({ releaseItemId: opaqueIdSchema })
+const wordbookPathSchema = z.strictObject({ wordbookId: recordIdSchema })
+const releaseItemPathSchema = z.strictObject({ releaseItemId: recordIdSchema })
 const releaseItemsQuerySchema = z.strictObject({
   cursor: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),

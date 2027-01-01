@@ -472,6 +472,40 @@ describe('Client content HTTP handlers', () => {
     expect(changed.headers.get('etag')).not.toBe(first.headers.get('etag'))
   })
 
+  it('rejects malformed IDs before reading the database', async () => {
+    const read = vi.fn()
+    const readers = runtime({
+      releaseReader: {
+        ...runtime().releaseReader,
+        getWordbook: read,
+        listActiveReleaseItems: read,
+        getReleaseItem: read,
+      },
+    })
+    const malformed = "' or 1=1"
+    const cursor = Buffer.from(JSON.stringify(['v1', malformed, 1])).toString('base64url')
+    const responses = [
+      await handleGetWordbook(request('/api/v1/wordbooks/x'), { wordbookId: malformed }, readers),
+      await handleListActiveReleaseItems(
+        request('/api/v1/wordbooks/x/active-release/items'),
+        { wordbookId: malformed },
+        readers,
+      ),
+      await handleListActiveReleaseItems(
+        request(`/api/v1/wordbooks/${wordbookId}/active-release/items?cursor=${cursor}`),
+        { wordbookId },
+        readers,
+      ),
+      await handleGetReleaseItem(
+        request('/api/v1/release-items/x'),
+        { releaseItemId: malformed },
+        readers,
+      ),
+    ]
+    expect(responses.map((response) => response.status)).toEqual([422, 422, 422, 422])
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('binds opaque pagination cursors to the release reader', async () => {
     const list = vi.fn(async () => ({
       status: 'available' as const,

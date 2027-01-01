@@ -6,7 +6,7 @@ import {
   assembleReleaseWordSummary,
   assembleWordbook,
 } from '@/modules/client-api/content-assembler'
-import { clientContentSchemaVersion } from '@/modules/client-api/contracts/common'
+import { clientContentSchemaVersion, recordIdSchema } from '@/modules/client-api/contracts/common'
 import {
   activeReleaseItemsResponseV1Schema,
   publicWordbookCatalogResponseV1Schema,
@@ -39,17 +39,13 @@ export type ClientContentRuntime = ClientCorsConfiguration & {
   publicAssetOrigin: string
 }
 
-const wordbookPathSchema = z.strictObject({ wordbookId: z.string().trim().min(1).max(200) })
-const releaseItemPathSchema = z.strictObject({ releaseItemId: z.string().trim().min(1).max(200) })
+const wordbookPathSchema = z.strictObject({ wordbookId: recordIdSchema })
+const releaseItemPathSchema = z.strictObject({ releaseItemId: recordIdSchema })
 const releaseItemsQuerySchema = z.strictObject({
   cursor: z.string().trim().min(1).max(1_000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 })
-const cursorSchema = z.tuple([
-  z.literal('v1'),
-  z.string().trim().min(1).max(200),
-  z.number().int().positive(),
-])
+const cursorSchema = z.tuple([z.literal('v1'), recordIdSchema, z.number().int().positive()])
 
 function encodeCursor(cursor: { releaseId: string; position: number } | null) {
   return cursor

@@ -3,6 +3,7 @@ import {
   clientContentSchemaVersion,
   localizedTextV1Schema,
   opaqueIdSchema,
+  recordIdSchema,
   withRequestId,
 } from '@/modules/client-api/contracts/common'
 
@@ -226,7 +227,7 @@ export const revokedWordSummaryV1Schema = z.strictObject({
 export type QuestionContentV1 = z.infer<typeof questionContentV1Schema>
 export type ReleaseItemContentV1 = z.infer<typeof releaseItemContentV1Schema>
 
-export const cardReadingLikePathSchema = z.strictObject({ releaseItemId: opaqueIdSchema })
+export const cardReadingLikePathSchema = z.strictObject({ releaseItemId: recordIdSchema })
 
 /** API 11.4.0 (ADR 0097): live likes of the item's card reading, never part of frozen content. */
 export const cardReadingLikeV1Schema = z.strictObject({

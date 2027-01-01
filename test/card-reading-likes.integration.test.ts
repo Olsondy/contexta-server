@@ -31,6 +31,14 @@ type ReaderResult = Awaited<
 
 const fixture = { adminId: '', wordId: '', revisionId: '', accounts: [] as string[] }
 const items = new Map<string, ReaderResult>()
+const itemIds = {
+  current: randomUUID(),
+  nextRelease: randomUUID(),
+  edited: randomUUID(),
+  revoked: randomUUID(),
+  changed: randomUUID(),
+  missing: randomUUID(),
+}
 
 function available(reading: object): ReaderResult {
   return {
@@ -146,12 +154,12 @@ beforeAll(async () => {
     paragraphs: ['Tools help people.', 'People adapt quickly.'],
   })
   if (!edited) throw new Error('Edited anchor reading is incomplete')
-  items.set('item-current', available(reading))
+  items.set(itemIds.current, available(reading))
   // The next Release re-freezes the same reading with new audio: same like target.
-  items.set('item-next-release', available({ ...reading, audioAssetId: 'audio-new' }))
-  items.set('item-edited', available(edited))
-  items.set('item-revoked', { status: 'revoked' })
-  items.set('item-changed', { status: 'releaseChanged', currentReleaseId: 'release-2' })
+  items.set(itemIds.nextRelease, available({ ...reading, audioAssetId: 'audio-new' }))
+  items.set(itemIds.edited, available(edited))
+  items.set(itemIds.revoked, { status: 'revoked' })
+  items.set(itemIds.changed, { status: 'releaseChanged', currentReleaseId: 'release-2' })
   for (let index = 0; index < 3; index += 1) fixture.accounts.push(await createAccount())
 })
 
@@ -164,31 +172,31 @@ afterAll(async () => {
 describe('card reading likes (ADR 0097)', () => {
   it('likes once per account, unlikes, and counts distinct accounts', async () => {
     const [first, second] = fixture.accounts as [string, string]
-    expect((await call('GET', first, 'item-current')).body.like).toEqual({
+    expect((await call('GET', first, itemIds.current)).body.like).toEqual({
       count: 0,
       likedByMe: false,
     })
-    expect(await call('PUT', first, 'item-current')).toMatchObject({
+    expect(await call('PUT', first, itemIds.current)).toMatchObject({
       status: 200,
       body: { like: { count: 1, likedByMe: true } },
     })
-    expect((await call('PUT', first, 'item-current')).body.like).toEqual({
+    expect((await call('PUT', first, itemIds.current)).body.like).toEqual({
       count: 1,
       likedByMe: true,
     })
-    expect((await call('PUT', second, 'item-current')).body.like).toEqual({
+    expect((await call('PUT', second, itemIds.current)).body.like).toEqual({
       count: 2,
       likedByMe: true,
     })
-    expect((await call('DELETE', second, 'item-current')).body.like).toEqual({
+    expect((await call('DELETE', second, itemIds.current)).body.like).toEqual({
       count: 1,
       likedByMe: false,
     })
-    expect((await call('DELETE', second, 'item-current')).body.like).toEqual({
+    expect((await call('DELETE', second, itemIds.current)).body.like).toEqual({
       count: 1,
       likedByMe: false,
     })
-    expect((await call('GET', second, 'item-current')).body.like).toEqual({
+    expect((await call('GET', second, itemIds.current)).body.like).toEqual({
       count: 1,
       likedByMe: false,
     })
@@ -196,11 +204,11 @@ describe('card reading likes (ADR 0097)', () => {
 
   it('keeps the count across Releases and audio, and starts again for edited text', async () => {
     const [first] = fixture.accounts as [string]
-    expect((await call('GET', first, 'item-next-release')).body.like).toEqual({
+    expect((await call('GET', first, itemIds.nextRelease)).body.like).toEqual({
       count: 1,
       likedByMe: true,
     })
-    expect((await call('GET', first, 'item-edited')).body.like).toEqual({
+    expect((await call('GET', first, itemIds.edited)).body.like).toEqual({
       count: 0,
       likedByMe: false,
     })
@@ -209,19 +217,19 @@ describe('card reading likes (ADR 0097)', () => {
   it('replays an idempotency key and rejects it for the opposite action', async () => {
     const third = fixture.accounts[2] as string
     const key = randomUUID()
-    expect((await call('PUT', third, 'item-current', { key })).body.like).toEqual({
+    expect((await call('PUT', third, itemIds.current, { key })).body.like).toEqual({
       count: 2,
       likedByMe: true,
     })
-    expect((await call('PUT', third, 'item-current', { key })).body.like).toEqual({
+    expect((await call('PUT', third, itemIds.current, { key })).body.like).toEqual({
       count: 2,
       likedByMe: true,
     })
-    expect(await call('DELETE', third, 'item-current', { key })).toMatchObject({
+    expect(await call('DELETE', third, itemIds.current, { key })).toMatchObject({
       status: 409,
       body: { code: 'IDEMPOTENCY_CONFLICT' },
     })
-    expect(await call('PUT', third, 'item-current', { key: null })).toMatchObject({
+    expect(await call('PUT', third, itemIds.current, { key: null })).toMatchObject({
       status: 400,
     })
   })
@@ -229,19 +237,20 @@ describe('card reading likes (ADR 0097)', () => {
   it('follows the release item states of the content endpoint', async () => {
     const [first] = fixture.accounts as [string]
     for (const method of ['GET', 'PUT', 'DELETE'] as const) {
-      expect(await call(method, first, 'item-revoked')).toMatchObject({
+      expect(await call(method, first, itemIds.revoked)).toMatchObject({
         status: 410,
         body: { code: 'RELEASE_REVOKED' },
       })
-      expect(await call(method, first, 'item-missing')).toMatchObject({
+      expect(await call(method, first, 'malformed')).toMatchObject({ status: 422 })
+      expect(await call(method, first, itemIds.missing)).toMatchObject({
         status: 404,
         body: { code: 'RELEASE_ITEM_NOT_FOUND' },
       })
-      expect(await call(method, first, 'item-changed')).toMatchObject({
+      expect(await call(method, first, itemIds.changed)).toMatchObject({
         status: 409,
         body: { code: 'RELEASE_CHANGED', details: { currentReleaseId: 'release-2' } },
       })
-      expect(await call(method, first, 'item-current', { bearer: false })).toMatchObject({
+      expect(await call(method, first, itemIds.current, { bearer: false })).toMatchObject({
         status: 401,
       })
     }
@@ -261,7 +270,7 @@ describe('card reading likes (ADR 0097)', () => {
     expect(participant.key).toBe('card-reading-likes')
     await participant.finalize({ accountId: first } as never)
     await participant.finalize({ accountId: first } as never)
-    expect((await call('GET', second, 'item-current')).body.like).toEqual({
+    expect((await call('GET', second, itemIds.current)).body.like).toEqual({
       count: 1,
       likedByMe: false,
     })

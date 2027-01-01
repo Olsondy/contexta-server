@@ -233,7 +233,7 @@ commit: <完整 SHA>
 
 `.containerignore` 在构建上下文入口排除全部真实 `.env*`；`scripts/prepare-standalone.ts` 在 Next.js tracing 后递归删除并检查环境文件；源码 Release 只使用 `git archive` 打包已跟踪文件，编译也只在该源码的解压副本中进行，build asset 打包前与服务器解包前都再次拒绝 `.env*`。这三层门禁都不能替代 `/etc/contexta` 的权限控制，但可以阻止本地配置进入源码 asset、standalone 和最终镜像。
 
-镜像以版本、commit 和不可变 image ID 记录（现有部署脚本的 `sha256:` 标识是 image ID，不是镜像仓库的 manifest digest）。使用 Docker 格式构建与导出，以保留 HEALTHCHECK。staging 验收后 production 必须复用完全相同的 digest，不重新构建。保留当前版本和前两个已部署 digest；源码包只按受控保留策略清理。构建失败不得覆盖当前部署指针或删除正在运行的镜像。
+镜像以版本、commit 和不可变 image ID 记录（现有部署脚本的 `sha256:` 标识是 image ID，不是镜像仓库的 manifest digest）。使用 Docker 格式构建与导出，以保留 HEALTHCHECK。staging 验收后 production 必须复用完全相同的 digest，不重新构建。服务器只保留正在运行的版本和一个历史版本，由 [9 节的清理命令](#9-启动健康与日常维护)执行。构建失败不得覆盖当前部署指针或删除正在运行的镜像。
 
 ## 6. 首次初始化
 
@@ -432,9 +432,10 @@ version=vX.Y.Z
 sudo install -m 600 -o contexta -g contexta \
   "$HOME"/contexta-incoming/contexta-server-"$version"{.tar.gz,-build.tar.gz,-image.tar.gz,.sha256,.manifest} \
   /srv/contexta/incoming/
+rm "$HOME"/contexta-incoming/contexta-server-"$version"{.tar.gz,-build.tar.gz,-image.tar.gz,.sha256,.manifest}
 ```
 
-备用路径从该列表省略 `-image.tar.gz`。首次使用镜像导入前，必须先安装包含 ADR 0075 实现的可信部署工具版本；旧 `build-release.sh` 不识别镜像导入，可能重新组装镜像。验证旧 tag 时可以使用单独审阅的新版发布工具，但不得修改旧 tag 或把新工具的行为写成旧 tag 自带能力；也不要用旧 tag 的 `install-host-files.sh` 把新部署工具降级。
+备用路径从两个列表都省略 `-image.tar.gz`。首次使用镜像导入前，必须先安装包含 ADR 0075 实现的可信部署工具版本；旧 `build-release.sh` 不识别镜像导入，可能重新组装镜像。验证旧 tag 时可以使用单独审阅的新版发布工具，但不得修改旧 tag 或把新工具的行为写成旧 tag 自带能力；也不要用旧 tag 的 `install-host-files.sh` 把新部署工具降级。
 
 以 `contexta` 用户运行共用入口；有 `IMAGE_ASSET` 元数据时默认导入，否则组装，`--assemble` 可显式选择备用路径。两个入口都只准备 Release，随后才单独执行 staging 部署：
 
@@ -577,13 +578,13 @@ sudo -iu contexta env XDG_RUNTIME_DIR=/run/user/$(id -u contexta) \
 
 已在 `sudo -iu contexta` shell 中时，先执行 `export XDG_RUNTIME_DIR=/run/user/$(id -u)`，之后可直接使用 `systemctl --user`。
 
-确认 staging 与 production 都健康后，可以人工清理未被当前/前一部署引用的旧 Contexta 应用镜像：
+确认 staging 与 production 都健康后，人工清理旧版本：
 
 ```bash
 /opt/contexta/deploy/scripts/deploy/prune-application-images.sh --confirm-prune
 ```
 
-该命令只匹配 Contexta Application Release 标签，始终保留两个环境的 current/previous，并从历史中补足至少三个最近 digest；它不清理 PostgreSQL、Garage 数据目录或整个 Podman image store。
+该命令保留两个环境正在运行的版本、一个历史版本，以及比运行版本更新的版本（可能已构建、尚未部署），其余版本的应用镜像、`/srv/contexta/incoming/` 安装包和 `/srv/contexta/releases/` 目录一并删除。历史版本优先取 production 的 `previous.env`；两个环境的回滚目标不同时，staging 的回滚目标可能被删除，需要时从 GitHub Release 重新上传并导入。命令不清理内容导入目录、数据库备份、PostgreSQL、Garage 数据目录或其他镜像。
 
 ### 9.1 公网对象入口保护
 

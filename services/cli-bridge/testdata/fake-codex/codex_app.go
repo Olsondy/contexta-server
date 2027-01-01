@@ -21,6 +21,7 @@ func fakeCodexApp(dir string) {
 		must(f.Close())
 	}
 	write("app-starts", fmt.Sprint(os.Getpid()))
+	write("app-args", strings.Join(os.Args[1:], " "))
 	scanner := bufio.NewScanner(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
 	answer := func(id, result any) { must(encoder.Encode(map[string]any{"id": id, "result": result})) }
